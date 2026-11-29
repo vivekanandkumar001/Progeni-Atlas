@@ -34,7 +34,7 @@ Progeni Atlas (https://atlas.progeni.live) is an enterprise autonomous technical
 
 ### 2.5 Enterprise Accounting & Duration-Based Billing
 - Accounting Model: Prepaid double-entry ledger where ₹1.00 INR = 1 Credit.
-- Screening Rate: 1 Credit per 3 minutes (0.33 Credits per minute).
+- Screening Rate: 0.5 Credits per minute (2 minutes per ₹1.00 credit / ₹0.50 per minute).
 - Preflight Hold: 5 Credits pre-authorized at interview launch, with atomic hold release upon completion.
 - Demo Quota: 2 free complimentary screenings (up to 10 minutes each) for newly registered organizations.
 - Payment Gateway: Instant UPI QR gateway (Merchant: "Progeni Atlas", UPI ID: `progeniatlas@ptaxis`).

@@ -140,30 +140,30 @@ export default function CareerPage() {
         <div className="relative max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 text-center space-y-6">
           <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/5 text-accent-emerald text-xs font-bold uppercase tracking-wider">
             <Sparkles className="w-3.5 h-3.5" />
-            Join Our Global Team
+            Careers at Progeni Atlas
           </div>
 
           <h1 className="text-4xl sm:text-5xl lg:text-6xl font-black text-ink tracking-tight leading-[1.1]">
-            Build the Future of{' '}
+            How we make hiring decisions{' '}
             <span className="bg-gradient-to-r from-accent-blue via-cyan-500 to-indigo-600 bg-clip-text text-transparent">
-              Autonomous Intelligence
+              clearer
             </span>
           </h1>
 
           <p className="max-w-2xl mx-auto text-base sm:text-lg text-ink-muted">
-            We are solving high-stakes challenges in generative audio, real-time code sandboxing, and algorithmic fairness. Join a mission-driven team where your work impacts millions of careers.
+            We work on generative audio, real-time code sandboxing, and algorithmic fairness. Explore what we are building and how we approach candidate evaluation.
           </p>
 
           <div className="pt-2">
             <a
-              href="#openings"
+              href={jobs.length > 0 ? '#openings' : '/about'}
               className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-cyan-500 to-indigo-600 px-6 py-3.5 text-sm font-bold text-white shadow-lg shadow-cyan-500/20 hover:brightness-110 transition-all"
             >
               {loadingJobs
-                ? 'View Open Roles'
+                ? 'View roles'
                 : jobs.length > 0
                   ? `View Open Roles (${jobs.length})`
-                  : 'View Careers'}
+                  : 'Learn about Progeni'}
             </a>
           </div>
         </div>
@@ -205,7 +205,9 @@ export default function CareerPage() {
             <div>
               <h2 className="text-2xl sm:text-3xl font-black text-ink">Open Positions</h2>
               <p className="text-xs sm:text-sm text-ink-muted mt-1">
-                Showing {filteredJobs.length} active roles across all departments
+                {jobs.length > 0
+                  ? `Showing ${filteredJobs.length} of ${jobs.length} active role${jobs.length === 1 ? '' : 's'}`
+                  : 'No open roles are listed right now.'}
               </p>
             </div>
 
@@ -251,9 +253,9 @@ export default function CareerPage() {
                   <Building2 className="w-7 h-7" />
                 </div>
                 <div className="space-y-1.5">
-                  <h3 className="text-lg font-bold text-ink">No openings right now</h3>
+                  <h3 className="text-lg font-bold text-ink">No open roles listed</h3>
                   <p className="text-xs sm:text-sm text-ink-muted max-w-md mx-auto">
-                    We continuously hire exceptional engineers, designers and operators. New roles are published here as they open — please check back soon.
+                    We are not accepting applications through this page at the moment. Please check back later or get in touch with questions.
                   </p>
                 </div>
                 <Link

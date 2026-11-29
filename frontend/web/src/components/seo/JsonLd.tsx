@@ -32,6 +32,15 @@ export function JsonLd() {
       'https://in.linkedin.com/in/vivekanand2003',
       'https://atlas.progeni.live',
     ],
+    knowsAbout: [
+      'Artificial Intelligence',
+      'Autonomous Technical Interviews',
+      'Live Coding Sandboxes',
+      'Candidate Proctoring Intelligence',
+      'Technical Hiring Automation',
+      'Applicant Tracking Systems (ATS)',
+      'Skills Rubric Evaluation',
+    ],
     founder: {
       '@type': 'Person',
       name: 'Vivekanand Kumar',
@@ -91,6 +100,83 @@ export function JsonLd() {
     publisher: {
       '@id': 'https://atlas.progeni.live/#organization',
     },
+    potentialAction: {
+      '@type': 'SearchAction',
+      target: 'https://atlas.progeni.live/insights/natural-language-search?q={search_term_string}',
+      'query-input': 'required name=search_term_string',
+    },
+  };
+
+  // SEO Breadcrumb Schema for search engine navigation snippets
+  const breadcrumbSchema = {
+    '@context': 'https://schema.org',
+    '@type': 'BreadcrumbList',
+    itemListElement: [
+      {
+        '@type': 'ListItem',
+        position: 1,
+        name: 'Home',
+        item: 'https://atlas.progeni.live',
+      },
+      {
+        '@type': 'ListItem',
+        position: 2,
+        name: 'Services & Tracks',
+        item: 'https://atlas.progeni.live/services',
+      },
+      {
+        '@type': 'ListItem',
+        position: 3,
+        name: 'Pricing & Rate Cards',
+        item: 'https://atlas.progeni.live/pricing',
+      },
+      {
+        '@type': 'ListItem',
+        position: 4,
+        name: 'Natural Language Search Insights',
+        item: 'https://atlas.progeni.live/insights/natural-language-search',
+      },
+    ],
+  };
+
+  // AEO & SEO HowTo Schema for step-by-step rich results in Google & AI Overviews
+  const howToSchema = {
+    '@context': 'https://schema.org',
+    '@type': 'HowTo',
+    name: 'How to Conduct an Autonomous AI Technical Interview with Progeni Atlas',
+    description:
+      'Step-by-step guide for hiring teams to automate technical screening using adaptive voice AI, live coding evaluation, and instant candidate dossiers.',
+    totalTime: 'PT30M',
+    step: [
+      {
+        '@type': 'HowToStep',
+        position: 1,
+        name: 'Define Role & Evaluation Rubric',
+        text: 'Select an engineering track (Full-Stack, Backend, SRE, ML, Frontend) and customize the rubric weights, difficulty level, and focus domains from the recruiter dashboard.',
+        url: 'https://atlas.progeni.live/services#rubrics',
+      },
+      {
+        '@type': 'HowToStep',
+        position: 2,
+        name: 'Generate and Dispatch Interview Invite',
+        text: 'Create a candidate-specific interview link or sync automatically with your ATS (Greenhouse, Workday, Lever). No candidate software install required.',
+        url: 'https://atlas.progeni.live/register',
+      },
+      {
+        '@type': 'HowToStep',
+        position: 3,
+        name: 'Candidate Completes Live AI Voice & Coding Session',
+        text: 'The autonomous AI interviewer engages the candidate in adaptive technical dialogue, guides real-time code execution in the sandbox, and records telemetry.',
+        url: 'https://atlas.progeni.live/services#coding',
+      },
+      {
+        '@type': 'HowToStep',
+        position: 4,
+        name: 'Review Calibrated Dossier & ATS Sync',
+        text: 'Within minutes of completion, inspect the rubric-aligned scoring dossier, transcript evidence, and code quality assessment, or export to PDF/ATS.',
+        url: 'https://atlas.progeni.live/services#dossiers',
+      },
+    ],
   };
 
   // AEO (Answer Engine Optimization) FAQ Schema
@@ -124,6 +210,14 @@ export function JsonLd() {
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(websiteSchema) }}
+      />
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbSchema) }}
+      />
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(howToSchema) }}
       />
       <script
         type="application/ld+json"

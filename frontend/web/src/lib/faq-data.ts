@@ -30,6 +30,12 @@ export const FAQ_DATA: FaqItem[] = [
   },
   {
     category: 'Platform',
+    question: 'What programming languages are supported in the Progeni Atlas coding sandbox?',
+    answer:
+      'The in-browser sandbox supports Python 3, TypeScript, JavaScript (Node.js), C++, Go, and Java with real-time terminal output, automated unit tests, and runtime complexity evaluation.',
+  },
+  {
+    category: 'Platform',
     question: 'How fast is the setup, and do I need engineering time to integrate?',
     answer:
       'From signup to first live interview is under 30 minutes — create organization, generate an invite link, paste it into your ATS or email. No engineering time, SDKs or browser extensions required; everything runs in the browser.',
@@ -115,5 +121,17 @@ export const FAQ_DATA: FaqItem[] = [
     question: 'What should a candidate expect in the interview?',
     answer:
       'A friendly, adaptive two-way voice conversation with a short coding task in your browser. Everything runs on the web link sent in the invite — no downloads, registrations or webcam-only requirements beyond standard browser permissions.',
+  },
+  {
+    category: 'Candidates',
+    question: 'Can candidates practice AI interviews before taking a real recruiter screening?',
+    answer:
+      'Yes. Progeni Atlas includes a dedicated Candidate Practice Drill Lab where developers can simulate live AI voice interviews, test their microphone and camera, and practice coding algorithms with immediate AI feedback.',
+  },
+  {
+    category: 'Candidates',
+    question: 'How are candidates scored in the AI evaluation dossier?',
+    answer:
+      'Scoring is strictly rubric-based and calibrated across Core Technical Depth, System Design & Architecture, Problem-Solving Logic, and Communication Clarity. Every score is linked to verifiable quotes from the transcript and executed code tests.',
   },
 ];

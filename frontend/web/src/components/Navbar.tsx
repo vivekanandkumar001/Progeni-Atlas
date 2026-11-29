@@ -96,25 +96,16 @@ export const Navbar: React.FC = () => {
 
   const handleContactSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    const salesEmail = process.env.NEXT_PUBLIC_SALES_EMAIL?.trim() || 'sales@progeni.live';
+    const subject = `[Progeni Atlas] Inquiry from ${contactName || 'Visitor'}`;
+    const body = `Name: ${contactName}\nEmail: ${contactEmail}\n\n${contactMsg}`;
+    window.location.href = `mailto:${salesEmail}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
     setContactSubmitted(true);
-    setTimeout(() => {
-      setContactSubmitted(false);
-      setContactModalOpen(false);
-      setContactName('');
-      setContactEmail('');
-      setContactMsg('');
-    }, 2200);
   };
 
   return (
     <>
-      {/* 
-        HEADER DESIGN MATCHING SCREENSHOT:
-        - Dark navy top border strip ()
-        - Clean white background (bg-surface )
-        - Typography: Bold dark navy font (text-ink-muted font-bold text-[15px])
-        - Menu Items: Home, About Us ˅, Services ˅, Portfolio ˅, Pay Us Now, Career, Contact Us
-      */}
+      {/* Sticky public navigation: brand, primary destinations, theme toggle and account actions. */}
       <header className="sticky top-0 z-50 w-full border-b border-line bg-surface/95 backdrop-blur-md shadow-xs transition-colors">
         <div className="max-w-7xl xl:max-w-screen-2xl mx-auto px-4 sm:px-6 lg:px-8 2xl:px-10">
           <div className="flex items-center justify-between h-16 sm:h-18">
@@ -583,11 +574,21 @@ export const Navbar: React.FC = () => {
 
             {contactSubmitted ? (
               <div className="py-8 text-center space-y-3">
-                <CheckCircle2 className="w-12 h-12 text-emerald-500 mx-auto animate-bounce" />
-                <h4 className="text-lg font-bold text-ink ">Message Received!</h4>
+                <CheckCircle2 className="w-12 h-12 text-emerald-500 mx-auto" />
+                <h4 className="text-lg font-bold text-ink ">Email Draft Opened</h4>
                 <p className="text-xs text-ink-faint max-w-xs mx-auto">
-                  Thank you for contacting Progeni Atlas. Our support team will reach out within 24 hours.
+                  Your message has been prepared in your mail client for our team.
                 </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setContactSubmitted(false);
+                    setContactModalOpen(false);
+                  }}
+                  className="text-xs font-semibold text-accent-blue hover:underline cursor-pointer"
+                >
+                  Close
+                </button>
               </div>
             ) : (
               <form onSubmit={handleContactSubmit} className="space-y-4">

@@ -39,14 +39,11 @@ export default function ContactPage() {
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    const targetEmail = inquiryType === 'Candidate Support' ? SUPPORT_EMAIL : SALES_EMAIL;
+    const subject = `[Progeni Atlas] ${inquiryType}${company ? ` - ${company}` : ''}`;
+    const body = `Name: ${name}\nEmail: ${email}\nCompany: ${company || 'N/A'}\n\n${message}`;
+    window.location.href = `mailto:${targetEmail}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
     setSubmitted(true);
-    setTimeout(() => {
-      setSubmitted(false);
-      setName('');
-      setEmail('');
-      setCompany('');
-      setMessage('');
-    }, 3000);
   };
 
   const contactCards: ContactCard[] = [
@@ -173,8 +170,15 @@ export default function ContactPage() {
                     <CheckCircle2 className="w-14 h-14 text-emerald-500 mx-auto animate-bounce" />
                     <h3 className="text-xl font-bold text-ink">Inquiry Submitted Successfully!</h3>
                     <p className="text-xs text-ink-muted max-w-sm mx-auto">
-                      Thank you for contacting Progeni Atlas. A technical solutions specialist will contact you at <span className="font-semibold text-ink">{email || 'your email'}</span> within one business day.
+                      Your email draft for <span className="font-semibold text-ink">{inquiryType === 'Candidate Support' ? SUPPORT_EMAIL : SALES_EMAIL}</span> has been opened in your mail client. You can also write directly to us anytime.
                     </p>
+                    <button
+                      type="button"
+                      onClick={() => setSubmitted(false)}
+                      className="text-xs font-semibold text-accent-blue hover:underline cursor-pointer"
+                    >
+                      Send another inquiry
+                    </button>
                   </div>
                 ) : (
                   <form onSubmit={handleSubmit} className="space-y-4">

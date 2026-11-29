@@ -88,6 +88,10 @@ export default function PricingPage() {
               String(pkg.name || '').toLowerCase().includes('placement')
             );
 
+            // Wallet maps package id -> packName and honours ?pack= on open.
+            // Keep the CTA honest: it must open checkout with this pack selected.
+            const packRef = String(pkg.id || pkg.package_id || `pack_${priceNum}`);
+
             return {
               name: pkg.name || 'Candidate Plan',
               badge: priceNum === 0 ? 'INSTANT TRIAL' : isPopular ? 'TOP PICK' : 'PRACTICE PACK',
@@ -98,7 +102,10 @@ export default function PricingPage() {
               description: pkg.description || 'Targeted interview practice for engineering roles.',
               popular: isPopular,
               buttonText: priceNum === 0 ? 'Start Free Mock' : `Buy ${pkg.name} (${priceStr})`,
-              buttonHref: priceNum === 0 ? '/register' : '/candidate/wallet',
+              buttonHref:
+                priceNum === 0
+                  ? '/register'
+                  : `/candidate/wallet?pack=${encodeURIComponent(packRef)}`,
               features: Array.isArray(pkg.features) && pkg.features.length > 0 ? pkg.features : defaultFeats,
               notIncluded: [],
             };
@@ -204,7 +211,7 @@ export default function PricingPage() {
         <div className="relative max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 text-center space-y-6">
           <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/5 text-accent-emerald text-xs font-bold uppercase tracking-wider">
             <CreditCard className="w-3.5 h-3.5" />
-            Transparent Pricing // No Subscriptions, Pay Only As You Practice
+            Simple one-time packs. Pay only when you practise.
           </div>
 
           <h1 className="text-3xl sm:text-5xl font-black text-ink tracking-tight leading-[1.1]">

@@ -27,19 +27,19 @@ export default function NotFound() {
           The page you are looking for doesn&apos;t exist or may have been moved.
         </p>
 
-        <div className="mt-7 flex flex-col gap-3 sm:flex-row sm:justify-center">
+        <div className="mt-7 flex flex-col items-center gap-3">
           <Link
             href="/"
             className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-brand-from to-brand-to px-5 py-2.5 text-xs font-bold text-on-brand shadow-lg shadow-cyan-500/20 transition-all hover:brightness-110 sm:text-sm"
           >
             Go home
           </Link>
-          <Link
-            href="/candidate/dashboard"
-            className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-line-strong bg-surface px-5 py-2.5 text-xs font-bold text-ink transition-all hover:bg-surface-2 sm:text-sm"
-          >
-            Back to dashboard
-          </Link>
+          <p className="text-xs text-ink-muted">
+            Still looking for something?{' '}
+            <Link href="/contact" className="font-semibold text-accent-cyan hover:underline">
+              Contact support
+            </Link>
+          </p>
         </div>
       </div>
     </main>

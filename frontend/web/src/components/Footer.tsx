@@ -24,10 +24,6 @@ export const Footer: React.FC<FooterProps> = ({ hasOpenRoles = false }) => {
             </p>
 
             <div className="pt-2 flex flex-wrap gap-2 text-xs">
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full border border-emerald-500/20 bg-emerald-500/5 text-accent-emerald font-medium">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                All Systems Operational
-              </span>
               <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full border border-blue-500/20 bg-blue-500/5 text-accent-cyan font-medium">
                 <ShieldCheck className="w-3.5 h-3.5" />
                 SSL Encrypted Sessions
