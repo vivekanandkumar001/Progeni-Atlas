@@ -377,6 +377,17 @@ function LiveInterviewRoom({ sessionId }: { sessionId: string }) {
   // Live IDE Code Observation: Tracks candidate's real-time code and language
   const latestCodeRef = useRef<{ code: string; language: string }>({ code: '', language: 'python' });
 
+  // Continuous Session Video Recording & Archival
+  const {
+    startSessionRecording,
+    stopAndFinalizeRecording,
+    recordQuestionBookmark,
+  } = useInterviewSessionRecorder({
+    sessionId,
+    stream,
+    enabled: true,
+  });
+
   // Interviewer Speech & Audio Playback Hook
   const {
     playbackState,
@@ -474,6 +485,7 @@ function LiveInterviewRoom({ sessionId }: { sessionId: string }) {
     }
 
     try {
+      void stopAndFinalizeRecording();
       const finishPromise = finishInterviewSession(sessionId);
       // Wait at least 3.2 seconds so candidate hears the Thank You speech before redirect
       await Promise.allSettled([
@@ -580,6 +592,7 @@ function LiveInterviewRoom({ sessionId }: { sessionId: string }) {
         }
       }
       applyContract(data);
+      startSessionRecording();
       setCandidateAnswer('');
       resetSpeechRecognition();
       stopSpeechRecognition();
@@ -589,6 +602,7 @@ function LiveInterviewRoom({ sessionId }: { sessionId: string }) {
       hasStartedSpeakingRef.current = false;
       setPlaybackState('IDLE');
       if (data.question) {
+        recordQuestionBookmark(data.turn_index ?? 0, data.question);
         const textHash = safeHash(data.question);
         const dialogueId = `${sessionId}:q:${data.turn_index ?? 0}:${textHash}`;
         logAudioEvent('QUESTION_RECEIVED', { dialogue_id: dialogueId, turn_index: data.turn_index, mode: effectiveMode, text_hash: textHash });
@@ -911,6 +925,9 @@ function LiveInterviewRoom({ sessionId }: { sessionId: string }) {
       }
 
       if (nextQText) {
+        if (res.next_question) {
+          recordQuestionBookmark(res.next_question.turn_index, nextQText);
+        }
         const textHash = safeHash(nextQText);
         const dialogueId = `${sessionId}:q:${res.next_question!.turn_index}:${textHash}`;
         logAudioEvent('QUESTION_RECEIVED', { dialogue_id: dialogueId, type: 'next_question', turn_index: res.next_question!.turn_index, text_hash: textHash });
