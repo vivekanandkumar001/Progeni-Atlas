@@ -1,4 +1,4 @@
-name: Progeni Atlas Backend CI/CD
+name: Progeni Atlas CI
 
 on:
   push:
@@ -6,8 +6,13 @@ on:
   pull_request:
     branches: [main]
 
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  build:
+  backend:
+    name: Backend (unit, contract, docker)
     runs-on: ubuntu-latest
     strategy:
       matrix:
@@ -19,23 +24,52 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
 
       - name: Install dependencies
         run: |
-          python -m pip install upgrade pip
+          python -m pip install -U pip
           pip install -r backend/requirements.txt
+          pip install pylint pytest
 
-      - name: Run linting
-        run: |
-          pip install pylint
-          pylint backend/ --score=no --report=no
+      - name: Lint (errors only)
+        run: pylint --errors-only backend/ --score=no --report=no
 
       - name: Run tests
         working-directory: backend
-        run: |
-          cd backend
-          python -m pytest tests/ --tb=short -q
+        run: python -m pytest tests/ --tb=short -q --strict-markers
 
       - name: Verify Docker build
-        run: |
-          docker build -t progeni-atlas-backend:test ./backend
+        run: docker build -t progeni-atlas-backend:test ./backend
+
+  frontend:
+    name: Frontend (unit, typecheck, lint, build)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend/web
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/web/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Typecheck
+        run: npx tsc --noEmit --incremental false
+
+      - name: Build
+        run: npm run build

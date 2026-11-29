@@ -1,0 +1,14 @@
+# Local-only investigation helpers. They stay on disk but must not enter the
+# product history. Regenerate or recreate them in a scratch checkout if needed.
+_*.py
+chain_audit_logs.py
+check_*.py
+db_identity_check.py
+debug_*.py
+generate_demo_scorecard.py
+latency_probe.py
+make_test_wav.py
+probe_*.py
+reset_audit_chain.py
+seed_*.py
+trace_one_event.py
