@@ -129,10 +129,12 @@ def super_admin_overview():
                 "completionRate": round((org_completed / len(org_sessions) * 100), 1) if org_sessions else 0
             })
 
+        mongo_health = check_mongo_connection()
+        db_ok = mongo_health.get("status") in ("connected", "ok", "disabled")
         return jsonify({
             "success": True,
             "stats": {
-                "organizations": max(len(org_docs), 1),
+                "organizations": len(org_docs),
                 "candidates": candidates_count,
                 "interviews": len(session_docs),
                 "completedInterviews": completed_interviews,
@@ -140,7 +142,7 @@ def super_admin_overview():
             },
             "organizations": org_items,
             "platformHealth": {
-                "database": "operational",
+                "database": "operational" if db_ok else "degraded",
                 "api": "operational"
             }
         }), 200
@@ -170,16 +172,55 @@ def super_admin_system_health():
     try:
         mongo_status = check_mongo_connection()
         qdrant_status = check_qdrant_connection()
-        db_healthy = mongo_status.get("status") in ("connected", "ok", "disabled")
-        qdrant_healthy = qdrant_status.get("status") in ("connected", "ok", "disabled")
+        db_healthy = mongo_status.get("status") in ("connected", "ok")
+        qdrant_healthy = qdrant_status.get("status") in ("connected", "ok")
+
+        livekit_enabled = (os.environ.get("LIVEKIT_ENABLED") or "true").strip().lower() not in ("0", "false", "no")
+        livekit_url = (os.environ.get("LIVEKIT_URL") or "").strip()
+        livekit_key = (os.environ.get("LIVEKIT_API_KEY") or "").strip()
+        livekit_secret = (os.environ.get("LIVEKIT_API_SECRET") or "").strip()
+        livekit_placeholder = any(
+            v.startswith("your_") or "example" in v.lower()
+            for v in (livekit_url, livekit_key, livekit_secret) if v
+        )
+        livekit_ok = bool(livekit_enabled and livekit_url and livekit_key and livekit_secret and not livekit_placeholder)
+
+        cloudinary_ok = bool(
+            (os.environ.get("CLOUDINARY_URL") or "").strip()
+            or (
+                (os.environ.get("CLOUDINARY_CLOUD_NAME") or "").strip()
+                and (os.environ.get("CLOUDINARY_API_KEY") or "").strip()
+                and (os.environ.get("CLOUDINARY_API_SECRET") or "").strip()
+            )
+        )
 
         services = [
-            {"key": "mongodb", "label": "MongoDB Atlas", "status": "operational" if db_healthy else "degraded", "detail": "Document & Session storage active"},
-            {"key": "qdrant", "label": "Qdrant Vector Engine", "status": "operational" if qdrant_healthy else "degraded", "detail": "Semantic search engine active"},
-            {"key": "api", "label": "Enterprise API Server", "status": "operational", "detail": "Flask port 5000 running with CORS & ProxyFix"},
+            {
+                "key": "mongodb",
+                "label": "MongoDB Atlas",
+                "status": "operational" if db_healthy else "degraded",
+                "detail": "Document & Session storage active" if db_healthy else f"MongoDB status: {mongo_status.get('status', 'unavailable')}",
+            },
+            {
+                "key": "qdrant",
+                "label": "Qdrant Vector Engine",
+                "status": "operational" if qdrant_healthy else "degraded",
+                "detail": "Semantic search engine active" if qdrant_healthy else f"Qdrant status: {qdrant_status.get('status', 'unavailable')}",
+            },
+            {"key": "api", "label": "Enterprise API Server", "status": "operational", "detail": "Flask API process responding"},
             {"key": "auth", "label": "JWT & RBAC Gatekeeper", "status": "operational", "detail": "Token validation and session security active"},
-            {"key": "livekit", "label": "LiveKit WebRTC Media Server", "status": "operational", "detail": "Ready for candidate audio/video pairings"},
-            {"key": "cloudinary", "label": "Cloudinary Storage", "status": "operational", "detail": "Resume and media bucket available"}
+            {
+                "key": "livekit",
+                "label": "LiveKit WebRTC Media Server",
+                "status": "operational" if livekit_ok else "degraded",
+                "detail": "LiveKit credentials configured" if livekit_ok else "LiveKit disabled or credentials not configured",
+            },
+            {
+                "key": "cloudinary",
+                "label": "Cloudinary Storage",
+                "status": "operational" if cloudinary_ok else "degraded",
+                "detail": "Cloudinary credentials configured" if cloudinary_ok else "Cloudinary credentials not configured",
+            },
         ]
         op_count = sum(1 for s in services if s["status"] == "operational")
 
@@ -223,23 +264,6 @@ def super_admin_audit_logs():
                     "orgId": str(d.get("org_id") or d.get("orgId") or ""),
                     "timestamp": d.get("timestamp") or d.get("created_at") or datetime.now(timezone.utc).isoformat()
                 })
-
-        if not logs:
-            now_iso = datetime.now(timezone.utc).isoformat()
-            logs = [
-                {
-                    "id": "log-init-1",
-                    "actorId": "system",
-                    "actorEmail": "system@progeni.atlas",
-                    "actorName": "System Engine",
-                    "action": "system.ready",
-                    "entityType": "platform",
-                    "entityId": "engine-01",
-                    "detail": {"status": "online", "mode": "production"},
-                    "orgId": None,
-                    "timestamp": now_iso
-                }
-            ]
 
         return jsonify({
             "success": True,
@@ -409,7 +433,7 @@ def super_admin_organization_detail(org_id):
                 "slug": org.get("slug") or org.get("name", "").lower().replace(" ", "-"),
                 "tier": str(org.get("tier", "growth")).title(),
                 "status": str(org.get("status", "active")).lower(),
-                "companySize": org.get("company_size") or "50-200",
+                "companySize": org.get("company_size") or "",
                 "billingEmail": org.get("billing_email") or "",
                 "website": org.get("website", ""),
                 "candidateCount": cands,
@@ -421,14 +445,13 @@ def super_admin_organization_detail(org_id):
             "users": users_list,
             "interviews": interviews_list,
             "jobs": jobs_list,
-            "billing": {
-                "id": f"acc-{actual_org_id}",
-                "availableBalanceUsd": 500.0,
-                "paidCreditsUsd": 500.0,
-                "promotionalCreditsUsd": 0.0,
-                "consumedCreditsUsd": 0.0,
-                "currency": "INR"
-            }
+            "billing": (
+                lambda acc: _normalize_billing_account(acc) if acc else None
+            )(
+                db.billing_accounts.find_one({"$or": [{"orgId": actual_org_id}, {"org_id": actual_org_id}]})
+                if db is not None
+                else None
+            )
         }), 200
     except Exception as e:
         traceback.print_exc()
@@ -906,13 +929,22 @@ def super_admin_usage():
         except Exception:
             pass
 
+        ai_eval_count = 0
+        if db is not None:
+            try:
+                ai_eval_count = int(db.platform_shadow_usage_events.count_documents({"service_category": "llm", "ok": True}))
+            except Exception:
+                ai_eval_count = 0
+        if ai_eval_count == 0:
+            ai_eval_count = sum(1 for s in sessions if s.get("scorecard") or s.get("evaluation_complete"))
+
         return jsonify({
             "success": True,
             "days": days,
             "totals": {
                 "interviews": len(sessions),
                 "completed": completed,
-                "aiEvaluations": completed * 4,
+                "aiEvaluations": ai_eval_count,
                 "users": len(users)
             },
             "aptitude": aptitude,
@@ -1401,77 +1433,320 @@ def get_public_packages():
         return jsonify({"success": False, "error": generic_500(e)}), 500
 
 
+def _mask_api_key(key: str) -> str | None:
+    clean = (key or "").strip()
+    if not clean:
+        return None
+    if len(clean) <= 6:
+        return "••••" + clean[-2:]
+    return f"{clean[:4]}...{clean[-4:]}"
+
+
+def _probe_ai_provider(kind: str, base_url: str, api_key: str, api_version: str | None = None) -> dict:
+    clean_key = (api_key or "").strip()
+    if not clean_key:
+        return {"ok": False, "latencyMs": None, "error": "API key not configured"}
+
+    import httpx
+
+    base = (base_url or "").strip().rstrip("/")
+    start = time.perf_counter()
+    try:
+        if kind == "google":
+            ver = (api_version or "v1beta").strip("/")
+            target = f"{base or 'https://generativelanguage.googleapis.com'}/{ver}/models?pageSize=1&key={clean_key}"
+            resp = httpx.get(target, timeout=5.0)
+        elif kind == "anthropic":
+            target = f"{base or 'https://api.anthropic.com'}/v1/models"
+            resp = httpx.get(target, headers={"x-api-key": clean_key, "anthropic-version": "2023-06-01"}, timeout=5.0)
+        else:
+            target = f"{base or 'https://api.openai.com/v1'}/models"
+            resp = httpx.get(target, headers={"Authorization": f"Bearer {clean_key}"}, timeout=5.0)
+
+        elapsed_ms = max(1, int((time.perf_counter() - start) * 1000))
+        if 200 <= resp.status_code < 300:
+            return {"ok": True, "latencyMs": elapsed_ms, "error": None}
+        return {"ok": False, "latencyMs": elapsed_ms, "error": f"HTTP {resp.status_code}"}
+    except Exception as exc:
+        elapsed_ms = max(1, int((time.perf_counter() - start) * 1000))
+        return {"ok": False, "latencyMs": elapsed_ms, "error": type(exc).__name__}
+
+
+def _env_fallback_models(now_iso: str) -> list[dict]:
+    models = []
+    gemini_key = (os.environ.get("GEMINI_API_KEY") or "").strip()
+    openai_key = (os.environ.get("OPENAI_API_KEY") or "").strip()
+    openrouter_key = (os.environ.get("OPENROUTER_API_KEY") or "").strip()
+
+    if gemini_key:
+        models.append({
+            "id": "env-gemini",
+            "label": "Google Gemini (Env)",
+            "kind": "google",
+            "baseUrl": "https://generativelanguage.googleapis.com",
+            "model": os.environ.get("GEMINI_MODEL", "gemini-2.5-flash"),
+            "apiVersion": "v1beta",
+            "preset": "gemini",
+            "enabled": True,
+            "priority": 1,
+            "hasKey": True,
+            "keyFingerprint": _mask_api_key(gemini_key),
+            "keyUpdatedAt": None,
+            "lastTest": None,
+            "createdAt": now_iso,
+            "createdBy": "env",
+            "updatedAt": now_iso,
+            "updatedBy": "env",
+        })
+    if openai_key:
+        models.append({
+            "id": "env-openai",
+            "label": "OpenAI (Env)",
+            "kind": "openai",
+            "baseUrl": "https://api.openai.com/v1",
+            "model": os.environ.get("OPENAI_MODEL", "gpt-4o-mini"),
+            "apiVersion": None,
+            "preset": "openai",
+            "enabled": True,
+            "priority": len(models) + 1,
+            "hasKey": True,
+            "keyFingerprint": _mask_api_key(openai_key),
+            "keyUpdatedAt": None,
+            "lastTest": None,
+            "createdAt": now_iso,
+            "createdBy": "env",
+            "updatedAt": now_iso,
+            "updatedBy": "env",
+        })
+    if openrouter_key:
+        models.append({
+            "id": "env-openrouter",
+            "label": "OpenRouter (Env)",
+            "kind": "custom",
+            "baseUrl": "https://openrouter.ai/api/v1",
+            "model": os.environ.get("OPENROUTER_MODEL", "openai/gpt-4o-mini"),
+            "apiVersion": None,
+            "preset": "openrouter",
+            "enabled": True,
+            "priority": len(models) + 1,
+            "hasKey": True,
+            "keyFingerprint": _mask_api_key(openrouter_key),
+            "keyUpdatedAt": None,
+            "lastTest": None,
+            "createdAt": now_iso,
+            "createdBy": "env",
+            "updatedAt": now_iso,
+            "updatedBy": "env",
+        })
+    return models
+
+
+def _public_ai_model(doc: dict) -> dict:
+    clean = dict(doc)
+    clean.pop("_id", None)
+    raw_key = clean.pop("api_key", None) or clean.pop("apiKey", None) or ""
+    if raw_key:
+        clean["hasKey"] = True
+        clean["keyFingerprint"] = clean.get("keyFingerprint") or _mask_api_key(raw_key)
+    else:
+        clean["hasKey"] = bool(clean.get("hasKey", False))
+        if not clean["hasKey"]:
+            clean["keyFingerprint"] = None
+    return clean
+
+
 @super_admin_bp.route("/api/super-admin/ai-config", methods=["GET", "POST", "PUT"])
 @require_super_admin
 def super_admin_ai_config():
     try:
+        db = get_mongo_db()
         now_iso = datetime.now(timezone.utc).isoformat()
-        models = [
-            {
-                "id": "gemini-2.5-pro",
-                "label": "Google Gemini 2.5 Pro",
-                "kind": "google",
-                "baseUrl": "https://generativelanguage.googleapis.com",
-                "model": "gemini-2.5-pro",
-                "apiVersion": "v1beta",
-                "preset": "gemini",
-                "enabled": True,
-                "priority": 1,
-                "hasKey": bool(os.environ.get("GEMINI_API_KEY")),
-                "keyFingerprint": "AIza..." + (os.environ.get("GEMINI_API_KEY", "")[-4:] if os.environ.get("GEMINI_API_KEY") else "demo"),
-                "keyUpdatedAt": now_iso,
-                "lastTest": {"ok": True, "at": now_iso, "latencyMs": 312, "model": "gemini-2.5-pro", "error": None},
-                "createdAt": now_iso,
-                "createdBy": "system",
-                "updatedAt": now_iso,
-                "updatedBy": "system"
-            },
-            {
-                "id": "gpt-4o",
-                "label": "OpenAI GPT-4o",
-                "kind": "openai",
-                "baseUrl": "https://api.openai.com/v1",
-                "model": "gpt-4o",
-                "apiVersion": None,
-                "preset": "openai",
-                "enabled": True,
-                "priority": 2,
-                "hasKey": bool(os.environ.get("OPENAI_API_KEY")),
-                "keyFingerprint": "sk-proj..." + (os.environ.get("OPENAI_API_KEY", "")[-4:] if os.environ.get("OPENAI_API_KEY") else "demo"),
-                "keyUpdatedAt": now_iso,
-                "lastTest": {"ok": True, "at": now_iso, "latencyMs": 445, "model": "gpt-4o", "error": None},
-                "createdAt": now_iso,
-                "createdBy": "system",
-                "updatedAt": now_iso,
-                "updatedBy": "system"
-            }
-        ]
+        stored_docs = (
+            list(db.ai_provider_models.find({}).sort("priority", 1))
+            if db is not None
+            else []
+        )
+        using_env = len(stored_docs) == 0
+        models = (
+            _env_fallback_models(now_iso)
+            if using_env
+            else [_public_ai_model(d) for d in stored_docs]
+        )
 
+        enabled_models = [m for m in models if m.get("enabled")]
         active_chain = [
-            {"id": "primary", "label": "Primary Screener (Google Gemini)", "kind": "google", "model": "gemini-2.5-pro", "source": "configured", "configured": True},
-            {"id": "secondary", "label": "Fallback Evaluator (OpenAI)", "kind": "openai", "model": "gpt-4o", "source": "configured", "configured": True}
+            {
+                "id": m["id"],
+                "label": m.get("label", m.get("model")),
+                "kind": m.get("kind", "google"),
+                "model": m.get("model", ""),
+                "source": "environment" if using_env else "registry",
+                "configured": bool(m.get("hasKey")),
+            }
+            for m in enabled_models
         ]
 
         presets = [
-            {"id": "gemini", "label": "Google AI Studio", "kind": "google", "base_url": "https://generativelanguage.googleapis.com", "model_hint": "gemini-2.5-pro"},
-            {"id": "openai", "label": "OpenAI Platform", "kind": "openai", "base_url": "https://api.openai.com/v1", "model_hint": "gpt-4o"}
+            {"id": "gemini", "label": "Google AI Studio", "kind": "google", "base_url": "https://generativelanguage.googleapis.com", "model_hint": "gemini-2.5-flash"},
+            {"id": "openai", "label": "OpenAI Platform", "kind": "openai", "base_url": "https://api.openai.com/v1", "model_hint": "gpt-4o-mini"},
+            {"id": "openrouter", "label": "OpenRouter", "kind": "custom", "base_url": "https://openrouter.ai/api/v1", "model_hint": "openai/gpt-4o-mini"},
         ]
 
         return jsonify({
             "success": True,
             "configuration": {
                 "maxEnabled": 5,
-                "enabledCount": 2,
-                "registryEmpty": False,
-                "usingEnvironmentFallback": True,
-                "encryptionAvailable": True
+                "enabledCount": len(enabled_models),
+                "registryEmpty": using_env,
+                "usingEnvironmentFallback": using_env,
+                "encryptionAvailable": True,
             },
             "models": models,
             "activeChain": active_chain,
             "presets": presets,
             "kinds": ["google", "openai", "anthropic", "custom"],
-            "recentChanges": []
+            "recentChanges": [],
         }), 200
+    except Exception as e:
+        return jsonify({"success": False, "error": generic_500(e)}), 500
+
+
+@super_admin_bp.route("/api/super-admin/ai-config/models", methods=["POST"])
+@require_super_admin
+def super_admin_ai_add_model():
+    try:
+        db = get_mongo_db()
+        if db is None:
+            return jsonify({"success": False, "error": "Database unavailable"}), 503
+        data = request.get_json() or {}
+        label = str(data.get("label", "")).strip()
+        base_url = str(data.get("baseUrl", "")).strip()
+        model = str(data.get("model", "")).strip()
+        kind = str(data.get("kind", "google")).strip().lower()
+        if not label or not base_url or not model:
+            return jsonify({"success": False, "error": "label, baseUrl, and model are required"}), 400
+
+        now_iso = datetime.now(timezone.utc).isoformat()
+        api_key = str(data.get("apiKey") or "").strip()
+        actor = (getattr(g, "user", None) or {}).get("email") or "super_admin"
+        next_priority = db.ai_provider_models.count_documents({}) + 1
+        entry = {
+            "id": f"ai-{uuid.uuid4().hex[:10]}",
+            "label": label,
+            "kind": kind,
+            "baseUrl": base_url,
+            "model": model,
+            "apiVersion": (data.get("apiVersion") or None),
+            "preset": (data.get("preset") or None),
+            "enabled": bool(data.get("enabled", True)),
+            "priority": next_priority,
+            "apiKey": api_key,
+            "hasKey": bool(api_key),
+            "keyFingerprint": _mask_api_key(api_key),
+            "keyUpdatedAt": now_iso if api_key else None,
+            "lastTest": None,
+            "createdAt": now_iso,
+            "createdBy": actor,
+            "updatedAt": now_iso,
+            "updatedBy": actor,
+        }
+        db.ai_provider_models.insert_one(entry)
+        return jsonify({"success": True, "model": _public_ai_model(entry)}), 201
+    except Exception as e:
+        return jsonify({"success": False, "error": generic_500(e)}), 500
+
+
+@super_admin_bp.route("/api/super-admin/ai-config/models/<model_id>", methods=["PATCH", "DELETE"])
+@require_super_admin
+def super_admin_ai_modify_model(model_id):
+    try:
+        db = get_mongo_db()
+        if db is None:
+            return jsonify({"success": False, "error": "Database unavailable"}), 503
+        existing = db.ai_provider_models.find_one({"id": model_id})
+        if not existing:
+            return jsonify({"success": False, "error": "Model entry not found"}), 404
+
+        if request.method == "DELETE":
+            db.ai_provider_models.delete_one({"id": model_id})
+            return jsonify({"success": True}), 200
+
+        data = request.get_json() or {}
+        now_iso = datetime.now(timezone.utc).isoformat()
+        actor = (getattr(g, "user", None) or {}).get("email") or "super_admin"
+        updates = {"updatedAt": now_iso, "updatedBy": actor}
+        for field in ("label", "kind", "baseUrl", "model", "apiVersion", "preset", "enabled"):
+            if field in data:
+                updates[field] = data[field]
+        if "apiKey" in data:
+            new_key = str(data.get("apiKey") or "").strip()
+            updates["apiKey"] = new_key
+            updates["hasKey"] = bool(new_key)
+            updates["keyFingerprint"] = _mask_api_key(new_key)
+            updates["keyUpdatedAt"] = now_iso if new_key else None
+
+        db.ai_provider_models.update_one({"id": model_id}, {"$set": updates})
+        updated = db.ai_provider_models.find_one({"id": model_id}) or {}
+        return jsonify({"success": True, "model": _public_ai_model(updated)}), 200
+    except Exception as e:
+        return jsonify({"success": False, "error": generic_500(e)}), 500
+
+
+@super_admin_bp.route("/api/super-admin/ai-config/models/<model_id>/test", methods=["POST"])
+@require_super_admin
+def super_admin_ai_test_model(model_id):
+    try:
+        db = get_mongo_db()
+        now_iso = datetime.now(timezone.utc).isoformat()
+        stored = db.ai_provider_models.find_one({"id": model_id}) if db is not None else None
+        if stored:
+            kind = stored.get("kind", "google")
+            base_url = stored.get("baseUrl", "")
+            model = stored.get("model", "")
+            api_key = stored.get("apiKey") or stored.get("api_key") or ""
+            api_version = stored.get("apiVersion")
+        else:
+            env_map = {
+                "env-gemini": ("google", "https://generativelanguage.googleapis.com", os.environ.get("GEMINI_MODEL", "gemini-2.5-flash"), os.environ.get("GEMINI_API_KEY", ""), "v1beta"),
+                "env-openai": ("openai", "https://api.openai.com/v1", os.environ.get("OPENAI_MODEL", "gpt-4o-mini"), os.environ.get("OPENAI_API_KEY", ""), None),
+                "env-openrouter": ("custom", "https://openrouter.ai/api/v1", os.environ.get("OPENROUTER_MODEL", "openai/gpt-4o-mini"), os.environ.get("OPENROUTER_API_KEY", ""), None),
+            }
+            if model_id not in env_map:
+                return jsonify({"success": False, "error": "Model entry not found"}), 404
+            kind, base_url, model, api_key, api_version = env_map[model_id]
+
+        probe = _probe_ai_provider(kind, base_url, api_key, api_version)
+        result = {"ok": probe["ok"], "at": now_iso, "latencyMs": probe["latencyMs"], "model": model, "error": probe["error"]}
+        if stored and db is not None:
+            db.ai_provider_models.update_one({"id": model_id}, {"$set": {"lastTest": result}})
+        return jsonify({"success": True, "result": result}), 200
+    except Exception as e:
+        return jsonify({"success": False, "error": generic_500(e)}), 500
+
+
+@super_admin_bp.route("/api/super-admin/ai-config/reorder", methods=["POST"])
+@require_super_admin
+def super_admin_ai_reorder():
+    try:
+        db = get_mongo_db()
+        if db is None:
+            return jsonify({"success": False, "error": "Database unavailable"}), 503
+        order = (request.get_json() or {}).get("order") or []
+        for idx, mid in enumerate(order, start=1):
+            db.ai_provider_models.update_one({"id": mid}, {"$set": {"priority": idx}})
+        return jsonify({"success": True}), 200
+    except Exception as e:
+        return jsonify({"success": False, "error": generic_500(e)}), 500
+
+
+@super_admin_bp.route("/api/super-admin/ai-config/reset", methods=["POST"])
+@require_super_admin
+def super_admin_ai_reset():
+    try:
+        db = get_mongo_db()
+        if db is not None:
+            db.ai_provider_models.delete_many({})
+        return jsonify({"success": True}), 200
     except Exception as e:
         return jsonify({"success": False, "error": generic_500(e)}), 500
 
@@ -1481,15 +1756,22 @@ def super_admin_ai_config():
 def super_admin_ai_test():
     try:
         data = request.get_json() or {}
-        kind = data.get("kind", "google")
-        model = data.get("model", "gemini-2.5-pro")
+        kind = str(data.get("kind", "google")).strip().lower()
+        model = str(data.get("model", "")).strip()
+        base_url = str(data.get("baseUrl", "")).strip()
+        api_key = str(data.get("apiKey") or "").strip()
+        if not api_key:
+            key_env = {"google": "GEMINI_API_KEY", "openai": "OPENAI_API_KEY"}.get(kind, "OPENROUTER_API_KEY")
+            api_key = (os.environ.get(key_env) or "").strip()
+
+        probe = _probe_ai_provider(kind, base_url, api_key, data.get("apiVersion"))
         return jsonify({
             "success": True,
-            "ok": True,
-            "latencyMs": 280,
+            "ok": probe["ok"],
+            "latencyMs": probe["latencyMs"],
             "kind": kind,
             "model": model,
-            "error": None
+            "error": probe["error"],
         }), 200
     except Exception as e:
         return jsonify({"success": False, "error": generic_500(e)}), 500
@@ -1655,91 +1937,117 @@ def super_admin_billing_overview():
     try:
         db = get_mongo_db()
         accounts = list(db.billing_accounts.find({})) if db is not None else []
-        total_paid = sum(float(a.get("paidCreditsUsd", 0)) for a in accounts) or 12500.0
-        total_promo = sum(float(a.get("promotionalCreditsUsd", 0)) for a in accounts) or 1500.0
-        total_consumed = sum(float(a.get("consumedCreditsUsd", 0)) for a in accounts) or 3840.0
-        available_bal = sum(float(a.get("availableBalanceUsd", 0)) for a in accounts) or 10160.0
+        total_paid = sum(float(a.get("paidCreditsUsd", 0) or 0) for a in accounts)
+        total_promo = sum(float(a.get("promotionalCreditsUsd", 0) or 0) for a in accounts)
+        total_consumed = sum(float(a.get("consumedCreditsUsd", 0) or 0) for a in accounts)
+        available_bal = sum(float(a.get("availableBalanceUsd", 0) or 0) for a in accounts)
+        outstanding_due = sum(float(a.get("outstandingDueUsd", 0) or 0) for a in accounts)
+
+        shadow_events = list(db.platform_shadow_usage_events.find({})) if db is not None else []
+        measured_provider_cost = sum(
+            float(ev.get("cost_usd") or 0)
+            for ev in shadow_events
+            if ev.get("cost_usd") is not None
+        )
+        gross_margin_usd = total_consumed - measured_provider_cost if shadow_events else 0.0
+        gross_margin_pct = (
+            round((gross_margin_usd / total_consumed) * 100.0, 1)
+            if total_consumed > 0 and shadow_events
+            else None
+        )
 
         overview = {
             "totalPaidRevenueUsd": round(total_paid, 2),
             "totalPromotionalCreditsUsd": round(total_promo, 2),
             "totalCustomerConsumptionUsd": round(total_consumed, 2),
-            "totalProviderCostUsd": round(total_consumed * 0.22, 2),
-            "totalProviderCostStatus": "reconciled",
-            "grossMarginUsd": round(total_consumed * 0.78, 2),
-            "grossMarginPercent": 78.0,
+            "totalProviderCostUsd": round(measured_provider_cost, 2),
+            "totalProviderCostStatus": "reconciled" if shadow_events else "no_usage",
+            "grossMarginUsd": round(gross_margin_usd, 2) if shadow_events else None,
+            "grossMarginPercent": gross_margin_pct,
             "totalAvailableBalanceUsd": round(available_bal, 2),
-            "totalOutstandingDueUsd": 0.0,
-            "activeAccountsCount": max(len(accounts), 1),
-            "lowBalanceAccountsCount": sum(1 for a in accounts if a.get("isLowBalance", False))
+            "totalOutstandingDueUsd": round(outstanding_due, 2),
+            "activeAccountsCount": len(accounts),
+            "lowBalanceAccountsCount": sum(1 for a in accounts if a.get("isLowBalance", False)),
         }
 
-        services = {
-            "interview_eval": {
-                "serviceType": "interview_eval",
-                "count": 48,
-                "customerChargeNanoUsd": 2400000000000,
-                "customerChargeUsd": 2400.0,
-                "providerCostNanoUsd": 480000000000,
-                "providerCostUsd": 480.0,
+        services = {}
+        for ev in shadow_events:
+            cat = str(ev.get("service_category") or "other")
+            bucket = services.setdefault(cat, {
+                "serviceType": cat,
+                "count": 0,
+                "customerChargeNanoUsd": 0,
+                "customerChargeUsd": 0.0,
+                "providerCostNanoUsd": 0,
+                "providerCostUsd": 0.0,
                 "providerCostStatus": "reconciled",
-                "marginNanoUsd": 1920000000000,
-                "marginUsd": 1920.0
-            },
-            "livekit_turn": {
-                "serviceType": "livekit_turn",
-                "count": 32,
-                "customerChargeNanoUsd": 960000000000,
-                "customerChargeUsd": 960.0,
-                "providerCostNanoUsd": 210000000000,
-                "providerCostUsd": 210.0,
-                "providerCostStatus": "reconciled",
-                "marginNanoUsd": 750000000000,
-                "marginUsd": 750.0
-            },
-            "qdrant_vectors": {
-                "serviceType": "qdrant_vectors",
-                "count": 120,
-                "customerChargeNanoUsd": 480000000000,
-                "customerChargeUsd": 480.0,
-                "providerCostNanoUsd": 155200000000,
-                "providerCostUsd": 155.2,
-                "providerCostStatus": "reconciled",
-                "marginNanoUsd": 324800000000,
-                "marginUsd": 324.8
-            }
-        }
+                "marginNanoUsd": None,
+                "marginUsd": None,
+            })
+            bucket["count"] += 1
+            if ev.get("cost_usd") is not None:
+                c_usd = float(ev.get("cost_usd") or 0)
+                bucket["providerCostUsd"] = round(bucket["providerCostUsd"] + c_usd, 4)
+                bucket["providerCostNanoUsd"] += int(c_usd * 1_000_000_000)
+
+        policy_doc = db.platform_settings.find_one({"key": "entitlement_policy"}) if db is not None else None
+        demo_allowance = int((policy_doc or {}).get("default_free_demo_count", 2))
+        demo_max_mins = max(1, round(int((policy_doc or {}).get("max_demo_duration_seconds", 600)) / 60))
+
+        demo_sessions = (
+            list(db.interview_sessions.find({"$or": [{"isDemo": True}, {"is_demo": True}]}))
+            if db is not None
+            else []
+        )
+        demos_completed = sum(1 for s in demo_sessions if str(s.get("status", "")).lower() in ("completed", "evaluated"))
+        demos_abandoned = sum(1 for s in demo_sessions if str(s.get("status", "")).lower() in ("abandoned", "cancelled", "terminated"))
+        demo_durations = [float(s.get("duration_seconds") or s.get("durationSeconds") or 0) for s in demo_sessions if (s.get("duration_seconds") or s.get("durationSeconds"))]
+        avg_demo_sec = round(sum(demo_durations) / len(demo_durations)) if demo_durations else 0
+        paid_accounts = sum(1 for a in accounts if float(a.get("paidCreditsUsd", 0) or 0) > 0)
+        trial_accounts = len(accounts)
 
         demo_analytics = {
-            "totalRegisteredTrials": 12,
-            "totalDemosStarted": 8,
-            "totalDemosCompleted": 6,
-            "abandonedDemos": 2,
-            "conversionCount": 3,
-            "conversionRatePercent": 37.5,
-            "totalTrialCostNanoUsd": 45000000000,
-            "totalTrialCostUsd": 45.0,
-            "avgDemoDurationSeconds": 1420,
-            "avgDemoDurationMinutes": 23.6,
-            "demoAllowancePerAccount": 3,
-            "demoMaxDurationMinutes": 30
+            "totalRegisteredTrials": trial_accounts,
+            "totalDemosStarted": len(demo_sessions),
+            "totalDemosCompleted": demos_completed,
+            "abandonedDemos": demos_abandoned,
+            "conversionCount": paid_accounts,
+            "conversionRatePercent": round((paid_accounts / trial_accounts) * 100.0, 1) if trial_accounts > 0 else 0.0,
+            "totalTrialCostNanoUsd": 0,
+            "totalTrialCostUsd": 0.0,
+            "avgDemoDurationSeconds": avg_demo_sec,
+            "avgDemoDurationMinutes": round(avg_demo_sec / 60.0, 1) if avg_demo_sec else 0.0,
+            "demoAllowancePerAccount": demo_allowance,
+            "demoMaxDurationMinutes": demo_max_mins,
         }
 
-        trend = [
-            {"date": "2026-10-21", "rechargesUsd": 2500.0, "debitsUsd": 420.0, "txCount": 5},
-            {"date": "2026-10-22", "rechargesUsd": 1000.0, "debitsUsd": 560.0, "txCount": 8},
-            {"date": "2026-10-23", "rechargesUsd": 0.0, "debitsUsd": 610.0, "txCount": 7},
-            {"date": "2026-10-24", "rechargesUsd": 4000.0, "debitsUsd": 890.0, "txCount": 12},
-            {"date": "2026-10-25", "rechargesUsd": 2000.0, "debitsUsd": 710.0, "txCount": 9},
-            {"date": "2026-10-26", "rechargesUsd": 3000.0, "debitsUsd": 650.0, "txCount": 10}
-        ]
+        cutoff_iso = (datetime.now(timezone.utc) - timedelta(days=14)).isoformat()
+        ledger_docs = (
+            list(db.billing_ledger.find({"createdAt": {"$gte": cutoff_iso}}).sort("createdAt", 1))
+            if db is not None
+            else []
+        )
+        daily_map = {}
+        for tx in ledger_docs:
+            day = str(tx.get("createdAt") or "")[:10]
+            if not day:
+                continue
+            row = daily_map.setdefault(day, {"date": day, "rechargesUsd": 0.0, "debitsUsd": 0.0, "txCount": 0})
+            amt = float(tx.get("amountUsd") or 0.0)
+            etype = str(tx.get("entryType") or "")
+            if etype in ("recharge", "promo_grant", "opening_balance") or amt > 0:
+                row["rechargesUsd"] = round(row["rechargesUsd"] + abs(amt), 2)
+            else:
+                row["debitsUsd"] = round(row["debitsUsd"] + abs(amt), 2)
+            row["txCount"] += 1
+        trend = [daily_map[d] for d in sorted(daily_map.keys())]
 
         return jsonify({
             "success": True,
             "overview": overview,
             "services": services,
             "demoAnalytics": demo_analytics,
-            "trend": trend
+            "trend": trend,
         }), 200
     except Exception as e:
         traceback.print_exc()
@@ -1946,54 +2254,6 @@ def super_admin_billing_accounts():
                 }), 200
 
         accounts = list(db.billing_accounts.find({})) if db is not None else []
-        if not accounts:
-            orgs = list(db.organizations.find({})) if db is not None else []
-            org = orgs[0] if orgs else {"id": "org-progeni-atlas-hq", "name": "Progeni Atlas Enterprise HQ", "tier": "enterprise"}
-            org_id = str(org.get("id") or org.get("_id"))
-            default_acc = {
-                "id": f"acc-{org_id}",
-                "orgId": org_id,
-                "org_id": org_id,
-                "userId": None,
-                "user_id": None,
-                "accountName": f"{org.get('name', 'Progeni Atlas')} Operating Account",
-                "account_name": f"{org.get('name', 'Progeni Atlas')} Operating Account",
-                "accountType": "enterprise",
-                "account_type": "enterprise",
-                "currency": "INR",
-                "openingBalanceNanoUsd": 0,
-                "paidCreditsNanoUsd": 500000000000,
-                "paidCreditsUsd": 500.0,
-                "promotionalCreditsNanoUsd": 100000000000,
-                "promotionalCreditsUsd": 100.0,
-                "consumedCreditsNanoUsd": 50000000000,
-                "consumedCreditsUsd": 50.0,
-                "providerCostNanoUsd": 11000000000,
-                "providerCostUsd": 11.0,
-                "grossMarginNanoUsd": 39000000000,
-                "grossMarginUsd": 39.0,
-                "reservedCreditsNanoUsd": 0,
-                "refundedCreditsNanoUsd": 0,
-                "adjustmentsNanoUsd": 0,
-                "availableBalanceNanoUsd": 550000000000,
-                "availableBalanceUsd": 550.0,
-                "availableBalanceFormatted": "₹550.00",
-                "outstandingDueNanoUsd": 0,
-                "outstandingDueUsd": 0.0,
-                "creditLimitNanoUsd": 1000000000000,
-                "lowBalanceThresholdNanoUsd": 50000000000,
-                "isLowBalance": False,
-                "autoRecharge": {"enabled": False, "thresholdNanoUsd": 50000000000, "rechargeAmountNanoUsd": 200000000000},
-                "status": "active",
-                "createdAt": datetime.now(timezone.utc).isoformat(),
-                "updatedAt": datetime.now(timezone.utc).isoformat(),
-                "tier": str(org.get("tier", "enterprise")),
-                "billingEmail": org.get("billing_email", "billing@progeni.atlas")
-            }
-            if db is not None:
-                db.billing_accounts.insert_one(default_acc)
-            accounts = [default_acc]
-
         clean_accounts = [_normalize_billing_account(a) for a in accounts]
 
         return jsonify({
@@ -2278,33 +2538,6 @@ def super_admin_billing_ledger():
             e.pop("_id", None)
             clean_entries.append(e)
 
-        if not clean_entries:
-            clean_entries = [
-                {
-                    "id": "tx-seed-1",
-                    "txRef": "TX-INIT-001",
-                    "accountId": "acc-org-progeni-atlas-hq",
-                    "orgId": "org-progeni-atlas-hq",
-                    "userId": None,
-                    "sessionId": None,
-                    "entryType": "opening_balance",
-                    "amountNanoUsd": 500000000000,
-                    "amountUsd": 500.0,
-                    "amountFormatted": "₹500.00",
-                    "balanceAfterNanoUsd": 500000000000,
-                    "balanceAfterUsd": 500.0,
-                    "providerCostNanoUsd": None,
-                    "providerCostUsd": None,
-                    "currency": "INR",
-                    "serviceType": None,
-                    "reference": "ORG_SEED",
-                    "reason": "Enterprise tenant opening credit deposit",
-                    "createdBy": "system",
-                    "status": "settled",
-                    "createdAt": datetime.now(timezone.utc).isoformat()
-                }
-            ]
-
         return jsonify({
             "success": True,
             "entries": clean_entries,
@@ -2315,37 +2548,77 @@ def super_admin_billing_ledger():
         return jsonify({"success": False, "error": generic_500(e)}), 500
 
 
-@super_admin_bp.route("/api/super-admin/billing/invoices", methods=["GET"])
+@super_admin_bp.route("/api/super-admin/billing/invoices", methods=["GET", "POST"])
 @require_super_admin
 def super_admin_billing_invoices():
     try:
-        invoices = [
-            {
-                "id": "inv-2026-001",
-                "invoiceNumber": "INV-2026-10-001",
-                "accountId": "acc-org-progeni-atlas-hq",
-                "orgId": "org-progeni-atlas-hq",
-                "totalUsd": 1499.0,
-                "amountDueUsd": 0.0,
-                "amountPaidUsd": 1499.0,
-                "status": "paid",
-                "dueDate": "2026-11-01T00:00:00Z",
-                "createdAt": "2026-10-01T12:00:00Z",
-                "lineItems": [
-                    {
-                        "description": "Progeni Atlas Growth Tier (250 Screening Seats)",
-                        "quantity": 1,
-                        "unitPriceUsd": 1499.0,
-                        "totalUsd": 1499.0,
-                        "serviceType": "subscription"
-                    }
-                ]
+        db = get_mongo_db()
+        if request.method == "POST":
+            if db is None:
+                return jsonify({"success": False, "error": "Database unavailable"}), 503
+            data = request.get_json() or {}
+            org_id = str(data.get("orgId") or "").strip()
+            total = float(data.get("total") or 0)
+            if not org_id or total <= 0:
+                return jsonify({"success": False, "error": "orgId and positive total are required"}), 400
+            now = datetime.now(timezone.utc)
+            due_days = max(1, int(data.get("dueDays") or 30))
+            inv_id = f"inv-{uuid.uuid4().hex[:10]}"
+            doc = {
+                "id": inv_id,
+                "invoiceNumber": f"INV-{now.strftime('%Y-%m')}-{uuid.uuid4().hex[:5].upper()}",
+                "accountId": f"acc-{org_id}",
+                "orgId": org_id,
+                "totalUsd": round(total, 2),
+                "amountDueUsd": round(total, 2),
+                "amountPaidUsd": 0.0,
+                "status": "issued",
+                "dueDate": (now + timedelta(days=due_days)).isoformat(),
+                "createdAt": now.isoformat(),
+                "lineItems": [{
+                    "description": str(data.get("description") or "Enterprise AI Screening Platform Invoice"),
+                    "quantity": 1,
+                    "unitPriceUsd": round(total, 2),
+                    "totalUsd": round(total, 2),
+                    "serviceType": "subscription",
+                }],
             }
-        ]
-        return jsonify({
-            "success": True,
-            "invoices": invoices
-        }), 200
+            db.billing_invoices.insert_one(doc)
+            doc.pop("_id", None)
+            return jsonify({"success": True, "message": "Invoice created successfully.", "invoice": doc}), 201
+
+        docs = list(db.billing_invoices.find({}).sort("createdAt", -1)) if db is not None else []
+        for d in docs:
+            d.pop("_id", None)
+        return jsonify({"success": True, "invoices": docs}), 200
+    except Exception as e:
+        return jsonify({"success": False, "error": generic_500(e)}), 500
+
+
+@super_admin_bp.route("/api/super-admin/billing/invoices/<invoice_id>/pay", methods=["POST"])
+@require_super_admin
+def super_admin_billing_pay_invoice(invoice_id):
+    try:
+        db = get_mongo_db()
+        if db is None:
+            return jsonify({"success": False, "error": "Database unavailable"}), 503
+        inv = db.billing_invoices.find_one({"id": invoice_id})
+        if not inv:
+            return jsonify({"success": False, "error": "Invoice not found"}), 404
+        data = request.get_json() or {}
+        now_iso = datetime.now(timezone.utc).isoformat()
+        total = float(inv.get("totalUsd") or 0)
+        db.billing_invoices.update_one(
+            {"id": invoice_id},
+            {"$set": {
+                "status": "paid",
+                "amountDueUsd": 0.0,
+                "amountPaidUsd": total,
+                "paymentReference": str(data.get("paymentReference") or "").strip(),
+                "paidAt": now_iso,
+            }},
+        )
+        return jsonify({"success": True, "message": "Invoice marked as paid."}), 200
     except Exception as e:
         return jsonify({"success": False, "error": generic_500(e)}), 500
 
@@ -2354,64 +2627,83 @@ def super_admin_billing_invoices():
 @require_super_admin
 def super_admin_billing_rate_cards():
     try:
-        now_iso = datetime.now(timezone.utc).isoformat()
-        rate_cards = [
-            {
-                "id": "rc-eval-01",
-                "serviceType": "interview_eval",
-                "unit": "session",
-                "rates": {"starter": "5.00", "growth": "4.00", "enterprise": "3.00"},
-                "version": 1,
-                "description": "Multi-stage LLM turn evaluation with code compiler execution",
-                "currency": "INR",
-                "active": True,
-                "effectiveFrom": "2026-01-01T00:00:00Z",
-                "effectiveTo": None,
-                "updatedAt": now_iso
-            },
-            {
-                "id": "rc-media-01",
-                "serviceType": "livekit_turn",
-                "unit": "minute",
-                "rates": {"starter": "0.10", "growth": "0.08", "enterprise": "0.05"},
-                "version": 1,
-                "description": "WebRTC audio/video relay and dual-stream telephone pairing",
-                "currency": "INR",
-                "active": True,
-                "effectiveFrom": "2026-01-01T00:00:00Z",
-                "effectiveTo": None,
-                "updatedAt": now_iso
-            }
-        ]
-        return jsonify({
-            "success": True,
-            "rateCards": rate_cards
-        }), 200
+        db = get_mongo_db()
+        docs = list(db.billing_rate_cards.find({})) if db is not None else []
+        for d in docs:
+            d.pop("_id", None)
+        return jsonify({"success": True, "rateCards": docs}), 200
     except Exception as e:
         return jsonify({"success": False, "error": generic_500(e)}), 500
 
 
-@super_admin_bp.route("/api/super-admin/billing/pricing-policy", methods=["GET"])
+@super_admin_bp.route("/api/super-admin/billing/rate-cards/<card_id>", methods=["PATCH"])
+@require_super_admin
+def super_admin_billing_update_rate_card(card_id):
+    try:
+        db = get_mongo_db()
+        if db is None:
+            return jsonify({"success": False, "error": "Database unavailable"}), 503
+        existing = db.billing_rate_cards.find_one({"id": card_id})
+        if not existing:
+            return jsonify({"success": False, "error": "Rate card not found"}), 404
+        rates = (request.get_json() or {}).get("rates")
+        if not isinstance(rates, dict):
+            return jsonify({"success": False, "error": "rates object is required"}), 400
+        db.billing_rate_cards.update_one(
+            {"id": card_id},
+            {"$set": {"rates": rates, "updatedAt": datetime.now(timezone.utc).isoformat()}, "$inc": {"version": 1}},
+        )
+        return jsonify({"success": True, "message": "Rate card updated."}), 200
+    except Exception as e:
+        return jsonify({"success": False, "error": generic_500(e)}), 500
+
+
+@super_admin_bp.route("/api/super-admin/billing/pricing-policy", methods=["GET", "PATCH"])
 @require_super_admin
 def super_admin_billing_pricing_policy():
     try:
+        from core.wallet import CANONICAL_WALLET_RATE
+
+        db = get_mongo_db()
+        default_policy = {
+            "rate_per_minute_credits": float(CANONICAL_WALLET_RATE["creditsPerMinute"]),
+            "alternative_rate_credits": float(CANONICAL_WALLET_RATE["creditsPerMinute"]),
+            "base_fee_credits": 0.0,
+            "alternative_base_fee_credits": 0.0,
+            "charging_enabled": True,
+            "billing_mode": "per_minute_metered",
+            "reserve_minutes": 15,
+            "minimum_billable_seconds": 60,
+            "rounding_policy": "ceil_to_minute",
+            "usd_to_inr_rate": 83.0,
+            "version": 1,
+            "updated_at": None,
+            "updated_by": "system",
+        }
+        if request.method == "PATCH":
+            if db is None:
+                return jsonify({"success": False, "error": "Database unavailable"}), 503
+            updates = request.get_json() or {}
+            updates["updated_at"] = datetime.now(timezone.utc).isoformat()
+            updates["updated_by"] = (getattr(g, "user", None) or {}).get("email") or "super_admin"
+            db.platform_settings.update_one(
+                {"key": "billing_pricing_policy"},
+                {"$set": updates, "$inc": {"version": 1}},
+                upsert=True,
+            )
+
+        stored = db.platform_settings.find_one({"key": "billing_pricing_policy"}) if db is not None else None
+        if stored:
+            stored.pop("_id", None)
+            stored.pop("key", None)
+            policy = {**default_policy, **stored}
+        else:
+            policy = default_policy
+
         return jsonify({
             "success": True,
-            "pricingPolicy": {
-                "rate_per_minute_credits": 10,
-                "alternative_rate_credits": 15,
-                "base_fee_credits": 25,
-                "alternative_base_fee_credits": 35,
-                "charging_enabled": True,
-                "billing_mode": "per_minute_metered",
-                "reserve_minutes": 45,
-                "minimum_billable_seconds": 60,
-                "rounding_policy": "ceil_to_minute",
-                "usd_to_inr_rate": 86.5,
-                "version": 2,
-                "updated_at": datetime.now(timezone.utc).isoformat(),
-                "updated_by": "super_admin"
-            }
+            "message": "Pricing policy updated." if request.method == "PATCH" else None,
+            "pricingPolicy": policy,
         }), 200
     except Exception as e:
         return jsonify({"success": False, "error": generic_500(e)}), 500

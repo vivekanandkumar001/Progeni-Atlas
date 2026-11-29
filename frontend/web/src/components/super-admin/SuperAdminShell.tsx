@@ -18,7 +18,7 @@ import {
 import { BrandLogo } from '@/components/common/BrandLogo';
 import ThemeToggle from '@/components/ThemeToggle';
 import { logout, apiFetch } from '@/lib/api';
-import { SUPER_ADMIN_NAV, initialsOf } from '@/lib/super-admin';
+import { SUPER_ADMIN_NAV, initialsOf, saFetch, type SystemHealth } from '@/lib/super-admin';
 
 const SUPPORT_KEY = 'tp_support_reason';
 
@@ -56,6 +56,25 @@ export default function SuperAdminShell({ children }: { children: React.ReactNod
   const profileMenuRef = useRef<HTMLDivElement>(null);
   const [notifMenuOpen, setNotifMenuOpen] = useState(false);
   const notifMenuRef = useRef<HTMLDivElement>(null);
+  const [shellHealth, setShellHealth] = useState<SystemHealth | null>(null);
+  const [shellHealthLoading, setShellHealthLoading] = useState(false);
+
+  useEffect(() => {
+    if (!notifMenuOpen) return;
+    let active = true;
+    setShellHealthLoading(true);
+    saFetch<SystemHealth & { success: boolean }>('/api/super-admin/system-health')
+      .then((res) => {
+        if (active && res) setShellHealth(res);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setShellHealthLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [notifMenuOpen]);
 
   const [supportReason, setSupportReason] = useState('');
   const [supportDraft, setSupportDraft] = useState('');
@@ -256,7 +275,9 @@ export default function SuperAdminShell({ children }: { children: React.ReactNod
                   aria-label="Platform notifications"
                 >
                   <Bell className="h-4 w-4" />
-                  <span className="absolute -top-0.5 -right-0.5 flex h-2 w-2 rounded-full bg-cyan-400 ring-2 ring-surface" />
+                  {shellHealth && shellHealth.overall !== 'operational' && (
+                    <span className="absolute -top-0.5 -right-0.5 flex h-2 w-2 rounded-full bg-amber-400 ring-2 ring-surface" />
+                  )}
                 </button>
 
                 {notifMenuOpen && (
@@ -264,55 +285,65 @@ export default function SuperAdminShell({ children }: { children: React.ReactNod
                     <div className="flex items-center justify-between pb-2.5 border-b border-line">
                       <div className="flex items-center gap-2">
                         <Activity className="h-4 w-4 text-accent-cyan" />
-                        <p className="text-xs font-bold text-ink">Platform Telemetry Alerts</p>
+                        <p className="text-xs font-bold text-ink">Platform Health Snapshot</p>
                       </div>
-                      <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[9px] font-bold text-accent-emerald uppercase tracking-wider">
-                        Operational
-                      </span>
+                      {shellHealth && (
+                        <span
+                          className={`rounded-full border px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider ${
+                            shellHealth.overall === 'operational'
+                              ? 'border-emerald-500/30 bg-emerald-500/10 text-accent-emerald'
+                              : 'border-amber-500/30 bg-amber-500/10 text-accent-amber'
+                          }`}
+                        >
+                          {shellHealth.overall}
+                        </span>
+                      )}
                     </div>
 
                     <div className="mt-3 space-y-2 text-xs">
-                      <Link
-                        href="/super-admin/system-health"
-                        onClick={() => setNotifMenuOpen(false)}
-                        className="group flex items-start gap-2.5 rounded-xl border border-line bg-surface p-2.5 hover:bg-surface-2 transition-colors cursor-pointer"
-                      >
-                        <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-lg border border-emerald-500/30 bg-emerald-500/10 text-accent-emerald">
-                          <CheckCircle2 className="h-3.5 w-3.5" />
-                        </span>
-                        <div className="min-w-0 flex-1">
-                          <p className="font-semibold text-ink group-hover:text-accent-cyan transition-colors">Core Databases Healthy</p>
-                          <p className="text-[11px] text-ink-muted">MongoDB Atlas and Qdrant vector cluster reachable.</p>
+                      {shellHealthLoading && !shellHealth ? (
+                        <div className="space-y-2 py-1" role="status" aria-busy="true">
+                          <div className="h-10 rounded-xl bg-surface-2 animate-pulse" />
+                          <div className="h-10 rounded-xl bg-surface-2 animate-pulse" />
                         </div>
-                      </Link>
-
-                      <Link
-                        href="/super-admin/audit-logs"
-                        onClick={() => setNotifMenuOpen(false)}
-                        className="group flex items-start gap-2.5 rounded-xl border border-line bg-surface p-2.5 hover:bg-surface-2 transition-colors cursor-pointer"
-                      >
-                        <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-lg border border-cyan-500/30 bg-cyan-500/10 text-accent-cyan">
-                          <ShieldCheck className="h-3.5 w-3.5" />
-                        </span>
-                        <div className="min-w-0 flex-1">
-                          <p className="font-semibold text-ink group-hover:text-accent-cyan transition-colors">Audit Ledger Active</p>
-                          <p className="text-[11px] text-ink-muted">Tamper-resistant append-only security logs recording.</p>
-                        </div>
-                      </Link>
-
-                      <Link
-                        href="/super-admin/billing"
-                        onClick={() => setNotifMenuOpen(false)}
-                        className="group flex items-start gap-2.5 rounded-xl border border-line bg-surface p-2.5 hover:bg-surface-2 transition-colors cursor-pointer"
-                      >
-                        <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-lg border border-violet-500/30 bg-violet-500/10 text-accent-violet">
-                          <Activity className="h-3.5 w-3.5" />
-                        </span>
-                        <div className="min-w-0 flex-1">
-                          <p className="font-semibold text-ink group-hover:text-accent-cyan transition-colors">Shadow Metering Synced</p>
-                          <p className="text-[11px] text-ink-muted">Enterprise rate cards and wallet balances reconciled.</p>
-                        </div>
-                      </Link>
+                      ) : shellHealth ? (
+                        shellHealth.services.slice(0, 4).map((svc) => (
+                          <Link
+                            key={svc.key}
+                            href="/super-admin/system-health"
+                            onClick={() => setNotifMenuOpen(false)}
+                            className="group flex items-start gap-2.5 rounded-xl border border-line bg-surface p-2.5 hover:bg-surface-2 transition-colors cursor-pointer"
+                          >
+                            <span
+                              className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-lg border ${
+                                svc.status === 'operational'
+                                  ? 'border-emerald-500/30 bg-emerald-500/10 text-accent-emerald'
+                                  : 'border-amber-500/30 bg-amber-500/10 text-accent-amber'
+                              }`}
+                            >
+                              {svc.status === 'operational' ? (
+                                <CheckCircle2 className="h-3.5 w-3.5" />
+                              ) : (
+                                <AlertTriangle className="h-3.5 w-3.5" />
+                              )}
+                            </span>
+                            <div className="min-w-0 flex-1">
+                              <p className="font-semibold text-ink group-hover:text-accent-cyan transition-colors">
+                                {svc.label}
+                              </p>
+                              <p className="text-[11px] text-ink-muted truncate">{svc.detail}</p>
+                            </div>
+                          </Link>
+                        ))
+                      ) : (
+                        <Link
+                          href="/super-admin/system-health"
+                          onClick={() => setNotifMenuOpen(false)}
+                          className="block rounded-xl border border-line bg-surface p-3 text-center text-ink-muted hover:text-ink"
+                        >
+                          View live dependency health →
+                        </Link>
+                      )}
                     </div>
                   </div>
                 )}

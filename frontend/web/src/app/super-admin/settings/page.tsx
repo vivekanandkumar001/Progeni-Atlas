@@ -47,120 +47,15 @@ export type PlatformSetting = {
   lastReason?: string;
 };
 
-const DEFAULT_POLICY_ROWS: PlatformSetting[] = [
-  {
-    key: 'maintenance_mode',
-    label: 'Maintenance mode',
-    value: 'Off',
-    badge: 'OFF',
-    tone: 'neutral',
-    note: 'Requires a scheduled, announced window.',
-    config: {
-      enabled: false,
-      message: 'Progeni Atlas is currently undergoing scheduled platform maintenance. Services will resume shortly.',
-      scheduled_start: '',
-      scheduled_end: '',
-      allow_super_admin: true,
-    },
-  },
-  {
-    key: 'rate_limits',
-    label: 'API rate limiting',
-    value: '120 RPM (Enforced)',
-    badge: 'ENFORCED',
-    tone: 'cyan',
-    note: 'Applied per client to protect shared capacity.',
-    config: {
-      enforced: true,
-      requests_per_minute: 120,
-      burst_limit: 200,
-      exempt_super_admin: true,
-      strategy: 'Token Bucket',
-    },
-  },
-  {
-    key: 'allowed_integrations',
-    label: 'Allowed integrations',
-    value: '3 Active Providers',
-    badge: 'MANAGED ALLOW-LIST',
-    tone: 'neutral',
-    note: 'New third-party integrations require review.',
-    config: {
-      policy: 'allowlist_only',
-      allowed_providers: [
-        { id: 'slack', name: 'Slack Enterprise Webhooks', enabled: true },
-        { id: 'google_workspace', name: 'Google Workspace Calendar & SSO', enabled: true },
-        { id: 'github', name: 'GitHub OAuth & Code Sync', enabled: true },
-        { id: 'greenhouse', name: 'Greenhouse ATS Connector', enabled: false },
-        { id: 'lever', name: 'Lever ATS Connector', enabled: false },
-        { id: 'workday', name: 'Workday HCM Integration', enabled: false },
-      ],
-    },
-  },
-  {
-    key: 'default_interview',
-    label: 'Default interview settings',
-    value: '30 mins default · Standard',
-    badge: 'PLATFORM DEFAULT',
-    tone: 'neutral',
-    note: 'Tenants may narrow, not weaken, these defaults.',
-    config: {
-      duration_minutes: 30,
-      proctoring_warning_threshold: 5,
-      proctoring_terminate_on_flagged: false,
-      camera_required: true,
-      microphone_required: true,
-      screen_share_required: false,
-      auto_evaluation: true,
-    },
-  },
-  {
-    key: 'languages',
-    label: 'Supported languages',
-    value: '8 Languages Supported',
-    badge: 'CONFIGURED CENTRALLY',
-    tone: 'neutral',
-    note: 'Interview language set at the platform level.',
-    config: {
-      primary_language: 'English (US)',
-      supported_languages: [
-        'English (US)',
-        'English (UK)',
-        'Spanish (ES)',
-        'French (FR)',
-        'German (DE)',
-        'Hindi (IN)',
-        'Mandarin Chinese',
-        'Japanese',
-      ],
-    },
-  },
-  {
-    key: 'notifications',
-    label: 'Notification templates',
-    value: 'Email & In-App',
-    badge: 'PLATFORM-WIDE',
-    tone: 'neutral',
-    note: 'Transactional templates are version-controlled.',
-    config: {
-      email_notifications: true,
-      in_app_notifications: true,
-      slack_alerts: false,
-      send_interview_invitations: true,
-      send_candidate_reminders: true,
-      send_scorecard_ready: true,
-      sender_name: 'Progeni Atlas Notifications',
-    },
-  },
-];
-
 export default function SuperAdminSettingsPage() {
   const { toast } = useSuperAdmin();
 
   const [health, setHealth] = useState<SystemHealth | null>(null);
-  const [settings, setSettings] = useState<PlatformSetting[]>(DEFAULT_POLICY_ROWS);
+  // Empty until the API responds — never show seeded policy values as live config.
+  const [settings, setSettings] = useState<PlatformSetting[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [settingsError, setSettingsError] = useState<string | null>(null);
 
   // Modal State
   const [selectedSetting, setSelectedSetting] = useState<PlatformSetting | null>(null);
@@ -171,19 +66,36 @@ export default function SuperAdminSettingsPage() {
   const loadData = useCallback(async () => {
     setLoading(true);
     setError(null);
+    setSettingsError(null);
     try {
-      const [healthRes, settingsRes] = await Promise.all([
+      const [healthResult, settingsResult] = await Promise.allSettled([
         saFetch<SystemHealth & { success: boolean }>('/api/super-admin/system-health'),
-        saFetch<{ success: boolean; settings: PlatformSetting[] }>('/api/super-admin/settings').catch(
-          () => ({ success: false, settings: DEFAULT_POLICY_ROWS })
-        ),
+        saFetch<{ success: boolean; settings: PlatformSetting[] }>('/api/super-admin/settings'),
       ]);
-      setHealth(healthRes);
-      if (settingsRes.success && Array.isArray(settingsRes.settings)) {
-        setSettings(settingsRes.settings);
+
+      if (healthResult.status === 'fulfilled') {
+        setHealth(healthResult.value);
+      } else {
+        setHealth(null);
+        setError(
+          healthResult.reason instanceof Error
+            ? healthResult.reason.message
+            : 'Unable to load platform posture.'
+        );
+      }
+
+      if (
+        settingsResult.status === 'fulfilled' &&
+        settingsResult.value.success &&
+        Array.isArray(settingsResult.value.settings)
+      ) {
+        setSettings(settingsResult.value.settings);
+      } else {
+        setSettings([]);
+        setSettingsError('Platform settings could not be loaded. Please retry.');
       }
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Unable to load platform posture.');
+      setError(e instanceof Error ? e.message : 'Unable to load platform settings.');
     } finally {
       setLoading(false);
     }
@@ -284,36 +196,48 @@ export default function SuperAdminSettingsPage() {
           icon={Settings}
         />
 
-        <div className="mt-4 divide-y divide-line/60">
-          {settings.map((row) => (
-            <div
-              key={row.key}
-              onClick={() => handleOpenSetting(row)}
-              role="button"
-              tabIndex={0}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' || e.key === ' ') handleOpenSetting(row);
-              }}
-              className="group flex flex-col gap-2 rounded-xl px-3 py-3 -mx-3 transition-colors hover:bg-surface-2 sm:flex-row sm:items-center sm:justify-between cursor-pointer"
-            >
-              <div className="flex items-center gap-3">
-                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-cyan-500/20 bg-cyan-500/10 text-accent-cyan group-hover:bg-cyan-500/20 transition-colors">
-                  {getSettingIcon(row.key)}
-                </span>
-                <div>
-                  <p className="text-sm font-medium text-ink group-hover:text-accent-cyan transition-colors">
-                    {row.label}
-                  </p>
-                  <p className="text-[11px] text-ink-faint">{row.note}</p>
+        {loading ? (
+          <div className="mt-4" role="status" aria-busy="true" aria-label="Loading global configuration">
+            <SkeletonRows rows={5} className="border-t-0" />
+          </div>
+        ) : settingsError ? (
+          <p className="mt-4 rounded-xl border border-amber-500/30 bg-amber-500/5 p-4 text-xs text-accent-amber">
+            {settingsError}
+          </p>
+        ) : settings.length === 0 ? (
+          <p className="mt-4 p-4 text-xs text-ink-muted">No platform settings are available.</p>
+        ) : (
+          <div className="mt-4 divide-y divide-line/60">
+            {settings.map((row) => (
+              <div
+                key={row.key}
+                onClick={() => handleOpenSetting(row)}
+                role="button"
+                tabIndex={0}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') handleOpenSetting(row);
+                }}
+                className="group flex flex-col gap-2 rounded-xl px-3 py-3 -mx-3 transition-colors hover:bg-surface-2 sm:flex-row sm:items-center sm:justify-between cursor-pointer"
+              >
+                <div className="flex items-center gap-3">
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-cyan-500/20 bg-cyan-500/10 text-accent-cyan group-hover:bg-cyan-500/20 transition-colors">
+                    {getSettingIcon(row.key)}
+                  </span>
+                  <div>
+                    <p className="text-sm font-medium text-ink group-hover:text-accent-cyan transition-colors">
+                      {row.label}
+                    </p>
+                    <p className="text-[11px] text-ink-faint">{row.note}</p>
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-end">
+                  <Pill tone={row.tone || 'neutral'}>{row.badge}</Pill>
                 </div>
               </div>
-
-              <div className="flex items-center justify-end">
-                <Pill tone={row.tone || 'neutral'}>{row.badge}</Pill>
-              </div>
-            </div>
-          ))}
-        </div>
+            ))}
+          </div>
+        )}
       </Card>
 
       {/* ARCHITECTURAL POSTURE CARDS */}
