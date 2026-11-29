@@ -1445,6 +1445,7 @@ export interface InterviewRecordingResponse {
   mimeType?: string;
   message?: string;
   sessionId?: string;
+  questionBookmarks?: Array<{ turn_index: number; timestamp: number; question_text: string }>;
   whiteboardSnapshot?: {
     nodes?: Array<{ id?: string; label?: string; type?: string; x?: number; y?: number }>;
     connections?: Array<{ fromId?: string; toId?: string; id?: string }>;

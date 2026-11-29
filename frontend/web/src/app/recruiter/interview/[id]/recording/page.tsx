@@ -520,6 +520,37 @@ export default function RecruiterRecordingViewPage() {
             )}
           </div>
 
+          {/* Question Jump Bookmarks Timeline */}
+          {recordingData?.questionBookmarks && recordingData.questionBookmarks.length > 0 && (
+            <div className="p-3.5 rounded-xl bg-surface border border-line space-y-2">
+              <div className="flex items-center justify-between text-xs font-semibold text-ink">
+                <span>Question Timeline Jump</span>
+                <span className="text-[10px] text-ink-muted">Click to jump video</span>
+              </div>
+              <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-thin">
+                {recordingData.questionBookmarks.map((bm, i) => (
+                  <button
+                    key={i}
+                    type="button"
+                    onClick={() => {
+                      if (videoRef.current) {
+                        videoRef.current.currentTime = bm.timestamp;
+                        setCurrentTime(bm.timestamp);
+                        if (videoRef.current.paused) {
+                          videoRef.current.play().then(() => setIsPlaying(true)).catch(() => {});
+                        }
+                      }
+                    }}
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface-2 hover:bg-surface-3 border border-line text-[11px] font-medium text-ink transition-all hover:border-accent-cyan cursor-pointer shrink-0"
+                  >
+                    <span className="w-1.5 h-1.5 rounded-full bg-accent-cyan" />
+                    <span>Q{bm.turn_index || i + 1} ({formatSeconds(bm.timestamp)})</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
           {/* FAST AUDIT: MOMENTS OF CONCERN (TIMESTAMPS SEEKING) */}
           {hasMomentsOfConcern && (
             <div className="rounded-2xl bg-gradient-to-r from-amber-500/10 via-rose-500/10 to-indigo-500/10 border border-amber-500/30 p-4 shadow-lg space-y-3">
