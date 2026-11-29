@@ -94,9 +94,31 @@ export const LiveDrillSessionModal: React.FC<LiveDrillSessionModalProps> = ({
     return () => clearInterval(timer);
   }, [drill]);
 
+  useEffect(() => {
+    return () => {
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+      }
+    };
+  }, []);
+
+  const speechSupported =
+    typeof window !== 'undefined' && 'speechSynthesis' in window;
+
   const handlePlayQuestionAudio = () => {
+    if (!speechSupported || !currentQuestion) return;
+    if (isPlayingQuestionAudio) {
+      window.speechSynthesis.cancel();
+      setIsPlayingQuestionAudio(false);
+      return;
+    }
+    window.speechSynthesis.cancel();
+    const utterance = new SpeechSynthesisUtterance(currentQuestion);
+    utterance.rate = 1.0;
+    utterance.onend = () => setIsPlayingQuestionAudio(false);
+    utterance.onerror = () => setIsPlayingQuestionAudio(false);
     setIsPlayingQuestionAudio(true);
-    setTimeout(() => setIsPlayingQuestionAudio(false), 2500);
+    window.speechSynthesis.speak(utterance);
   };
 
   const handleToggleRecording = () => {
@@ -216,14 +238,16 @@ export const LiveDrillSessionModal: React.FC<LiveDrillSessionModalProps> = ({
                     </span>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={handlePlayQuestionAudio}
-                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-surface hover:bg-surface-2 border border-line text-accent-cyan text-xs font-mono transition-colors cursor-pointer"
-                  >
-                    <Volume2 className={`w-3.5 h-3.5 ${isPlayingQuestionAudio ? 'animate-pulse text-accent-cyan' : ''}`} />
-                    <span>{isPlayingQuestionAudio ? 'Speaking...' : 'Listen Audio'}</span>
-                  </button>
+                  {speechSupported && (
+                    <button
+                      type="button"
+                      onClick={handlePlayQuestionAudio}
+                      className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-surface hover:bg-surface-2 border border-line text-accent-cyan text-xs font-mono transition-colors cursor-pointer"
+                    >
+                      <Volume2 className={`w-3.5 h-3.5 ${isPlayingQuestionAudio ? 'animate-pulse text-accent-cyan' : ''}`} />
+                      <span>{isPlayingQuestionAudio ? 'Stop Audio' : 'Listen Audio'}</span>
+                    </button>
+                  )}
                 </div>
 
                 <p className="text-xs text-ink leading-relaxed font-medium">

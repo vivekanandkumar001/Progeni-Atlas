@@ -2,9 +2,15 @@
 
 import React from 'react';
 
-export function Skeleton({ className = '' }: { className?: string }) {
+export function Skeleton({
+  className = '',
+  as: Tag = 'div',
+}: {
+  className?: string;
+  as?: 'div' | 'span';
+}) {
   return (
-    <div
+    <Tag
       aria-hidden="true"
       className={`animate-pulse rounded-lg bg-surface-2/90 ${className}`.trim()}
     />

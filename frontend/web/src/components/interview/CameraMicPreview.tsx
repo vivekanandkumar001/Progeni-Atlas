@@ -14,6 +14,28 @@ import {
 } from 'lucide-react';
 import type { MediaErrorKind } from '@/lib/media/deviceProbe';
 
+const VIRTUAL_CAMERA_KEYWORDS = [
+  'obs',
+  'virtual',
+  'manycam',
+  'v4l2loopback',
+  'camo',
+  'droidcam',
+  'iriun',
+  'xsplit',
+  'fake',
+  'splitcam',
+  'wirecast',
+  'snap camera',
+  'epoccam',
+];
+
+export function isVirtualCameraDevice(label?: string): boolean {
+  if (!label) return false;
+  const l = label.toLowerCase();
+  return VIRTUAL_CAMERA_KEYWORDS.some((kw) => l.includes(kw));
+}
+
 interface CameraMicPreviewProps {
   onCameraStateChange?: (passed: boolean, selectedDevice: string) => void;
   onMicStateChange?: (passed: boolean, selectedDevice: string) => void;
@@ -55,6 +77,18 @@ export const CameraMicPreview: React.FC<CameraMicPreviewProps> = ({
   // Speaker Test State
   const [speakerTested, setSpeakerTested] = useState<boolean>(false);
   const [isPlayingChime, setIsPlayingChime] = useState<boolean>(false);
+  const [hasMultipleMonitors, setHasMultipleMonitors] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      if ('isExtended' in window.screen && (window.screen as any).isExtended) {
+        setHasMultipleMonitors(true);
+      }
+    } catch {
+      // Screen API fallback
+    }
+  }, []);
 
   // Refs
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -66,6 +100,9 @@ export const CameraMicPreview: React.FC<CameraMicPreviewProps> = ({
 
   const hasLiveVideo = !!videoTrack && videoTrack.readyState === 'live';
   const hasLiveAudio = !!audioTrack && audioTrack.readyState === 'live';
+
+  const activeCameraLabel = videoTrack?.label || '';
+  const isVirtualCamera = useMemo(() => isVirtualCameraDevice(activeCameraLabel), [activeCameraLabel]);
 
   // Attach active MediaStream to preview video element with mobile play attempt
   useEffect(() => {
@@ -519,6 +556,43 @@ export const CameraMicPreview: React.FC<CameraMicPreviewProps> = ({
           )}
         </div>
       </div>
+
+      {/* ANTI-CHEAT HARDWARE & PROCTORING INTEGRITY WARNINGS */}
+      {isVirtualCamera && (
+        <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-accent-amber text-xs flex items-start gap-3">
+          <svg className="w-5 h-5 text-accent-amber shrink-0 mt-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+            <line x1="12" y1="8" x2="12" y2="12" />
+            <line x1="12" y1="16" x2="12.01" y2="16" />
+          </svg>
+          <div className="space-y-1">
+            <span className="font-bold text-ink block">
+              Virtual Camera Detected: {activeCameraLabel}
+            </span>
+            <p className="text-[11px] text-ink-muted leading-relaxed">
+              Software or virtual camera streams (OBS, ManyCam, v4l2) are flagged by enterprise proctoring standards. Please switch to a physical integrated or external USB webcam below.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {hasMultipleMonitors && (
+        <div className="p-3.5 rounded-xl bg-indigo-500/10 border border-indigo-500/30 text-accent-indigo text-xs flex items-start gap-3">
+          <svg className="w-5 h-5 text-accent-indigo shrink-0 mt-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <rect width="20" height="14" x="2" y="3" rx="2" />
+            <line x1="8" y1="21" x2="16" y2="21" />
+            <line x1="12" y1="17" x2="12" y2="21" />
+          </svg>
+          <div className="space-y-1">
+            <span className="font-bold text-ink block">
+              Multi-Display Setup Detected
+            </span>
+            <p className="text-[11px] text-ink-muted leading-relaxed">
+              Enterprise proctoring monitors window focus and screen layout. To avoid flags during the interview, keep the interview tab focused and mirror or disconnect secondary displays.
+            </p>
+          </div>
+        </div>
+      )}
 
       {/* DEVICE SELECTOR DROPDOWNS (LOCAL ONLY) */}
       {source === 'phone' ? (

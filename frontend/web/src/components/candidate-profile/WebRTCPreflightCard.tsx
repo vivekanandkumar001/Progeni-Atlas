@@ -125,7 +125,9 @@ export function WebRTCPreflightCard({
         <div className="col-span-2 p-3 rounded-xl bg-inset flex items-center justify-between">
           <span className="text-xs text-ink-muted font-mono">WebRTC Diagnostic Latency</span>
           <span className="text-xs font-mono font-bold text-accent-cyan">
-            {latencyMs !== null ? `${latencyMs} ms (Excellent)` : '--'}
+            {latencyMs !== null
+              ? `${latencyMs} ms (${latencyMs < 100 ? 'Good' : latencyMs < 250 ? 'Fair' : 'High Latency'})`
+              : '--'}
           </span>
         </div>
       </div>

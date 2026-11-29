@@ -72,7 +72,7 @@ export const HeroStrip: React.FC = () => {
         <div className="min-w-0">
           <p className="text-[11px] font-mono font-semibold text-ink-faint uppercase tracking-[0.16em] flex items-center gap-2">
             <span className="inline-block w-2 h-2 rounded-full bg-accent-cyan" />
-            {loading ? <Skeleton className="h-3 w-36 inline-block" /> : eyebrowLabel}
+            {loading ? <Skeleton as="span" className="h-3 w-36 inline-block" /> : eyebrowLabel}
           </p>
           {loading ? (
             <Skeleton className="mt-2 h-8 w-64" />

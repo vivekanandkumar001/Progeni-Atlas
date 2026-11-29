@@ -29,6 +29,7 @@ import { useInterviewProctoring } from '@/lib/hooks/useInterviewProctoring';
 import { useInterviewerSpeech, safeHash, logAudioEvent } from '@/lib/hooks/useInterviewerSpeech';
 import { TelephonicBargeInController } from '@/lib/media/BargeInAudioController';
 import { useInterviewAudioRecorder } from '@/lib/hooks/useInterviewAudioRecorder';
+import { useInterviewSessionRecorder } from '@/lib/hooks/useInterviewSessionRecorder';
 import { usePhoneCompanionSync } from '@/lib/hooks/usePhoneCompanionSync';
 import { InterviewRoomHeader } from '@/components/interview/InterviewRoomHeader';
 import { AIAvatarViewport, AIState } from '@/components/interview/AIAvatarViewport';
@@ -983,6 +984,10 @@ function LiveInterviewRoom({ sessionId }: { sessionId: string }) {
     setFlowState('ANSWER_ACTIVE');
     isAnswerCaptureClosedRef.current = false;
     hasStartedSpeakingRef.current = true;
+    setSubtitles((prev) => [
+      ...prev,
+      { id: `barge-${Date.now()}`, speaker: 'System', text: 'Sarah paused — listening to you…' },
+    ]);
     if (isWebSpeechSupported && !isSpeechRecognizing) {
       startSpeechRecognition();
     }

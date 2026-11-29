@@ -66,19 +66,38 @@ export default function CandidateInterviewsPage() {
   const [sessions, setSessions] = useState<InterviewSession[] | null>(null);
   const [invitations, setInvitations] = useState<InterviewInvitation[] | null>(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    let isMounted = true;
     async function fetchInterviews() {
       setLoading(true);
-      const [sessionRows, invitationRows] = await Promise.all([
-        fetchCandidateInterviews(),
-        fetchCandidateInvitations()
-      ]);
-      setSessions(sessionRows);
-      setInvitations(invitationRows);
-      setLoading(false);
+      setError(null);
+      try {
+        const [sessionRows, invitationRows] = await Promise.all([
+          fetchCandidateInterviews(),
+          fetchCandidateInvitations()
+        ]);
+        if (!isMounted) return;
+        setSessions(sessionRows);
+        setInvitations(invitationRows);
+        if (sessionRows === null || invitationRows === null) {
+          setError('Some interview data could not be loaded. Please refresh and try again.');
+        }
+      } catch {
+        if (isMounted) {
+          setSessions(null);
+          setInvitations(null);
+          setError('Interview data could not be loaded. Please refresh and try again.');
+        }
+      } finally {
+        if (isMounted) setLoading(false);
+      }
     }
-    fetchInterviews();
+    void fetchInterviews();
+    return () => {
+      isMounted = false;
+    };
   }, []);
 
   // Session ids that belong to a pending invitation, so the candidate can act on them.
@@ -138,6 +157,12 @@ export default function CandidateInterviewsPage() {
       <DashboardHeader />
 
       <main className="flex-grow max-w-7xl xl:max-w-screen-2xl w-full mx-auto px-4 sm:px-6 lg:px-8 2xl:px-10 py-8 space-y-8">
+
+        {!loading && error && (
+          <div role="alert" className="rounded-xl border border-rose-500/30 bg-rose-500/5 p-4 text-xs text-accent-rose">
+            {error}
+          </div>
+        )}
 
         {/* HERO HEADER */}
         <section className="rounded-2xl bg-gradient-to-r from-accent-cyan/5 via-surface to-accent-indigo/5 border border-line p-6 sm:p-8">
