@@ -1,6 +1,6 @@
 'use client';
 
-import { useSearchParams, usePathname, useRouter } from 'next/navigation';
+import { useSearchParams } from 'next/navigation';
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import Link from 'next/link';
 import { DashboardHeader } from '@/components/dashboard/DashboardHeader';
@@ -62,21 +62,22 @@ interface CandidatePack {
   popular?: boolean;
 }
 
-const DEFAULT_CANDIDATE_PACKS: CandidatePack[] = [
-  { packName: 'pack_1', credits: 1, inr: 1, badge: 'Trial Pack' },
-  { packName: 'pack_49', credits: 50, inr: 49, badge: 'Warm-up Pack' },
-  { packName: 'pack_99', credits: 100, inr: 99, badge: 'Placement Ready', popular: true },
-  { packName: 'pack_199', credits: 200, inr: 199, badge: 'Pro Mastery' },
-];
-
 export default function CandidateWalletPage() {
-  const [candidatePacks, setCandidatePacks] = useState<CandidatePack[]>(DEFAULT_CANDIDATE_PACKS);
+  const searchParams = useSearchParams();
+
+  // Packages come from the admin-configured catalogue. Never seed the modal with
+  // invented prices/credits before that request resolves.
+  const [candidatePacks, setCandidatePacks] = useState<CandidatePack[]>([]);
+  const [packsLoading, setPacksLoading] = useState(true);
+  const [packsError, setPacksError] = useState<string | null>(null);
   const [wallet, setWallet] = useState<WalletData | null>(null);
   const [transactions, setTransactions] = useState<WalletTransaction[]>([]);
   const [summary, setSummary] = useState<TransactionSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [rechargeModalOpen, setRechargeModalOpen] = useState(false);
-  const [selectedPack, setSelectedPack] = useState<number>(100);
+  // Nothing is selected until the user picks a pack (or pricing deep-links one).
+  // Never preselect a paid pack on behalf of the candidate.
+  const [selectedPack, setSelectedPack] = useState<number | null>(null);
   const [customAmount, setCustomAmount] = useState<string>('');
   const [paymentMethod, setPaymentMethod] = useState<'upi' | 'card' | 'netbanking'>('upi');
   const [recharging, setRecharging] = useState(false);
@@ -95,35 +96,40 @@ export default function CandidateWalletPage() {
   useEffect(() => {
     let isMounted = true;
     async function loadPacks() {
+      setPacksLoading(true);
+      setPacksError(null);
       try {
-        const res = await fetch('/api/packages');
-        if (!res.ok) return;
-        const data = await res.json();
-        if (data && data.success && Array.isArray(data.packages)) {
-          const cand = data.packages.filter(
-            (p: any) => (p.target_audience === 'individual' || p.target_audience === 'both') && Number(p.price || 0) > 0
-          );
-          if (cand.length > 0 && isMounted) {
-            const mapped: CandidatePack[] = cand.map((pkg: any) => {
-              const price = Number(pkg.price ?? pkg.monthlyPrice ?? 99);
-              const cr = Number(pkg.credits || (pkg.included_interviews ? pkg.included_interviews * 20 : price));
-              return {
-                packName: pkg.id || pkg.package_id || `pack_${price}`,
-                credits: cr,
-                inr: price,
-                badge: pkg.name || 'Practice Pack',
-                popular: Boolean(pkg.popular || pkg.tier === 'pro'),
-              };
-            });
-            setCandidatePacks(mapped);
-            if (mapped.length > 0) {
-              const popularOrMid = mapped.find((m) => m.popular) || mapped[Math.floor(mapped.length / 2)];
-              setSelectedPack(popularOrMid.credits);
-            }
-          }
+        const data = await apiJson<{ success: boolean; packages: any[] }>('/api/packages');
+        if (!isMounted) return;
+        if (!data?.success || !Array.isArray(data.packages)) {
+          setPacksError('Credit packs could not be loaded. Please retry.');
+          return;
         }
-      } catch (e) {
-        console.warn('[CandidateWallet] Using fallback candidate packs:', e);
+        const cand = data.packages.filter(
+          (p: any) =>
+            (p.target_audience === 'individual' || p.target_audience === 'both') &&
+            Number(p.price || 0) > 0
+        );
+        if (cand.length === 0) {
+          setPacksError('No credit packs are configured right now.');
+          return;
+        }
+        const mapped: CandidatePack[] = cand.map((pkg: any) => {
+          const price = Number(pkg.price ?? pkg.monthlyPrice ?? 0);
+          const cr = Number(pkg.credits || (pkg.included_interviews ? pkg.included_interviews * 20 : price));
+          return {
+            packName: pkg.id || pkg.package_id || `pack_${price}`,
+            credits: cr,
+            inr: price,
+            badge: pkg.name || 'Practice Pack',
+            popular: Boolean(pkg.popular || pkg.tier === 'pro'),
+          };
+        });
+        setCandidatePacks(mapped);
+      } catch {
+        if (isMounted) setPacksError('Credit packs could not be loaded. Please retry.');
+      } finally {
+        if (isMounted) setPacksLoading(false);
       }
     }
     void loadPacks();
@@ -210,17 +216,21 @@ export default function CandidateWalletPage() {
     void loadWallet();
   }, [loadWallet]);
 
-  // Preselect pack from pricing page query parameter
+  // Preselect a published pack from the pricing page query parameter
   useEffect(() => {
-    const params = new URL(window.location.href).searchParams;
-    const packFromQuery = params.get('pack');
-    if (packFromQuery) {
-      setSelectedPack(Number(packFromQuery.replace('pack_', '')) || 100);
-    }
-  }, [selectedPack]);
+    if (candidatePacks.length === 0) return;
+    const packFromQuery = searchParams.get('pack');
+    if (!packFromQuery) return;
+    const requested = Number(packFromQuery.replace('pack_', ''));
+    const match = candidatePacks.find(
+      (p) => p.packName === packFromQuery || p.inr === requested || p.credits === requested
+    );
+    if (match) setSelectedPack(match.credits);
+  }, [candidatePacks, searchParams]);
 
   const selectedObj = useMemo(() => {
-    return candidatePacks.find((p) => p.credits === selectedPack) || candidatePacks[0];
+    if (selectedPack === null) return null;
+    return candidatePacks.find((p) => p.credits === selectedPack) ?? null;
   }, [candidatePacks, selectedPack]);
 
   const payableInr = useMemo(() => {
@@ -228,7 +238,7 @@ export default function CandidateWalletPage() {
       const parsed = parseFloat(customAmount);
       return isNaN(parsed) ? 0 : Math.max(0, parsed);
     }
-    return selectedObj?.inr ?? 99;
+    return selectedObj?.inr ?? 0;
   }, [customAmount, selectedObj]);
 
   const payableCredits = useMemo(() => {
@@ -236,7 +246,7 @@ export default function CandidateWalletPage() {
       const parsed = parseFloat(customAmount);
       return isNaN(parsed) ? 0 : Math.max(0, parsed);
     }
-    return selectedObj?.credits ?? 100;
+    return selectedObj?.credits ?? 0;
   }, [customAmount, selectedObj]);
 
   const startRazorpayCheckout = async () => {
@@ -503,14 +513,8 @@ export default function CandidateWalletPage() {
                 </>
               )}
             </div>
-            <div className="mt-3 flex items-center justify-between text-xs">
+            <div className="mt-3 text-xs">
               <span className="text-ink-muted">₹1.00 = 1 credit · bonus packs may add extra credits</span>
-              <button
-                onClick={() => setRechargeModalOpen(true)}
-                className="text-accent-cyan hover:underline font-bold text-[11px] inline-flex items-center gap-1 cursor-pointer"
-              >
-                + Top Up
-              </button>
             </div>
           </div>
 
@@ -595,7 +599,7 @@ export default function CandidateWalletPage() {
             <div>
               <div className="flex items-center gap-2">
                 <Receipt className="h-5 w-5 text-accent-cyan" />
-                <h2 className="text-lg font-black text-ink">Paytm Passbook & Credit History</h2>
+                <h2 className="text-lg font-black text-ink">Credit Statement</h2>
               </div>
               <p className="text-xs text-ink-muted mt-0.5">
                 Every interview practice debit and recharge credit with closing balances.
@@ -639,7 +643,7 @@ export default function CandidateWalletPage() {
                   activeTab === 'ALL' ? 'bg-surface/20 text-white' : 'bg-surface-2 text-ink-muted'
                 }`}
               >
-                {counts.all}
+                {loading ? '—' : counts.all}
               </span>
             </button>
 
@@ -657,7 +661,7 @@ export default function CandidateWalletPage() {
                   activeTab === 'OUT' ? 'bg-surface/20 text-white' : 'bg-rose-500/10 text-accent-rose'
                 }`}
               >
-                {counts.debits}
+                {loading ? '—' : counts.debits}
               </span>
             </button>
 
@@ -676,7 +680,7 @@ export default function CandidateWalletPage() {
                   activeTab === 'IN' ? 'bg-surface/20 text-white' : 'bg-emerald-500/10 text-accent-emerald'
                 }`}
               >
-                {counts.credits}
+                {loading ? '—' : counts.credits}
               </span>
             </button>
 
@@ -695,12 +699,12 @@ export default function CandidateWalletPage() {
                   activeTab === 'DEMO' ? 'bg-surface/20 text-white' : 'bg-indigo-500/10 text-accent-indigo'
                 }`}
               >
-                {counts.demos}
+                {loading ? '—' : counts.demos}
               </span>
             </button>
           </div>
 
-          {/* Transactions List (Paytm Passbook Style) */}
+          {/* Transaction history */}
           <div className="space-y-3">
             {loading ? (
               <SkeletonRows rows={5} className="border-t-0" />
@@ -711,7 +715,7 @@ export default function CandidateWalletPage() {
                 <p className="text-xs text-ink-muted mt-1">
                   {searchQuery
                     ? `No transactions matching "${searchQuery}"`
-                    : 'Your wallet transaction statement is clean.'}
+                    : 'Top up or complete a practice session to see activity here.'}
                 </p>
               </div>
             ) : (
@@ -824,7 +828,7 @@ export default function CandidateWalletPage() {
                         </span>
                       </div>
 
-                      {/* Signature Paytm Passbook closing balance */}
+                      {/* Closing balance */}
                       {typeof tx.balanceAfter === 'number' && (
                         <div className="mt-1 text-[11px] font-medium text-ink-muted">
                           Closing Balance:{' '}
@@ -1006,40 +1010,56 @@ export default function CandidateWalletPage() {
                 Select Practice Credit Pack
               </label>
 
-              <div className="grid gap-3 grid-cols-2 sm:grid-cols-4">
-                {candidatePacks.map((pack) => (
-                  <div
-                    key={pack.credits}
-                    onClick={() => {
-                      setSelectedPack(pack.credits);
-                      setCustomAmount('');
-                    }}
-                    className={`cursor-pointer p-3 sm:p-4 rounded-2xl text-center transition ${
-                      selectedPack === pack.credits && !customAmount
-                        ? 'bg-cyan-500/10 shadow-sm ring-1 ring-cyan-500'
-                        : 'bg-surface hover:bg-surface-2'
-                    }`}
-                  >
-                    <span className="block text-[10px] font-black uppercase text-accent-cyan truncate">
-                      {pack.badge}
-                    </span>
-                    <span className="text-lg sm:text-xl font-black block mt-1 text-ink">₹{pack.inr}</span>
-                    <span className="text-xs text-ink-muted block mt-0.5">
-                      {formatCredits(pack.credits)}
-                    </span>
-                    <span className="text-[10px] text-ink-faint block mt-1.5">
-                      {minutesForCredits(pack.credits, walletRate) !== null
-                        ? `~${minutesForCredits(pack.credits, walletRate)} mins practice`
-                        : 'Practice time calculated at checkout'}
-                      {bonusCreditsForPack(pack.credits, pack.inr) > 0 && (
-                        <span className="block text-accent-emerald mt-0.5">
-                          Includes {formatCredits(bonusCreditsForPack(pack.credits, pack.inr))} bonus
-                        </span>
-                      )}
-                    </span>
-                  </div>
-                ))}
-              </div>
+              {packsLoading ? (
+                <div className="grid gap-3 grid-cols-2 sm:grid-cols-4" aria-label="Loading credit packs">
+                  {Array.from({ length: 4 }).map((_, idx) => (
+                    <div key={idx} className="p-3 sm:p-4 rounded-2xl bg-surface space-y-2">
+                      <Skeleton className="h-3 w-20 mx-auto" />
+                      <Skeleton className="h-6 w-14 mx-auto" />
+                      <Skeleton className="h-3 w-16 mx-auto" />
+                    </div>
+                  ))}
+                </div>
+              ) : packsError || candidatePacks.length === 0 ? (
+                <p className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-3 text-xs text-accent-amber">
+                  {packsError || 'No credit packs are available.'}
+                </p>
+              ) : (
+                <div className="grid gap-3 grid-cols-2 sm:grid-cols-4">
+                  {candidatePacks.map((pack) => (
+                    <div
+                      key={pack.credits}
+                      onClick={() => {
+                        setSelectedPack(pack.credits);
+                        setCustomAmount('');
+                      }}
+                      className={`cursor-pointer p-3 sm:p-4 rounded-2xl text-center transition ${
+                        selectedPack === pack.credits && !customAmount
+                          ? 'bg-cyan-500/10 shadow-sm ring-1 ring-cyan-500'
+                          : 'bg-surface hover:bg-surface-2'
+                      }`}
+                    >
+                      <span className="block text-[10px] font-black uppercase text-accent-cyan truncate">
+                        {pack.badge}
+                      </span>
+                      <span className="text-lg sm:text-xl font-black block mt-1 text-ink">₹{pack.inr}</span>
+                      <span className="text-xs text-ink-muted block mt-0.5">
+                        {formatCredits(pack.credits)}
+                      </span>
+                      <span className="text-[10px] text-ink-faint block mt-1.5">
+                        {minutesForCredits(pack.credits, walletRate) !== null
+                          ? `~${minutesForCredits(pack.credits, walletRate)} mins practice`
+                          : 'Practice time calculated at checkout'}
+                        {bonusCreditsForPack(pack.credits, pack.inr) > 0 && (
+                          <span className="block text-accent-emerald mt-0.5">
+                            Includes {formatCredits(bonusCreditsForPack(pack.credits, pack.inr))} bonus
+                          </span>
+                        )}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
 
               <div>
                 <div className="flex items-center justify-between mb-1">

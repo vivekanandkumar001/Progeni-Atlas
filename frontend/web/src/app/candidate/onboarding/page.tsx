@@ -12,14 +12,14 @@ export default function CandidateOnboardingPage() {
         </div>
         <h1 className="text-2xl font-bold">Candidate Account Ready!</h1>
         <p className="text-xs text-ink-muted">
-          Your profile has been created successfully. You can now start your practice interview, take a cognitive aptitude baseline, or join an invited role session.
+          Your account is ready. You can start a practice interview, take a cognitive aptitude baseline, or join an invited role session whenever you are ready.
         </p>
         <div className="flex flex-col sm:flex-row items-center justify-center gap-3">
           <Link
             href="/candidate/dashboard"
             className="inline-block px-6 py-2.5 rounded-full btn-primary-gradient text-xs font-bold text-on-brand shadow-lg"
           >
-            Start Practice Interview 
+            Go to dashboard
           </Link>
           <Link
             href="/candidate/aptitude"

@@ -19,6 +19,7 @@ export function SkillsTagsCard({
   onRemoveSkill,
 }: SkillsTagsCardProps) {
   const [newSkillInput, setNewSkillInput] = useState('');
+  const [inputError, setInputError] = useState<string | null>(null);
 
   const validSkills = Array.isArray(skills)
     ? Array.from(
@@ -32,7 +33,15 @@ export function SkillsTagsCard({
 
   const handleAdd = (skill: string) => {
     const trimmed = skill.trim();
-    if (!trimmed) return;
+    if (!trimmed) {
+      setInputError('Enter a skill first.');
+      return;
+    }
+    if (validSkills.some((existing) => existing.toLowerCase() === trimmed.toLowerCase())) {
+      setInputError('That skill is already in your list.');
+      return;
+    }
+    setInputError(null);
     onAddSkill(trimmed);
     setNewSkillInput('');
   };
@@ -79,9 +88,15 @@ export function SkillsTagsCard({
       <div className="flex items-center gap-2 pt-2">
         <input
           type="text"
+          aria-label="New skill"
+          aria-invalid={inputError ? true : undefined}
+          aria-describedby={inputError ? 'add-skill-error' : undefined}
           placeholder="Please enter a new skill (e.g. GraphQL, TailwindCSS)..."
           value={newSkillInput}
-          onChange={(e) => setNewSkillInput(e.target.value)}
+          onChange={(e) => {
+            setNewSkillInput(e.target.value);
+            if (inputError) setInputError(null);
+          }}
           onKeyDown={(e) => {
             if (e.key === 'Enter') {
               e.preventDefault();
@@ -100,6 +115,11 @@ export function SkillsTagsCard({
           <span>Add Skill</span>
         </button>
       </div>
+      {inputError && (
+        <p id="add-skill-error" role="alert" className="text-xs font-medium text-accent-rose">
+          {inputError}
+        </p>
+      )}
 
       {/* Resume-derived skill suggestions */}
       {suggestedSkills && suggestedSkills.length > 0 && (
