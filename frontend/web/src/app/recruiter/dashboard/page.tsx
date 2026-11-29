@@ -134,6 +134,7 @@ export default function RecruiterDashboardPage() {
           setSortField={setSortField}
           sortDirection={sortDirection}
           setSortDirection={setSortDirection}
+          loading={loading}
         />
 
         {/* TAB 1: CANDIDATE DOSSIERS TABLE VIEW */}

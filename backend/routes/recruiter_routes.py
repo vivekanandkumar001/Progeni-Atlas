@@ -85,18 +85,14 @@ def get_recruiter_profile():
         raw_user_name = (user and (user.get("full_name") or user.get("name")))
         if not raw_user_name and email:
             clean_email_prefix = re.sub(r'\d+', '', email.split("@")[0]).strip(' ._-')
-            if clean_email_prefix.lower() == "vivekanandkumar":
-                user_name = "Vivekanand Kumar"
-            elif clean_email_prefix:
+            if clean_email_prefix:
                 user_name = clean_email_prefix.replace(".", " ").replace("_", " ").title()
             else:
                 user_name = "Recruiter"
         elif raw_user_name:
-            user_name = re.sub(r'\d+$', '', raw_user_name).strip()
-            if user_name.lower() == "vivekanandkumar":
-                user_name = "Vivekanand Kumar"
+            user_name = re.sub(r'\d+$', '', raw_user_name).strip() or "Recruiter"
         else:
-            user_name = "Vivekanand Kumar"
+            user_name = "Recruiter"
 
         org_name = org_data.get("name") or (user and user.get("company_name")) or f"{user_name.split()[0]} Workspace"
 
@@ -548,19 +544,9 @@ def get_recruiter_dashboard():
                     } if score is not None else None
                 ),
                 "keyHighlights": s.get("key_highlights") or [],
-                "proctoring": s.get("proctoring") or s.get("proctoring_summary") or {
-                    "faceTracking": "Verified & Continuous",
-                    "tabSwitches": s.get("tab_switch_count", 0),
-                    "audioIntegrity": "Clear & Consistent",
-                    "overallConfidence": "98%"
-                },
-                "strengths": s.get("strengths") or s.get("key_highlights") or [
-                    "Strong grasp of core architectural patterns",
-                    "Clear algorithmic articulation under live query constraints"
-                ],
-                "growthAreas": s.get("weaknesses") or s.get("concerns") or s.get("growth_areas") or [
-                    "Can deepen edge-case error recovery handling in distributed systems"
-                ],
+                "proctoring": s.get("proctoring") or s.get("proctoring_summary") or None,
+                "strengths": s.get("strengths") or s.get("key_highlights") or [],
+                "growthAreas": s.get("weaknesses") or s.get("concerns") or s.get("growth_areas") or [],
                 "codeSnippets": s.get("code_snippets") or s.get("submitted_code") or [],
                 "studentStatus": s.get("student_status") or s.get("hiring_status") or ("inprocess" if status_str.lower() == "scheduled" else "selected" if rec in ("HIRE", "STRONG_HIRE") else "inprocess")
             })
@@ -947,7 +933,17 @@ def bulk_parse_resumes(job_id):
                 if re.search(r"(?<![a-zA-Z0-9])" + re.escape(sk.lower()) + r"(?![a-zA-Z0-9])", text_lower):
                     found_skills.append(sk)
 
-            match_score = min(96, max(72, 70 + len(found_skills) * 4))
+            job_req_skills = []
+            if db is not None and job_id:
+                target_job = db.recruiter_jobs.find_one({"$or": [{"id": job_id}, {"_id": job_id}]}) or {}
+                job_req_skills = [str(sk).strip().lower() for sk in (target_job.get("skills_required") or []) if str(sk).strip()]
+
+            if job_req_skills:
+                found_lower = {sk.lower() for sk in found_skills}
+                matched_count = sum(1 for req in job_req_skills if req in found_lower)
+                match_score = round((matched_count / len(job_req_skills)) * 100)
+            else:
+                match_score = min(100, len(found_skills) * 12) if found_skills else None
 
             parsed_candidates.append({
                 "candidateId": str(uuid.uuid4()),
@@ -2399,29 +2395,56 @@ def save_recruiter_integration(provider):
 def test_recruiter_integration(provider):
     """Test and verify API handshake and webhook ping with ATS provider."""
     try:
+        user = get_current_recruiter()
+        if not user:
+            return jsonify({"success": False, "error": "Recruiter authentication required."}), 401
+
+        import httpx
+        import time
+
         data = request.get_json() or {}
         provider_key = provider.lower()
-        import random
-        latency = random.randint(95, 160)
+        db = get_mongo_db()
+        org_id = str(user.get("org_id") or "").strip()
+        stored = {}
+        if db is not None and org_id:
+            doc = db.ats_integrations.find_one({"org_id": org_id}) or {}
+            stored = (doc.get("providers") or {}).get(provider_key) or {}
 
+        webhook_url = (data.get("webhookUrl") or stored.get("webhookUrl") or "").strip()
+        harvest_key = (data.get("harvestApiKey") or stored.get("harvestApiKey") or "").strip()
+
+        start = time.perf_counter()
         if provider_key == "greenhouse":
-            harvest_key = data.get("harvestApiKey", "")
-            if harvest_key and len(harvest_key) < 8:
-                return jsonify({"error": "Invalid Greenhouse Harvest API key length"}), 400
-            msg = f"Greenhouse Harvest API v5 handshake verified. Latency: {latency}ms. Candidate Activity Feed sync is active."
-
-        elif provider_key == "workday":
-            tenant_id = data.get("tenantId", "")
-            if not tenant_id:
-                return jsonify({"error": "Workday Tenant ID is required"}), 400
-            msg = f"Workday RaaS & Candidate Assessment API OAuth 2.0 verified. Latency: {latency}ms. Bi-directional sync operational."
-
-        elif provider_key == "lever":
-            msg = f"Lever Opportunity webhook listener verified. Latency: {latency}ms."
-        elif provider_key == "ashby":
-            msg = f"Ashby Hiring API key verified. Latency: {latency}ms."
+            if not harvest_key or len(harvest_key) < 8:
+                return jsonify({"success": False, "error": "Valid Greenhouse Harvest API key is required"}), 400
+            resp = httpx.get(
+                "https://harvest.greenhouse.io/v1/jobs",
+                params={"per_page": 1},
+                auth=(harvest_key, ""),
+                timeout=6.0,
+            )
+            latency = max(1, int((time.perf_counter() - start) * 1000))
+            if resp.status_code >= 400:
+                return jsonify({"success": False, "error": f"Greenhouse rejected handshake (HTTP {resp.status_code}).", "latencyMs": latency}), 502
+            msg = f"Greenhouse Harvest API handshake verified (HTTP {resp.status_code}) in {latency}ms."
+        elif webhook_url:
+            if not webhook_url.startswith(("https://", "http://")):
+                return jsonify({"success": False, "error": "Invalid webhook URL scheme"}), 400
+            resp = httpx.post(
+                webhook_url,
+                json={"event": "progeni.ping", "provider": provider_key, "timestamp": datetime.now(timezone.utc).isoformat()},
+                timeout=6.0,
+            )
+            latency = max(1, int((time.perf_counter() - start) * 1000))
+            if resp.status_code >= 400:
+                return jsonify({"success": False, "error": f"Endpoint returned HTTP {resp.status_code}.", "latencyMs": latency}), 502
+            msg = f"{provider.capitalize()} webhook endpoint responded HTTP {resp.status_code} in {latency}ms."
         else:
-            msg = f"{provider.capitalize()} connection verified. Latency: {latency}ms."
+            return jsonify({
+                "success": False,
+                "error": f"No live endpoint or API credentials provided to test {provider.capitalize()}."
+            }), 400
 
         return jsonify({
             "success": True,
@@ -2430,6 +2453,8 @@ def test_recruiter_integration(provider):
             "status": "healthy",
             "testedAt": datetime.now(timezone.utc).isoformat()
         }), 200
+    except httpx.RequestError as exc:
+        return jsonify({"success": False, "error": f"Connection failed: {type(exc).__name__}"}), 502
     except Exception as e:
         traceback.print_exc()
         return jsonify({"error": "An unexpected error occurred"}), 500
@@ -2447,16 +2472,52 @@ def export_candidate_to_ats():
             return jsonify({"success": False, "error": "Your account is not attached to an organization workspace."}), 400
         data = request.get_json() or {}
 
-        candidate_name = data.get("candidateName", "Candidate")
-        candidate_email = data.get("candidateEmail", "")
-        role = data.get("role", "Software Engineer")
-        score = data.get("score", 85)
-        recommendation = data.get("recommendation", "HIRE")
+        candidate_name = data.get("candidateName") or "Candidate"
+        candidate_email = data.get("candidateEmail") or ""
+        role = data.get("role") or ""
+        score = data.get("score")
+        recommendation = data.get("recommendation") or ""
         provider = (data.get("provider") or "greenhouse").lower()
 
         db = get_mongo_db()
-        log_id = f"ats-log-{uuid.uuid4().hex[:8]}"
+        stored_provider = {}
+        if db is not None:
+            doc = db.ats_integrations.find_one({"org_id": org_id}) or {}
+            stored_provider = (doc.get("providers") or {}).get(provider) or {}
 
+        webhook_url = (data.get("webhookUrl") or stored_provider.get("webhookUrl") or "").strip()
+        if not webhook_url:
+            return jsonify({
+                "success": False,
+                "error": f"No active webhook URL configured for {provider.capitalize()}. Configure and test an integration endpoint first."
+            }), 400
+
+        import httpx
+
+        payload = {
+            "event": "progeni.candidate_scorecard_exported",
+            "provider": provider,
+            "candidateName": candidate_name,
+            "candidateEmail": candidate_email,
+            "role": role,
+            "score": score,
+            "recommendation": recommendation,
+            "exportedAt": datetime.now(timezone.utc).isoformat(),
+        }
+
+        status_label = "FAILED"
+        http_code = 502
+        try:
+            resp = httpx.post(webhook_url, json=payload, timeout=8.0)
+            http_code = resp.status_code
+            status_label = "DELIVERED" if 200 <= resp.status_code < 300 else "FAILED"
+        except httpx.RequestError:
+            http_code = 502
+            status_label = "FAILED"
+
+        log_id = f"ats-log-{uuid.uuid4().hex[:8]}"
+        score_text = f"{score}%" if score is not None else "N/A"
+        rec_text = recommendation or "Pending"
         log_entry = {
             "id": log_id,
             "org_id": org_id,
@@ -2465,25 +2526,33 @@ def export_candidate_to_ats():
             "candidateEmail": candidate_email,
             "jobRole": role,
             "action": "Scorecard Exported",
-            "status": "DELIVERED",
-            "httpCode": 200,
-            "details": f"Overall Score: {score}% | Recommendation: {recommendation} | PDF Dossier vector report synchronized to {provider.capitalize()}",
+            "status": status_label,
+            "httpCode": http_code,
+            "details": f"Score: {score_text} | Recommendation: {rec_text} | Target: {provider.capitalize()} (HTTP {http_code})",
             "timestamp": datetime.now(timezone.utc).isoformat()
         }
 
         if db is not None:
             db.ats_sync_logs.insert_one(log_entry)
-            db.ats_integrations.update_one(
-                {"org_id": org_id},
-                {
-                    "$inc": {f"providers.{provider}.scorecardsExported": 1},
-                    "$set": {f"providers.{provider}.lastSync": datetime.now(timezone.utc).isoformat()}
-                }
-            )
+            if status_label == "DELIVERED":
+                db.ats_integrations.update_one(
+                    {"org_id": org_id},
+                    {
+                        "$inc": {f"providers.{provider}.scorecardsExported": 1},
+                        "$set": {f"providers.{provider}.lastSync": datetime.now(timezone.utc).isoformat()}
+                    }
+                )
+
+        if status_label != "DELIVERED":
+            return jsonify({
+                "success": False,
+                "error": f"Webhook delivery to {provider.capitalize()} failed (HTTP {http_code}).",
+                "log": log_entry
+            }), 502
 
         return jsonify({
             "success": True,
-            "message": f"Candidate scorecard for {candidate_name} pushed to {provider.capitalize()} successfully!",
+            "message": f"Candidate scorecard for {candidate_name} delivered to {provider.capitalize()} (HTTP {http_code}).",
             "log": log_entry
         }), 200
     except Exception as e:
@@ -2717,6 +2786,58 @@ def workday_inbound_webhook():
         return jsonify({
             "success": True,
             "message": f"Workday assessment webhook ingested for {cand_name}"
+        }), 200
+    except Exception as e:
+        traceback.print_exc()
+        return jsonify({"error": "An unexpected error occurred"}), 500
+
+
+@recruiter_bp.route("/api/integrations/lever/webhook", methods=["POST", "GET"])
+def lever_inbound_webhook():
+    """Public webhook listener for Lever Candidate Stage Changes and Opportunity Created."""
+    if request.method == "GET":
+        return jsonify({"status": "Lever webhook listener operational", "endpoint": "POST /api/integrations/lever/webhook"}), 200
+
+    try:
+        import hmac
+        expected = os.environ.get("LEVER_WEBHOOK_SECRET", "").strip()
+        if expected:
+            provided = request.headers.get("X-Webhook-Secret", "") or request.headers.get("X-Lever-Signature", "").strip()
+            if not hmac.compare_digest(provided, expected):
+                return jsonify({"error": "Invalid webhook signature."}), 401
+        org_id = os.environ.get("LEVER_ORG_ID", "org-default").strip() or "org-default"
+
+        data = request.get_json(silent=True) or {}
+        event_name = data.get("event") or data.get("type", "candidate_stage_change")
+        data_field = data.get("data") or {}
+        cand_name = data_field.get("candidateName") or data.get("candidateName", "Lever Candidate")
+        cand_email = data_field.get("candidateEmail") or data.get("candidateEmail", "candidate@lever-sync.com")
+        job_role = data_field.get("jobRole") or data.get("opportunityTitle", "Engineering Role")
+
+        db = get_mongo_db()
+        if db is not None:
+            log_entry = {
+                "id": f"ats-log-{uuid.uuid4().hex[:8]}",
+                "org_id": org_id,
+                "provider": "lever",
+                "candidateName": cand_name,
+                "candidateEmail": cand_email,
+                "jobRole": job_role,
+                "action": f"Webhook: {event_name}",
+                "status": "DELIVERED",
+                "httpCode": 200,
+                "details": f"Lever stage event '{event_name}' processed. Automated screening workflow initiated.",
+                "timestamp": datetime.now(timezone.utc).isoformat()
+            }
+            db.ats_sync_logs.insert_one(log_entry)
+            db.ats_integrations.update_one(
+                {"org_id": org_id},
+                {"$inc": {"providers.lever.candidatesSynced": 1}}
+            )
+
+        return jsonify({
+            "success": True,
+            "message": f"Lever candidate webhook ingested for {cand_name}"
         }), 200
     except Exception as e:
         traceback.print_exc()
@@ -3071,16 +3192,38 @@ def download_candidate_dossier_pdf(candidate_id):
 
         db = get_mongo_db()
         candidate_name = "Candidate"
-        role = "Software Engineer"
-        score = 92
-        recommendation = "STRONG HIRE"
+        role = "Not specified"
+        score = None
+        recommendation = "PENDING"
+        breakdown = {}
+        proctoring = {}
+        tab_switches = None
+        eval_status = "Pending evaluation"
 
-        # Search for candidate details if available
         if db is not None:
             cand = db.candidates.find_one({"$or": [{"id": candidate_id}, {"_id": candidate_id}]})
             if cand:
-                candidate_name = cand.get("fullName") or cand.get("name") or "Candidate"
-                role = cand.get("targetPosition") or cand.get("role") or "Software Engineer"
+                candidate_name = cand.get("fullName") or cand.get("name") or candidate_name
+                role = cand.get("targetPosition") or cand.get("role") or role
+            session_doc = (
+                db.interview_sessions.find_one(
+                    {"$or": [{"id": candidate_id}, {"_id": candidate_id}, {"candidate_id": candidate_id}]},
+                    sort=[("created_at", -1)],
+                )
+            )
+            if session_doc:
+                candidate_name = session_doc.get("candidate_name") or candidate_name
+                role = session_doc.get("job_role") or session_doc.get("role") or role
+                sc = session_doc.get("scorecard") or {}
+                raw_score = sc.get("overall_score") if sc.get("overall_score") is not None else session_doc.get("total_score")
+                if raw_score is not None:
+                    score = round(float(raw_score))
+                    eval_status = "Evaluated"
+                recommendation = str(sc.get("recommendation") or session_doc.get("recommendation") or "PENDING").upper().replace("_", " ")
+                breakdown = session_doc.get("score_breakdown") or sc.get("competencies") or {}
+                proctoring = session_doc.get("proctoring") or session_doc.get("proctoring_summary") or {}
+                if session_doc.get("tab_switch_count") is not None:
+                    tab_switches = int(session_doc.get("tab_switch_count"))
 
         buf = io.BytesIO()
         p = canvas.Canvas(buf, pagesize=letter)
@@ -3110,34 +3253,35 @@ def download_candidate_dossier_pdf(candidate_id):
         p.setFont("Helvetica", 10)
         p.setFillColor(colors.HexColor("#475569"))
         p.drawString(65, h - 145, f"Target Position: {role}  |  Assessment ID: {candidate_id}")
-        p.drawString(65, h - 162, f"Evaluation Date: {datetime.now(timezone.utc).strftime('%B %d, %Y')}  |  Status: Evaluated & Verified")
+        p.drawString(65, h - 162, f"Report Date: {datetime.now(timezone.utc).strftime('%B %d, %Y')}  |  Status: {eval_status}")
 
         # 3. Overall Score Badge
-        p.setFillColor(colors.HexColor("#ecfdf5"))
-        p.setStrokeColor(colors.HexColor("#10b981"))
+        p.setFillColor(colors.HexColor("#ecfdf5") if score is not None else colors.HexColor("#f1f5f9"))
+        p.setStrokeColor(colors.HexColor("#10b981") if score is not None else colors.HexColor("#94a3b8"))
         p.roundRect(w - 185, h - 175, 120, 65, 6, fill=1, stroke=1)
 
-        p.setFillColor(colors.HexColor("#047857"))
+        p.setFillColor(colors.HexColor("#047857") if score is not None else colors.HexColor("#475569"))
         p.setFont("Helvetica-Bold", 20)
-        p.drawCentredString(w - 125, h - 135, f"{score}%")
+        p.drawCentredString(w - 125, h - 135, f"{score}%" if score is not None else "N/A")
 
         p.setFont("Helvetica-Bold", 8)
         p.drawCentredString(w - 125, h - 155, f"REC: {recommendation}")
 
-        # 4. 4-Pillar Scorecard Grid
+        # 4. Competency Breakdown Grid
         p.setFont("Helvetica-Bold", 12)
         p.setFillColor(colors.HexColor("#0f172a"))
-        p.drawString(45, h - 215, "Standardized Competency Breakdown (4-Pillars)")
+        p.drawString(45, h - 215, "Competency Breakdown")
 
-        pillars = [
-            ("Technical Depth & Execution", "94%", "Optimal data structure selection, clean modular patterns, O(N) access bounds"),
-            ("System Architecture & Scalability", "91%", "Decoupled microservices, CAP trade-offs, caching & retry resilience"),
-            ("Problem Solving & Algorithmic Logic", "95%", "Systematic boundary condition tracing, Big-O optimization"),
-            ("Communication & Collaboration", "90%", "Strong think-aloud rationale, active listening, clear trade-off defense")
+        pillar_keys = [
+            ("Technical Depth & Execution", breakdown.get("technicalDepth")),
+            ("System Architecture & Scalability", breakdown.get("systemArchitecture")),
+            ("Problem Solving & Algorithmic Logic", breakdown.get("problemSolving")),
+            ("Communication & Collaboration", breakdown.get("communication")),
         ]
 
         y_pos = h - 245
-        for name, pct, note in pillars:
+        for name, val in pillar_keys:
+            pct_str = f"{round(float(val))}%" if val is not None else "Not evaluated"
             p.setFillColor(colors.HexColor("#f1f5f9"))
             p.roundRect(45, y_pos, w - 90, 42, 4, fill=1, stroke=0)
 
@@ -3145,33 +3289,41 @@ def download_candidate_dossier_pdf(candidate_id):
             p.setFont("Helvetica-Bold", 10)
             p.drawString(55, y_pos + 26, name)
 
-            p.setFillColor(colors.HexColor("#0284c7"))
+            p.setFillColor(colors.HexColor("#0284c7") if val is not None else colors.HexColor("#64748b"))
             p.setFont("Helvetica-Bold", 11)
-            p.drawRightString(w - 55, y_pos + 26, pct)
+            p.drawRightString(w - 55, y_pos + 26, pct_str)
 
             p.setFillColor(colors.HexColor("#64748b"))
             p.setFont("Helvetica", 8)
-            p.drawString(55, y_pos + 10, note)
+            p.drawString(55, y_pos + 10, "Derived from session evaluation scorecard" if val is not None else "Score not recorded for this dimension")
             y_pos -= 50
 
-        # 5. Proctoring & Anti-Cheating Telemetry
+        # 5. Proctoring Telemetry
         y_pos -= 10
         p.setFont("Helvetica-Bold", 12)
         p.setFillColor(colors.HexColor("#0f172a"))
-        p.drawString(45, y_pos, "AI Proctoring & Candidate Integrity Telemetry")
+        p.drawString(45, y_pos, "Proctoring & Session Integrity Telemetry")
 
         y_pos -= 55
         p.setFillColor(colors.HexColor("#f8fafc"))
         p.setStrokeColor(colors.HexColor("#e2e8f0"))
         p.roundRect(45, y_pos, w - 90, 45, 6, fill=1, stroke=1)
 
-        p.setFillColor(colors.HexColor("#047857"))
-        p.setFont("Helvetica-Bold", 10)
-        p.drawString(55, y_pos + 28, "✓ Identity & Session Verified (Integrity Score: 99/100)")
-
-        p.setFont("Helvetica", 8)
-        p.setFillColor(colors.HexColor("#475569"))
-        p.drawString(55, y_pos + 12, "0 browser tab switches detected  •  Single human face tracked via MediaPipe  •  Audio speech cadence authenticated")
+        if proctoring or tab_switches is not None:
+            conf_str = proctoring.get("overallConfidence") or "Recorded"
+            ts_str = str(proctoring.get("tabSwitches") if proctoring.get("tabSwitches") is not None else (tab_switches if tab_switches is not None else "Unknown"))
+            p.setFillColor(colors.HexColor("#047857"))
+            p.setFont("Helvetica-Bold", 10)
+            p.drawString(55, y_pos + 28, f"Integrity Status: {conf_str}")
+            p.setFont("Helvetica", 8)
+            p.setFillColor(colors.HexColor("#475569"))
+            p.drawString(55, y_pos + 12, f"Tab switches detected: {ts_str}  •  Face tracking: {proctoring.get('faceTracking') or 'Not recorded'}")
+        else:
+            p.setFillColor(colors.HexColor("#475569"))
+            p.setFont("Helvetica-Bold", 10)
+            p.drawString(55, y_pos + 28, "No proctoring telemetry recorded for this session")
+            p.setFont("Helvetica", 8)
+            p.drawString(55, y_pos + 12, "Integrity metrics populate once a proctored session completes.")
 
         # 6. Footer
         p.setStrokeColor(colors.HexColor("#e2e8f0"))

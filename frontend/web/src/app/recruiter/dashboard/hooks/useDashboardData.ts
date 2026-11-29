@@ -3,7 +3,6 @@
 import { useEffect, useState } from 'react';
 import { apiFetch } from '@/lib/api';
 import {
-  INITIAL_OVERVIEW,
   type CandidateDossier,
   type DashboardError,
   type JobProfile,
@@ -12,7 +11,7 @@ import {
 
 export function useDashboardData() {
   // STATE MANAGEMENT
-  const [overview, setOverview] = useState<OverviewStats>(INITIAL_OVERVIEW);
+  const [overview, setOverview] = useState<OverviewStats | null>(null);
   const [jobProfiles, setJobProfiles] = useState<JobProfile[]>([]);
   const [candidates, setCandidates] = useState<CandidateDossier[]>([]);
   const [loading, setLoading] = useState(true);
@@ -44,10 +43,11 @@ export function useDashboardData() {
       await walletPromise;
       if (res.ok) {
         const data = await res.json();
-        if (data.overview) setOverview(data.overview);
+        setOverview(data.overview ?? null);
         if (data.jobProfiles) setJobProfiles(data.jobProfiles);
         if (data.candidates) setCandidates(data.candidates);
       } else if (res.status === 401) {
+        setOverview(null);
         setJobProfiles([]);
         setCandidates([]);
         if (typeof window !== 'undefined') {
@@ -55,6 +55,7 @@ export function useDashboardData() {
           return;
         }
       } else if (res.status === 403) {
+        setOverview(null);
         setJobProfiles([]);
         setCandidates([]);
         const body = await res.json().catch(() => ({} as Record<string, unknown>));
@@ -76,6 +77,7 @@ export function useDashboardData() {
           });
         }
       } else {
+        setOverview(null);
         setJobProfiles([]);
         setCandidates([]);
         setError({
@@ -86,6 +88,7 @@ export function useDashboardData() {
       }
     } catch (err) {
       console.warn('Dashboard API connection warning:', err);
+      setOverview(null);
       setJobProfiles([]);
       setCandidates([]);
       setError({

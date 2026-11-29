@@ -194,7 +194,8 @@ export default function RecruiterRecordingViewPage() {
 
   const getTurnTime = useCallback((turn: { timestampSec?: number; turnIndex: number }, idx: number): number => {
     if (typeof turn.timestampSec === 'number') return turn.timestampSec;
-    const totalSec = duration > 0 ? duration : (recordingData?.durationSec || 1620);
+    const totalSec = duration > 0 ? duration : (recordingData?.durationSec ?? 0);
+    if (!Number.isFinite(totalSec) || totalSec <= 0) return 0;
     const count = Math.max(reportData?.turnReviews?.length || 1, 1);
     return Math.round(idx * (totalSec / count));
   }, [duration, recordingData?.durationSec, reportData?.turnReviews?.length]);
@@ -330,9 +331,9 @@ export default function RecruiterRecordingViewPage() {
 
   const hasPlayback = recordingData?.status === 'available' && !!recordingData.playbackUrl;
   const isProcessing = recordingData?.status === 'processing';
-  const candidateName = reportData?.candidate.fullName || 'Candidate';
-  const roleTitle = reportData?.jobContext.roleTitle || 'Technical Role';
-  const companyName = reportData?.jobContext.companyName || 'Organization';
+  const candidateName = reportData?.candidate.fullName || '—';
+  const roleTitle = reportData?.jobContext.roleTitle || '—';
+  const companyName = reportData?.jobContext.companyName || '—';
 
   return (
     <div className="min-h-screen bg-canvas text-ink flex flex-col font-sans select-none">
@@ -550,9 +551,12 @@ export default function RecruiterRecordingViewPage() {
                   const turnTime = getTurnTime(turn, turn.turnIndex - 1);
                   const formatted = turn.formattedTime || formatSeconds(turnTime);
                   const scoresList = turn.scores ? Object.values(turn.scores).filter((v): v is number => typeof v === 'number') : [];
-                  const avgScore = scoresList.length > 0
-                    ? Math.round(scoresList[0] <= 10 ? (scoresList.reduce((a, b) => a + b, 0) / scoresList.length) * 10 : scoresList.reduce((a, b) => a + b, 0) / scoresList.length)
-                    : 65;
+                  if (scoresList.length === 0) return null;
+                  const avgScore = Math.round(
+                    scoresList[0] <= 10
+                      ? (scoresList.reduce((a, b) => a + b, 0) / scoresList.length) * 10
+                      : scoresList.reduce((a, b) => a + b, 0) / scoresList.length
+                  );
                   const qNum = turn.turnIndex > 0 && turn.turnIndex <= 20 ? turn.turnIndex : 'Weak';
                   return (
                     <button
@@ -888,7 +892,11 @@ export default function RecruiterRecordingViewPage() {
                   ? 'bg-rose-500/10 text-accent-rose border border-rose-500/30'
                   : 'bg-emerald-500/10 text-accent-emerald border border-emerald-500/30'
               }`}>
-                {reportData?.proctoringIntegritySummary.flagged ? 'Flagged for Review' : 'Verified Normal'}
+                {!reportData?.proctoringIntegritySummary
+                  ? '—'
+                  : reportData.proctoringIntegritySummary.flagged
+                  ? 'Flagged for Review'
+                  : 'Verified Normal'}
               </span>
             </div>
 
@@ -896,13 +904,13 @@ export default function RecruiterRecordingViewPage() {
               <div className="p-3 rounded-xl bg-inset">
                 <span className="text-[11px] text-ink-muted block font-mono">Warning Events</span>
                 <span className="text-sm font-bold text-ink block mt-0.5">
-                  {reportData?.proctoringIntegritySummary.warningCount || 0}
+                  {reportData?.proctoringIntegritySummary?.warningCount ?? '—'}
                 </span>
               </div>
               <div className="p-3 rounded-xl bg-inset">
                 <span className="text-[11px] text-ink-muted block font-mono">Warning Threshold</span>
                 <span className="text-sm font-bold text-ink block mt-0.5">
-                  {reportData?.proctoringIntegritySummary.threshold || 5}
+                  {reportData?.proctoringIntegritySummary?.threshold ?? '—'}
                 </span>
               </div>
             </div>

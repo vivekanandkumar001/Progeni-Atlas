@@ -145,7 +145,7 @@ export default function RecruiterProfilePage() {
           }
         }));
       }
-    } catch {}
+    } catch { }
 
     async function fetchIndustries() {
       try {
@@ -259,7 +259,7 @@ export default function RecruiterProfilePage() {
             fullName: profile.fullName,
             companyName: profile.organization?.name,
           }));
-        } catch {}
+        } catch { }
       } else {
         const errData = await res.json().catch(() => ({}));
         showToast(errData.error || 'Failed to save enterprise profile.', 'error');
@@ -278,11 +278,17 @@ export default function RecruiterProfilePage() {
 
     setInviting(true);
     try {
-      await apiFetch('/api/recruiter/team-invite', {
+      const res = await apiFetch('/api/recruiter/team-invite', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email: inviteEmail, role: inviteRole })
       });
+
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        showToast(err.error || `Failed to send invitation to ${inviteEmail}.`, 'error');
+        return;
+      }
 
       const newMember: TeamMember = {
         id: 'usr-' + Date.now(),
@@ -301,8 +307,7 @@ export default function RecruiterProfilePage() {
       setInviteEmail('');
       setShowInviteModal(false);
     } catch {
-      showToast(`Invitation sent to ${inviteEmail}.`, 'success');
-      setShowInviteModal(false);
+      showToast(`Network error while inviting ${inviteEmail}.`, 'error');
     } finally {
       setInviting(false);
     }
@@ -316,11 +321,10 @@ export default function RecruiterProfilePage() {
       {/* TOAST FLOATER */}
       {toastMessage && (
         <div
-          className={`fixed top-20 right-4 z-50 px-4 py-3 rounded-xl border shadow-xl flex items-center gap-3 text-sm font-semibold transition-all ${
-            toastMessage.type === 'success'
+          className={`fixed top-20 right-4 z-50 px-4 py-3 rounded-xl border shadow-xl flex items-center gap-3 text-sm font-semibold transition-all ${toastMessage.type === 'success'
               ? 'bg-surface border-accent-emerald/40 text-accent-emerald shadow-emerald-500/10'
               : 'bg-surface border-accent-rose/40 text-accent-rose shadow-rose-500/10'
-          }`}
+            }`}
         >
           {toastMessage.type === 'success' ? (
             <CheckCircle2 className="w-5 h-5 text-accent-emerald shrink-0" />
@@ -333,7 +337,7 @@ export default function RecruiterProfilePage() {
 
       {/* MAIN CONTENT AREA */}
       <main className="flex-grow max-w-7xl xl:max-w-screen-2xl w-full mx-auto px-4 sm:px-6 lg:px-8 2xl:px-10 py-8 space-y-8">
-        
+
         {/* HERO BRANDING & ENTERPRISE ORGANIZATIONAL BANNER */}
         <section className="relative overflow-hidden rounded-2xl bg-surface border border-line/90 p-6 sm:p-8 shadow-xs">
           <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-6 relative z-10">
@@ -404,10 +408,10 @@ export default function RecruiterProfilePage() {
 
         {/* 2-COLUMN LAYOUT GRID */}
         <form onSubmit={handleSaveProfile} className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-          
+
           {/* LEFT 2-COLUMNS: RECRUITER IDENTITY & COMPANY BRANDING */}
           <div className="lg:col-span-2 space-y-8">
-            
+
             {/* CARD 1: RECRUITER IDENTITY & PROFESSIONAL CONTACT */}
             <div className="rounded-xl bg-surface border border-line/90 p-6 space-y-6 shadow-xs">
               <div className="flex items-center justify-between border-b border-line pb-4">
@@ -733,11 +737,10 @@ export default function RecruiterProfilePage() {
                       <span className="capitalize text-xs font-mono font-semibold px-2.5 py-1 rounded-lg bg-accent-blue/10 border border-accent-blue/30 text-accent-blue">
                         {member.role}
                       </span>
-                      <span className={`text-[11px] font-mono font-medium px-2 py-0.5 rounded-md ${
-                        member.status === 'active'
+                      <span className={`text-[11px] font-mono font-medium px-2 py-0.5 rounded-md ${member.status === 'active'
                           ? 'text-accent-emerald bg-accent-emerald/10 border border-accent-emerald/30'
                           : 'text-accent-amber bg-accent-amber/10 border border-accent-amber/30'
-                      }`}>
+                        }`}>
                         {member.status === 'active' ? '✓ Active' : '⌛ Pending Invite'}
                       </span>
                     </div>
@@ -758,7 +761,9 @@ export default function RecruiterProfilePage() {
                   <Sparkles className="w-5 h-5 text-accent-blue" />
                   <h2 className="text-base sm:text-lg font-bold text-ink">AI Screening Quotas</h2>
                 </div>
-                <span className="text-xs text-accent-blue font-mono font-bold bg-accent-blue/10 px-2.5 py-1 rounded-lg border border-accent-blue/30">Enterprise Plan</span>
+                <span className="text-xs text-accent-blue font-mono font-bold bg-accent-blue/10 px-2.5 py-1 rounded-lg border border-accent-blue/30 capitalize">
+                  {profile.organization?.tier || 'Starter'} Plan
+                </span>
               </div>
 
               <div className="space-y-3 p-4 rounded-xl bg-inset">

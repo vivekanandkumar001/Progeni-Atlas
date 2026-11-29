@@ -2,16 +2,38 @@ import { Award, Briefcase, Sparkles, TrendingUp, Users } from 'lucide-react';
 import { SkeletonStatCards } from '@/components/ui';
 import type { OverviewStats } from '../dashboard-types';
 
+function displayNumber(value: number | null | undefined): number | '—' {
+  return typeof value === 'number' && Number.isFinite(value) ? value : '—';
+}
+
 export function StatsOverviewSection({
   overview,
   loading = false,
 }: {
-  overview: OverviewStats;
+  overview: OverviewStats | null;
   loading?: boolean;
 }) {
-  if (loading && overview.totalCandidates === 0 && overview.activePositions === 0) {
-    return <SkeletonStatCards count={4} />;
+  if (!overview) {
+    if (loading) return <SkeletonStatCards count={4} />;
+
+    return (
+      <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="card-panel-hover p-5 space-y-4">
+          <span className="kicker">Recruiter overview</span>
+          <p className="kpi-value">—</p>
+          <p className="text-[11px] text-ink-faint">Overview data is unavailable right now.</p>
+        </div>
+      </section>
+    );
   }
+
+  const totalCandidates = displayNumber(overview.totalCandidates);
+  const activePositions = displayNumber(overview.activePositions);
+  const avgScore = displayNumber(overview.avgMatchScore);
+  const demoRemaining = displayNumber(overview.freeDemosRemaining);
+  const demoTotal = displayNumber(overview.freeDemosTotal);
+  const demoDuration = displayNumber(overview.demoDurationMinutes);
+  const quotaAvailable = demoRemaining !== '—' && demoTotal !== '—';
 
   return (
     <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -24,16 +46,14 @@ export function StatsOverviewSection({
           </div>
         </div>
         <div className="flex items-baseline justify-between">
-          <span className="kpi-value">
-            {overview.totalCandidates}
-          </span>
+          <span className="kpi-value">{totalCandidates}</span>
           <span className="text-xs font-mono font-semibold text-accent-emerald flex items-center gap-0.5">
-            {overview.totalCandidates > 0 ? (
+            {typeof overview.totalCandidates === 'number' && overview.totalCandidates > 0 ? (
               <>
                 <TrendingUp className="w-3.5 h-3.5" /> Pipeline Active
               </>
             ) : (
-              <span className="text-ink-muted">0 Active</span>
+              <span className="text-ink-muted">—</span>
             )}
           </span>
         </div>
@@ -49,11 +69,11 @@ export function StatsOverviewSection({
           </div>
         </div>
         <div className="flex items-baseline justify-between">
-          <span className="kpi-value">
-            {overview.activePositions}
-          </span>
+          <span className="kpi-value">{activePositions}</span>
           <span className="text-xs font-mono text-accent-blue font-semibold">
-            {overview.activePositions > 0 ? `${overview.activePositions} Active` : '0 Configured'}
+            {typeof overview.activePositions === 'number' && overview.activePositions > 0
+              ? `${overview.activePositions} Active`
+              : '—'}
           </span>
         </div>
         <p className="text-[11px] text-ink-faint">Active AI rubrics configured</p>
@@ -68,11 +88,15 @@ export function StatsOverviewSection({
           </div>
         </div>
         <div className="flex items-baseline justify-between">
-          <span className="kpi-value">
-            {overview.avgMatchScore > 0 ? `${overview.avgMatchScore}%` : 'N/A'}
-          </span>
+          <span className="kpi-value">{avgScore === '—' ? '—' : `${avgScore}%`}</span>
           <span className="text-xs font-mono font-semibold text-accent-emerald">
-            {overview.avgMatchScore >= 80 ? 'High Benchmark' : overview.avgMatchScore > 0 ? 'Standard' : 'Awaiting Data'}
+            {avgScore === '—'
+              ? '—'
+              : avgScore >= 80
+              ? 'High Benchmark'
+              : avgScore > 0
+              ? 'Standard'
+              : '—'}
           </span>
         </div>
         <p className="text-[11px] text-ink-faint">Multi-factor technical rubric evaluation</p>
@@ -88,14 +112,17 @@ export function StatsOverviewSection({
         </div>
         <div className="flex items-baseline justify-between">
           <span className="kpi-value">
-            {overview.freeDemosRemaining ?? 2} <span className="text-xs font-normal text-ink-faint">/ {overview.freeDemosTotal ?? 2} Left</span>
+            {demoRemaining}
+            {quotaAvailable && (
+              <span className="text-xs font-normal text-ink-faint"> / {demoTotal} Left</span>
+            )}
           </span>
           <span className="text-xs font-mono font-semibold text-accent-blue">
-            10-Min Limit
+            {demoDuration === '—' ? 'Limit unavailable' : `${demoDuration}-Min Limit`}
           </span>
         </div>
         <p className="text-[11px] text-ink-faint">
-          {overview.freeDemosRemaining === 0
+          {demoRemaining === 0
             ? 'Trial allowance exhausted • Organization wallet active'
             : 'Complimentary screening trials for evaluation'}
         </p>

@@ -53,17 +53,16 @@ export function useCreateJob({
           setJobProfiles((prev) => [data.job, ...prev]);
         }
         showToast(`New position '${newJobTitle}' created & rubric published!`, 'success');
+        setNewJobTitle('');
+        setNewJobDesc('');
+        setNewJobSkills('');
+        setShowCreateJobModal(false);
       } else {
-        showToast(`Position '${newJobTitle}' added successfully.`, 'success');
+        const errData = await res.json().catch(() => ({}));
+        showToast(errData.error || `Failed to create position '${newJobTitle}'.`, 'error');
       }
-
-      setNewJobTitle('');
-      setNewJobDesc('');
-      setNewJobSkills('');
-      setShowCreateJobModal(false);
     } catch (_err) {
-      showToast(`Position '${newJobTitle}' created locally.`, 'success');
-      setShowCreateJobModal(false);
+      showToast(`Network error while creating '${newJobTitle}'. Please retry.`, 'error');
     } finally {
       setCreatingJob(false);
     }

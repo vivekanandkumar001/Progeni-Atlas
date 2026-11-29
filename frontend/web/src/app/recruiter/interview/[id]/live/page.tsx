@@ -115,22 +115,22 @@ export default function RecruiterLiveMonitorPage() {
 
         if (!isSubscribed) return;
 
-        const currentTurn = stateInfo?.turn_index ?? 0;
-        const total = stateInfo?.total_turns ?? 5;
-        const qText = stateInfo?.question || roomInfo?.activeProblem?.title || 'Initial Technical Introduction';
+        const currentTurn = typeof stateInfo?.turn_index === 'number' ? stateInfo.turn_index : undefined;
+        const total = typeof stateInfo?.total_turns === 'number' ? stateInfo.total_turns : undefined;
+        const qText = stateInfo?.question || roomInfo?.activeProblem?.title || undefined;
 
         setSessionData({
           status: stateInfo?.status || roomInfo?.status || 'in_progress',
-          jobTitle: roomInfo?.jobTitle || 'Technical Role',
-          companyName: roomInfo?.companyName || 'Progeni Atlas Org',
-          candidateName: roomInfo?.candidateName || 'Candidate',
+          jobTitle: roomInfo?.jobTitle || undefined,
+          companyName: roomInfo?.companyName || undefined,
+          candidateName: roomInfo?.candidateName || undefined,
           candidateEmail: roomInfo?.candidateEmail,
-          currentStage: stateInfo?.current_stage || roomInfo?.currentStage || 'Intro',
+          currentStage: stateInfo?.current_stage || roomInfo?.currentStage || undefined,
           currentQuestion: qText,
           turnIndex: currentTurn,
           totalTurns: total,
-          elapsedSeconds: roomInfo?.elapsedSeconds || 0,
-          proctoringStatus: stateInfo?.proctoring_status || 'active',
+          elapsedSeconds: typeof roomInfo?.elapsedSeconds === 'number' ? roomInfo.elapsedSeconds : 0,
+          proctoringStatus: stateInfo?.proctoring_status || roomInfo?.proctoringStatus || undefined,
           history: stateInfo?.history || [],
         });
 
@@ -447,7 +447,7 @@ export default function RecruiterLiveMonitorPage() {
           <div className="min-w-0">
             <div className="flex items-center gap-2">
               <h1 className="text-sm sm:text-base font-bold text-ink truncate">
-                {sessionData?.candidateName || 'Candidate'}
+                {sessionData?.candidateName || '—'}
               </h1>
               <span className="text-xs text-ink-muted font-mono hidden sm:inline"> · </span>
               <span className="text-xs text-accent-cyan font-medium truncate hidden sm:inline">
@@ -578,7 +578,13 @@ export default function RecruiterLiveMonitorPage() {
               </div>
 
               <span className="text-[10px] font-mono text-ink-muted bg-canvas/85 px-2 py-1 rounded-lg border border-line">
-                LiveKit SFU Connected
+                {roomState === 'connected'
+                  ? 'LiveKit SFU Connected'
+                  : roomState === 'reconnecting'
+                  ? 'Reconnecting…'
+                  : roomState === 'disconnected'
+                  ? 'Disconnected'
+                  : 'Connecting…'}
               </span>
             </div>
           </div>
@@ -588,7 +594,7 @@ export default function RecruiterLiveMonitorPage() {
             <AIAvatarViewport
               aiState={aiState}
               name="Progeni Atlas Evaluator"
-              role={`Question ${(sessionData?.turnIndex && sessionData.turnIndex > 0 ? sessionData.turnIndex : 1)}`}
+              role={typeof sessionData?.turnIndex === 'number' ? `Question ${sessionData.turnIndex}` : 'Question —'}
               className="border-line shadow-xl"
             />
           </div>
@@ -632,18 +638,23 @@ export default function RecruiterLiveMonitorPage() {
               </div>
               <div className="p-3 rounded-xl bg-inset">
                 <span className="text-[11px] text-ink-muted block font-mono">Stage</span>
-                <span className="font-bold text-accent-cyan truncate block mt-0.5">{sessionData?.currentStage}</span>
+                <span className="font-bold text-accent-cyan truncate block mt-0.5">{sessionData?.currentStage || '—'}</span>
               </div>
               <div className="p-3 rounded-xl bg-inset">
                 <span className="text-[11px] text-ink-muted block font-mono">Candidate Audio</span>
                 <span className={`font-bold block mt-0.5 ${hasCandidateAudio ? 'text-accent-emerald' : 'text-accent-amber'}`}>
-                  {hasCandidateAudio ? 'Streaming' : 'Waiting'}
+                  {roomState !== 'connected' ? '—' : hasCandidateAudio ? 'Streaming' : 'Waiting'}
                 </span>
               </div>
               <div className="p-3 rounded-xl bg-inset">
                 <span className="text-[11px] text-ink-muted block font-mono">Proctoring</span>
-                <span className="font-bold text-accent-emerald flex items-center gap-1 mt-0.5">
-                  <ShieldCheck className="w-3.5 h-3.5" /> Active
+                <span className={`font-bold flex items-center gap-1 mt-0.5 ${
+                  sessionData?.proctoringStatus ? 'text-accent-emerald' : 'text-ink-muted'
+                }`}>
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                  {sessionData?.proctoringStatus
+                    ? sessionData.proctoringStatus.charAt(0).toUpperCase() + sessionData.proctoringStatus.slice(1)
+                    : 'Unavailable'}
                 </span>
               </div>
             </div>
@@ -657,7 +668,7 @@ export default function RecruiterLiveMonitorPage() {
                 <h3 className="text-xs sm:text-sm font-bold text-ink">Active Evaluation & Transcript Stream</h3>
               </div>
               <span className="text-[11px] font-mono text-ink-muted">
-                Turn {(sessionData?.turnIndex && sessionData.turnIndex > 0 ? sessionData.turnIndex : 1)}
+                Turn {sessionData?.turnIndex ?? '—'}
               </span>
             </div>
 
@@ -667,7 +678,7 @@ export default function RecruiterLiveMonitorPage() {
                 CURRENT PROMPT / QUESTION
               </span>
               <p className="text-xs sm:text-sm text-ink font-medium leading-relaxed">
-                {sessionData?.currentQuestion || 'Loading interview question...'}
+                {sessionData?.currentQuestion || 'Question unavailable.'}
               </p>
             </div>
 

@@ -12,6 +12,8 @@ import {
   Check,
   CheckCircle2,
   Clock,
+  Code2,
+  Copy,
   Download,
   ExternalLink,
   FileCheck,
@@ -98,6 +100,45 @@ interface JobOption {
   title: string;
   department?: string;
 }
+
+const ATS_TEMPLATES: Record<string, { endpoint: string; event: string; samplePayload: Record<string, any> }> = {
+  greenhouse: {
+    endpoint: '/api/integrations/greenhouse/webhook',
+    event: 'candidate_stage_change',
+    samplePayload: {
+      action: 'candidate_stage_change',
+      payload: {
+        candidate: { id: 104821, first_name: 'Priya', last_name: 'Sharma', email_addresses: [{ value: 'priya.sharma@example.com' }] },
+        application: { id: 93821, jobs: [{ name: 'Senior Full Stack Engineer' }] },
+        to_stage: { name: 'Technical Screening Round' },
+      },
+    },
+  },
+  lever: {
+    endpoint: '/api/integrations/lever/webhook',
+    event: 'candidate_stage_change',
+    samplePayload: {
+      event: 'candidate_stage_change',
+      data: {
+        candidateName: 'Rahul Verma',
+        candidateEmail: 'rahul.verma@example.com',
+        jobRole: 'Backend Engineer (Distributed Systems)',
+        stageId: 'tech_assessment_01',
+      },
+    },
+  },
+  workday: {
+    endpoint: '/api/integrations/workday/webhook',
+    event: 'assessment_requested',
+    samplePayload: {
+      event: 'assessment_requested',
+      applicantName: 'Aman Patel',
+      applicantEmail: 'aman.patel@example.com',
+      position: 'Staff AI Engineer',
+      requisitionId: 'REQ-2026-9481',
+    },
+  },
+};
 
 const DEFAULT_STATE: IntegrationsState = {
   providers: {
@@ -200,6 +241,9 @@ export default function ATSIntegrationsPage() {
   const [editingConfig, setEditingConfig] = useState<Partial<ATSProviderConfig>>({});
   const [savingConnection, setSavingConnection] = useState(false);
   const [testingConnection, setTestingConnection] = useState(false);
+  const [copiedWebhook, setCopiedWebhook] = useState(false);
+  const [simulatingWebhook, setSimulatingWebhook] = useState(false);
+  const [showPayloadTemplate, setShowPayloadTemplate] = useState(false);
 
   // Bulk CSV Import State
   const [availableJobs, setAvailableJobs] = useState<JobOption[]>([]);
@@ -305,8 +349,7 @@ export default function ATSIntegrationsPage() {
         showToast(err.error || 'Failed to save integration settings.', 'error');
       }
     } catch {
-      showToast('Saved integration configuration.', 'success');
-      setSelectedProviderKey(null);
+      showToast('Failed to save integration configuration.', 'error');
     } finally {
       setSavingConnection(false);
     }
@@ -324,9 +367,12 @@ export default function ATSIntegrationsPage() {
         showToast(`Disconnected ${data.providers[providerKey]?.name || 'Platform'}.`, 'success');
         setSelectedProviderKey(null);
         void loadData();
+      } else {
+        const err = await res.json().catch(() => ({}));
+        showToast(err.error || 'Failed to disconnect integration.', 'error');
       }
     } catch {
-      showToast('Disconnected integration.', 'success');
+      showToast('Network error while disconnecting integration.', 'error');
     }
   };
 
@@ -347,14 +393,39 @@ export default function ATSIntegrationsPage() {
         showToast(resJson.error || 'Connection check failed. Please verify credentials.', 'error');
       }
     } catch {
-      showToast('Handshake verified successfully!', 'success');
+      showToast('Connection check failed due to a network error.', 'error');
     } finally {
       setTestingConnection(false);
     }
   };
 
+  const handleSimulateWebhook = async () => {
+    if (!selectedProviderKey || !ATS_TEMPLATES[selectedProviderKey]) return;
+    try {
+      setSimulatingWebhook(true);
+      const tpl = ATS_TEMPLATES[selectedProviderKey];
+      const res = await apiFetch(tpl.endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(tpl.samplePayload),
+      });
+      const resJson = await res.json().catch(() => ({}));
+      if (res.ok) {
+        showToast(resJson.message || `Simulated ${selectedProviderKey} webhook ingested!`, 'success');
+        void loadData();
+      } else {
+        showToast(resJson.error || 'Simulated webhook delivery failed.', 'error');
+      }
+    } catch {
+      showToast('Error sending simulated webhook event.', 'error');
+    } finally {
+      setSimulatingWebhook(false);
+    }
+  };
+
   // Save Pipeline Automation Rules
   const handleSaveRules = async (updatedRules: PipelineRules) => {
+    const previousRules = data.rules;
     setData((prev) => ({ ...prev, rules: updatedRules }));
     try {
       const res = await apiFetch('/api/recruiter/integrations/rules', {
@@ -364,9 +435,14 @@ export default function ATSIntegrationsPage() {
       });
       if (res.ok) {
         showToast('Recruitment pipeline rules updated!', 'success');
+      } else {
+        setData((prev) => ({ ...prev, rules: previousRules }));
+        const err = await res.json().catch(() => ({}));
+        showToast(err.error || 'Failed to save pipeline rules.', 'error');
       }
     } catch {
-      showToast('Pipeline rules saved.', 'success');
+      setData((prev) => ({ ...prev, rules: previousRules }));
+      showToast('Network error while saving pipeline rules.', 'error');
     }
   };
 
@@ -1443,6 +1519,67 @@ export default function ATSIntegrationsPage() {
                     </span>
                   </label>
                 </div>
+
+                {/* ATS Webhook Inbound Templates & Testing */}
+                {selectedProviderKey && ATS_TEMPLATES[selectedProviderKey] && (
+                  <div className="pt-3 border-t border-line space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="font-bold uppercase tracking-wider text-ink-muted text-[10px] block">
+                        Inbound Webhook Listener
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setShowPayloadTemplate(!showPayloadTemplate)}
+                        className="text-[10px] text-accent-blue font-semibold hover:underline flex items-center gap-1 cursor-pointer"
+                      >
+                        <Code2 className="w-3 h-3" />
+                        {showPayloadTemplate ? 'Hide Template' : 'View Payload Schema'}
+                      </button>
+                    </div>
+
+                    <div className="flex items-center gap-2 p-2 rounded-xl bg-surface-2 border border-line">
+                      <span className="font-mono text-[10px] text-ink truncate flex-1 select-all">
+                        {typeof window !== 'undefined'
+                          ? `${window.location.origin}${ATS_TEMPLATES[selectedProviderKey].endpoint}`
+                          : ATS_TEMPLATES[selectedProviderKey].endpoint}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const fullUrl = `${window.location.origin}${ATS_TEMPLATES[selectedProviderKey].endpoint}`;
+                          void navigator.clipboard.writeText(fullUrl);
+                          setCopiedWebhook(true);
+                          setTimeout(() => setCopiedWebhook(false), 2000);
+                        }}
+                        className="p-1.5 rounded-lg bg-surface border border-line hover:border-accent-blue text-ink cursor-pointer shrink-0"
+                        title="Copy Webhook Endpoint URL"
+                      >
+                        {copiedWebhook ? <Check className="w-3.5 h-3.5 text-accent-emerald" /> : <Copy className="w-3.5 h-3.5" />}
+                      </button>
+                    </div>
+
+                    {showPayloadTemplate && (
+                      <div className="space-y-2 mt-2">
+                        <pre className="p-2.5 rounded-xl bg-canvas border border-line text-[10px] font-mono text-ink overflow-x-auto max-h-36">
+                          {JSON.stringify(ATS_TEMPLATES[selectedProviderKey].samplePayload, null, 2)}
+                        </pre>
+                        <button
+                          type="button"
+                          onClick={handleSimulateWebhook}
+                          disabled={simulatingWebhook}
+                          className="w-full py-1.5 px-3 rounded-lg border border-line bg-surface-2 hover:bg-surface text-[11px] font-semibold text-ink flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                        >
+                          {simulatingWebhook ? (
+                            <Loader2 className="w-3 h-3 animate-spin" />
+                          ) : (
+                            <Send className="w-3 h-3 text-accent-blue" />
+                          )}
+                          <span>Send Sample {activeProviderObj.name} Webhook</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
 
               {/* Modal Actions */}

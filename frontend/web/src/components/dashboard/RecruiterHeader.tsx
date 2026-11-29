@@ -180,7 +180,7 @@ export const RecruiterHeader: React.FC = () => {
   return (
     <AppHeader
       brandHref="/recruiter/dashboard"
-      brandBadge="Enterprise"
+      brandBadge="Recruiter"
       navLinks={navLinks}
       onNotificationsOpenChange={setNotificationsOpen}
       notificationIndicator={
@@ -267,7 +267,7 @@ export const RecruiterHeader: React.FC = () => {
       profileName={userName}
       profileSubtitle="Workspace"
       profileSubtitleClassName="font-mono"
-      drawerProfileSubtitle="Enterprise Workspace"
+      drawerProfileSubtitle="Workspace"
       drawerProfileSubtitleClassName="font-mono text-xs"
       logoutLabel="Sign Out"
       onLogout={handleLogout}

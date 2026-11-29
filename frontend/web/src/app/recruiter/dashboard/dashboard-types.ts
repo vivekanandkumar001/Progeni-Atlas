@@ -94,12 +94,3 @@ export interface BulkProposal {
   durationMinutes: number;
   status: string;
 }
-
-export const INITIAL_OVERVIEW: OverviewStats = {
-  totalCandidates: 0,
-  activePositions: 0,
-  avgMatchScore: 0,
-  scheduledInterviews: 0,
-  screeningQuota: 50,
-  quotaUsed: 0,
-};

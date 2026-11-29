@@ -296,6 +296,12 @@ export default function EvaluationRubricsPage() {
         }),
       });
 
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        showToast(err.error || `Failed to publish rubric for '${editingRubric.title}'.`, 'error');
+        return;
+      }
+
       setRubrics((prev) =>
         prev.map((r) =>
           r.id === editingRubric.id
@@ -314,9 +320,7 @@ export default function EvaluationRubricsPage() {
       setEditingRubric(null);
       setAppliedBlueprintId('');
     } catch {
-      showToast(`Rubric updated locally.`, 'success');
-      setEditingRubric(null);
-      setAppliedBlueprintId('');
+      showToast(`Network error while publishing rubric.`, 'error');
     } finally {
       setUpdatingRubric(false);
     }
@@ -363,16 +367,17 @@ export default function EvaluationRubricsPage() {
           setRubrics((prev) => [newRubric, ...prev]);
         }
         showToast(`Position '${newJobTitle}' created & rubric published!`, 'success');
+        setNewJobTitle('');
+        setNewJobDesc('');
+        setNewJobSkills('');
+        setNewJobBlueprintId('');
+        setShowCreateJobModal(false);
+      } else {
+        const err = await res.json().catch(() => ({}));
+        showToast(err.error || `Failed to create position '${newJobTitle}'.`, 'error');
       }
-
-      setNewJobTitle('');
-      setNewJobDesc('');
-      setNewJobSkills('');
-      setNewJobBlueprintId('');
-      setShowCreateJobModal(false);
     } catch {
-      showToast(`Position created locally.`, 'success');
-      setShowCreateJobModal(false);
+      showToast(`Network error while creating position '${newJobTitle}'.`, 'error');
     } finally {
       setSavingJob(false);
     }

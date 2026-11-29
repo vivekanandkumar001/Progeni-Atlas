@@ -113,7 +113,7 @@ export function exportCandidateDossierPdf(candidate: CandidateDossierExportData)
   // Score badge box (Right side)
   const scoreBoxX = pageWidth - margin - 46;
   const score = candidate.aiMatchScore != null ? Math.round(candidate.aiMatchScore) : null;
-  const rec = (candidate.recommendation || (score && score >= 80 ? 'HIRE' : 'PENDING')).toUpperCase().replace(/_/g, ' ');
+  const rec = (candidate.recommendation || 'PENDING').toUpperCase().replace(/_/g, ' ');
 
   let badgeColor = [99, 102, 241]; // Indigo
   if (rec.includes('STRONG') || rec.includes('HIRE')) badgeColor = [16, 185, 129]; // Emerald
@@ -146,12 +146,11 @@ export function exportCandidateDossierPdf(candidate: CandidateDossierExportData)
   doc.text('4-PILLAR COMPETENCY EVALUATION BREAKDOWN', margin + 6, y + 6);
   y += 11;
 
-  const defaultScore = score != null ? score : 80;
-  const pillars = [
-    { label: 'Technical Depth', val: candidate.breakdown?.technicalDepth ?? defaultScore, color: [99, 102, 241] },
-    { label: 'System Architecture', val: candidate.breakdown?.systemArchitecture ?? defaultScore, color: [6, 182, 212] },
-    { label: 'Problem Solving', val: candidate.breakdown?.problemSolving ?? defaultScore, color: [16, 185, 129] },
-    { label: 'Communication & Clarity', val: candidate.breakdown?.communication ?? defaultScore, color: [245, 158, 11] },
+  const pillars: Array<{ label: string; val: number | null; color: number[] }> = [
+    { label: 'Technical Depth', val: candidate.breakdown?.technicalDepth ?? null, color: [99, 102, 241] },
+    { label: 'System Architecture', val: candidate.breakdown?.systemArchitecture ?? null, color: [6, 182, 212] },
+    { label: 'Problem Solving', val: candidate.breakdown?.problemSolving ?? null, color: [16, 185, 129] },
+    { label: 'Communication & Clarity', val: candidate.breakdown?.communication ?? null, color: [245, 158, 11] },
   ];
 
   const colWidth = (contentWidth - 6) / 2;
@@ -171,8 +170,13 @@ export function exportCandidateDossierPdf(candidate: CandidateDossierExportData)
     doc.text(p.label, px + 4, py + 5.5);
 
     doc.setFontSize(8.5);
-    doc.setTextColor(p.color[0], p.color[1], p.color[2]);
-    doc.text(`${Math.round(p.val)}%`, px + colWidth - 4, py + 5.5, { align: 'right' });
+    if (p.val != null) {
+      doc.setTextColor(p.color[0], p.color[1], p.color[2]);
+      doc.text(`${Math.round(p.val)}%`, px + colWidth - 4, py + 5.5, { align: 'right' });
+    } else {
+      doc.setTextColor(100, 116, 139);
+      doc.text('N/A', px + colWidth - 4, py + 5.5, { align: 'right' });
+    }
 
     // Progress bar track
     const barX = px + 4;
@@ -181,10 +185,12 @@ export function exportCandidateDossierPdf(candidate: CandidateDossierExportData)
     doc.setFillColor(226, 232, 240);
     doc.roundedRect(barX, barY, barW, 2.5, 1, 1, 'F');
 
-    // Progress bar fill
-    const fillW = Math.max(2, (barW * Math.min(100, Math.max(0, p.val))) / 100);
-    doc.setFillColor(p.color[0], p.color[1], p.color[2]);
-    doc.roundedRect(barX, barY, fillW, 2.5, 1, 1, 'F');
+    // Progress bar fill (only when a score is present)
+    if (p.val != null) {
+      const fillW = Math.max(2, (barW * Math.min(100, Math.max(0, p.val))) / 100);
+      doc.setFillColor(p.color[0], p.color[1], p.color[2]);
+      doc.roundedRect(barX, barY, fillW, 2.5, 1, 1, 'F');
+    }
   });
 
   y += 36;
@@ -200,18 +206,13 @@ export function exportCandidateDossierPdf(candidate: CandidateDossierExportData)
   doc.text('AI PROCTORING & EXAM INTEGRITY VERIFICATION', margin + 6, y + 6);
   y += 11;
 
-  const proctoringData = candidate.proctoring || {
-    faceTracking: 'Verified & Continuous',
-    tabSwitches: 0,
-    audioIntegrity: 'Clear & Consistent',
-    overallConfidence: '99%',
-  };
+  const proctoringData = candidate.proctoring;
 
   const procCards = [
-    { label: 'Webcam Face Tracking', value: String(proctoringData.faceTracking || 'Continuous Presence') },
-    { label: 'Browser Focus / Tab Switches', value: `${proctoringData.tabSwitches ?? 0} Unauthorized Switches` },
-    { label: 'Audio Stream Integrity', value: String(proctoringData.audioIntegrity || 'Single-Speaker Stream') },
-    { label: 'Integrity Trust Index', value: `${proctoringData.overallConfidence || '99%'} Verified` },
+    { label: 'Webcam Face Tracking', value: proctoringData?.faceTracking ? String(proctoringData.faceTracking) : 'Not recorded' },
+    { label: 'Browser Focus / Tab Switches', value: proctoringData?.tabSwitches != null ? `${proctoringData.tabSwitches} Switches` : 'Not recorded' },
+    { label: 'Audio Stream Integrity', value: proctoringData?.audioIntegrity ? String(proctoringData.audioIntegrity) : 'Not recorded' },
+    { label: 'Integrity Trust Index', value: proctoringData?.overallConfidence ? String(proctoringData.overallConfidence) : 'Not recorded' },
   ];
 
   const pCardW = (contentWidth - 9) / 4;
@@ -245,8 +246,7 @@ export function exportCandidateDossierPdf(candidate: CandidateDossierExportData)
   doc.text('EXECUTIVE AI SUMMARY & PERFORMANCE SYNTHESIS', margin + 6, y + 6);
   y += 11;
 
-  const summaryText = candidate.summary ||
-    `Candidate demonstrated solid technical problem-solving capabilities throughout the technical assessment for ${candidate.targetPosition || 'the role'}. Exhibited consistent logical reasoning, structured code architecture, and clear articulation under live scenario queries.`;
+  const summaryText = candidate.summary || 'No evaluation summary recorded for this session yet.';
 
   doc.setFillColor(248, 250, 252);
   doc.setDrawColor(226, 232, 240);
@@ -269,18 +269,11 @@ export function exportCandidateDossierPdf(candidate: CandidateDossierExportData)
     ? candidate.strengths
     : (candidate.keyHighlights && candidate.keyHighlights.length > 0)
     ? candidate.keyHighlights
-    : [
-        'Demonstrates clean separation of concerns in system architecture design',
-        'Strong problem-solving methodology with iterative code optimization',
-        'Concise and precise technical communication during complex trade-off discussions',
-      ];
+    : ['No verified strengths recorded for this session yet.'];
 
   const growthList = (candidate.growthAreas && candidate.growthAreas.length > 0)
     ? candidate.growthAreas
-    : [
-        'Can deepen edge-case failure recovery handling under distributed network timeouts',
-        'Recommend pairing on high-concurrency database indexing strategies during onboarding',
-      ];
+    : ['No growth areas recorded for this session yet.'];
 
   const sgColW = (contentWidth - 6) / 2;
 

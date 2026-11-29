@@ -31,6 +31,7 @@ export function DashboardControlBar({
  setSortField,
  sortDirection,
  setSortDirection,
+ loading = false,
 }: {
  activeTab: 'dossiers'|'jobs';
  setActiveTab: (tab: 'dossiers'|'jobs') => void;
@@ -54,6 +55,7 @@ export function DashboardControlBar({
  setSortField: (field: DashboardSortField) => void;
  sortDirection: DashboardSortDirection;
  setSortDirection: (direction: DashboardSortDirection) => void;
+ loading?: boolean;
 }) {
  return (
  <section className="card-panel overflow-hidden p-3.5 space-y-3">
@@ -76,7 +78,7 @@ export function DashboardControlBar({
  }`}
  >
  <Users className="w-3.5 h-3.5"/>
- <span>Candidate Dossiers ({filteredCandidates.length})</span>
+ <span>Candidate Dossiers ({loading ? '—' : filteredCandidates.length})</span>
  </button>
 
  <button
@@ -89,7 +91,7 @@ export function DashboardControlBar({
  }`}
  >
  <Briefcase className="w-3.5 h-3.5"/>
- <span>Active Positions &amp; Rubrics ({jobProfiles.length})</span>
+ <span>Active Positions &amp; Rubrics ({loading ? '—' : jobProfiles.length})</span>
  </button>
  </div>
 
@@ -111,19 +113,19 @@ export function DashboardControlBar({
  className="bg-transparent text-ink text-xs font-semibold focus:outline-none cursor-pointer py-1 pr-1"
  >
  <option value="all"className="bg-surface text-ink">
- All Statuses ({candidates.length})
+ All Statuses ({loading ? '—' : candidates.length})
  </option>
  <option value="selected"className="bg-surface text-accent-emerald font-semibold">
- Selected ({statusCounts.selected})
+ Selected ({loading ? '—' : statusCounts.selected})
  </option>
  <option value="rejected"className="bg-surface text-accent-rose font-semibold">
- Rejected ({statusCounts.rejected})
+ Rejected ({loading ? '—' : statusCounts.rejected})
  </option>
  <option value="inprocess"className="bg-surface text-accent-blue font-semibold">
- In-Process ({statusCounts.inprocess})
+ In-Process ({loading ? '—' : statusCounts.inprocess})
  </option>
  <option value="backout"className="bg-surface text-amber-800 font-semibold">
- Backout ({statusCounts.backout})
+ Backout ({loading ? '—' : statusCounts.backout})
  </option>
  </select>
  </div>
