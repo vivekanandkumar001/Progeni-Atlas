@@ -47,6 +47,7 @@ import { savePendingResume } from '@/lib/pending-resume';
 import { Navbar } from '@/components/Navbar';
 import { useCandidateProfileData } from '@/lib/hooks/useCandidateProfileData';
 import { AuthCard, FormLabel, buttonClass, inputClass } from '@/components/ui';
+import { OAuthButtons } from '@/components/auth/OAuthButtons';
 
 /* ------------------------------------------------------------------ helpers */
 
@@ -130,6 +131,14 @@ const PhoneField = ({
   const inputId = isRecruiter ? 'recruiter-phone' : 'candidate-phone';
   const hasError = Boolean(isSubmitted && error);
 
+  // Industry-standard unified border on outer wrapper using focus-within:
+  // The entire composite box (country code + phone number) lights up together seamlessly.
+  const wrapperBorderClass = hasError
+    ? 'border-accent-rose/80 focus-within:border-accent-rose focus-within:[box-shadow:var(--input-glow-rose)]'
+    : isRecruiter
+      ? 'border-line hover:border-line-strong focus-within:border-accent-indigo focus-within:bg-surface focus-within:[box-shadow:var(--input-glow-indigo)]'
+      : 'border-line hover:border-line-strong focus-within:border-accent-cyan focus-within:bg-surface focus-within:[box-shadow:var(--input-glow-cyan)]';
+
   return (
     <FormField
       label="Mobile Number"
@@ -139,13 +148,15 @@ const PhoneField = ({
       htmlFor={inputId}
       hint={`${selected.name} · ${selected.nationalLength ?? '6-15'} digits`}
     >
-      <div className="flex items-stretch">
-        <div className="relative shrink-0">
+      <div
+        className={`relative flex items-stretch rounded-xl bg-inset border transition-[border-color,box-shadow,background-color] duration-150 ${wrapperBorderClass}`}
+      >
+        <div className="relative shrink-0 flex items-center">
           <select
             aria-label="Country calling code"
             value={selected.iso}
             onChange={(e) => onCountryChange(e.target.value)}
-            className={`h-full appearance-none rounded-l-lg border border-r-0 border-line bg-surface py-2.5 pl-2.5 pr-6 text-xs font-mono font-semibold text-ink cursor-pointer focus:outline-none ${isRecruiter ? 'focus:border-accent-indigo' : 'focus:border-accent-cyan'}`}
+            className="h-full appearance-none rounded-l-xl bg-transparent py-2.5 pl-3 pr-7 text-xs font-mono font-semibold text-ink cursor-pointer outline-none border-none focus:outline-none focus:ring-0"
           >
             {PHONE_COUNTRIES.map((option) => (
               <option key={option.iso} value={option.iso} title={option.name}>
@@ -155,9 +166,13 @@ const PhoneField = ({
           </select>
           <ChevronDown
             aria-hidden="true"
-            className={`pointer-events-none absolute right-1.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 ${accent}`}
+            className={`pointer-events-none absolute right-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 ${accent}`}
           />
         </div>
+
+        {/* Industry standard subtle vertical divider */}
+        <div className="w-[1px] my-2 bg-line shrink-0" aria-hidden="true" />
+
         <div className="relative min-w-0 flex-1">
           <input
             id={inputId}
@@ -173,7 +188,7 @@ const PhoneField = ({
             placeholder={selected.example}
             aria-invalid={hasError}
             aria-describedby={hasError && error ? `${inputId}-error` : undefined}
-            className={`${getInputClasses(hasError, isRecruiter)} rounded-l-none rounded-r-lg`}
+            className="w-full h-full bg-transparent px-3.5 py-2.5 rounded-r-xl text-sm text-ink placeholder-ink-muted outline-none border-none focus:outline-none focus:ring-0"
           />
         </div>
       </div>
@@ -543,6 +558,7 @@ export default function RegisterPage() {
       course: profile?.course || 'B.Tech',
       branch: profile?.branch || 'Computer Science & Engineering',
       year: profile?.academicYear || '1st Year',
+      customExperience: '',
       email: profile?.email || '',
       phone: profile?.phone || '',
       phoneCountry: DEFAULT_PHONE_COUNTRY,
@@ -577,6 +593,9 @@ export default function RegisterPage() {
   const candidateCourse = candVals.course || 'B.Tech';
   const availableYears = getCourseYears(candidateCourse);
   const selectedEducationStatus = candVals.year || '';
+  const isExperienced =
+    !isAcademicYearValue(candidateCourse, selectedEducationStatus) &&
+    selectedEducationStatus !== 'Fresher (0 years)';
 
   // Focuses the first field that fails validation so the user is never left
   // staring at a dead submit button with an error off-screen.
@@ -765,13 +784,30 @@ export default function RegisterPage() {
 
   const onSubmitCandidate = (data: RegisterFormData) => {
     const isStudent = isAcademicYearValue(data.course, data.year);
-    const yearsExperience = data.year === 'Fresher (0 years)'
-      ? 0
-      : data.year === '1-2 Years Experience'
-        ? 1
-        : data.year === '2+ Years Experience'
-          ? 2
-          : null;
+    let yearsExperience: number | null = null;
+    if (isStudent) {
+      yearsExperience = null;
+    } else if (data.year === 'Fresher (0 years)') {
+      yearsExperience = 0;
+    } else if (data.customExperience && !isNaN(parseFloat(data.customExperience))) {
+      yearsExperience = Math.max(0, parseFloat(data.customExperience));
+    } else if (data.year === '1-2 Years Experience') {
+      yearsExperience = 1.5;
+    } else if (data.year === '2+ Years Experience') {
+      yearsExperience = 2.5;
+    } else if (data.year === '3-5 Years Experience') {
+      yearsExperience = 4;
+    } else if (data.year === '5+ Years Experience') {
+      yearsExperience = 5;
+    } else {
+      yearsExperience = 1;
+    }
+
+    const expLabel = isStudent
+      ? data.year || 'Student'
+      : data.year === 'Fresher (0 years)'
+        ? 'Fresher'
+        : `${yearsExperience ?? 1} Yrs Exp`;
 
     return handleAuthSubmit(
       {
@@ -788,7 +824,7 @@ export default function RegisterPage() {
         education_status: data.year || null,
         years_experience: yearsExperience,
         year: data.year || null,
-        headline: `${data.course || 'B.Tech'} • ${data.branch || 'Engineering'} (${data.year || 'Student'})`,
+        headline: `${data.course || 'B.Tech'} • ${data.branch || 'Engineering'} (${expLabel})`,
       },
       '/candidate/dashboard',
       selectedFile
@@ -917,6 +953,11 @@ export default function RegisterPage() {
                         onBack={() => setSelectedRole(null)}
                       />
 
+                      <OAuthButtons
+                        role="candidate"
+                        onError={(err) => setGlobalErrorMsg(err)}
+                      />
+
                       <form
                         action="#"
                         method="POST"
@@ -1034,7 +1075,21 @@ export default function RegisterPage() {
                               id="candidate-education-status"
                               name="year"
                               value={selectedEducationStatus || availableYears[0]}
-                              onChange={(e) => candidateForm.setValue('year', e.target.value, { shouldValidate: candidateForm.formState.isSubmitted })}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                candidateForm.setValue('year', val, { shouldValidate: candidateForm.formState.isSubmitted });
+                                if (val === '1-2 Years Experience' && !candVals.customExperience) {
+                                  candidateForm.setValue('customExperience', '1.5');
+                                } else if (val === '2+ Years Experience' && !candVals.customExperience) {
+                                  candidateForm.setValue('customExperience', '2.5');
+                                } else if (val === '3-5 Years Experience' && !candVals.customExperience) {
+                                  candidateForm.setValue('customExperience', '3.5');
+                                } else if (val === '5+ Years Experience' && !candVals.customExperience) {
+                                  candidateForm.setValue('customExperience', '5.0');
+                                } else if (val === 'Experienced (Type Years Below)' && !candVals.customExperience) {
+                                  candidateForm.setValue('customExperience', '2.0');
+                                }
+                              }}
                               className={getInputClasses(Boolean(candidateForm.formState.isSubmitted && candidateForm.formState.errors.year))}
                             >
                               <optgroup label="Currently studying">
@@ -1049,6 +1104,48 @@ export default function RegisterPage() {
                               </optgroup>
                             </select>
                           </FormField>
+
+                          {/* Experience Type Box for Entering Exact Years */}
+                          <AnimatePresence>
+                            {isExperienced && (
+                              <motion.div
+                                initial={{ opacity: 0, height: 0, y: -6 }}
+                                animate={{ opacity: 1, height: 'auto', y: 0 }}
+                                exit={{ opacity: 0, height: 0, y: -6 }}
+                                transition={{ duration: 0.18 }}
+                                className="space-y-1.5 overflow-hidden"
+                              >
+                                <FormField
+                                  label="Total Work Experience"
+                                  icon={<Briefcase className="w-4 h-4 text-accent-cyan" />}
+                                  htmlFor="candidate-custom-experience"
+                                  hint="Type your exact total work experience in years (e.g. 1.5, 3, 5)"
+                                >
+                                  <div className="relative flex items-center">
+                                    <input
+                                      id="candidate-custom-experience"
+                                      name="customExperience"
+                                      type="number"
+                                      min="0"
+                                      max="40"
+                                      step="0.5"
+                                      placeholder="e.g. 2.5"
+                                      value={candVals.customExperience || ''}
+                                      onChange={(e) =>
+                                        candidateForm.setValue('customExperience', e.target.value, {
+                                          shouldValidate: candidateForm.formState.isSubmitted,
+                                        })
+                                      }
+                                      className={`${getInputClasses(false)} pr-16 font-mono text-sm`}
+                                    />
+                                    <div className="absolute right-3 pointer-events-none flex items-center gap-1 text-[11px] font-semibold text-accent-cyan bg-cyan-500/10 px-2 py-0.5 rounded-md border border-cyan-500/20">
+                                      <span>Years</span>
+                                    </div>
+                                  </div>
+                                </FormField>
+                              </motion.div>
+                            )}
+                          </AnimatePresence>
 
                           {/* Phone */}
                           <PhoneField
@@ -1223,6 +1320,11 @@ export default function RegisterPage() {
                         icon={Building2}
                         onBack={() => setSelectedRole(null)}
                         isRecruiter
+                      />
+
+                      <OAuthButtons
+                        role="recruiter"
+                        onError={(err) => setGlobalErrorMsg(err)}
                       />
 
                       <form

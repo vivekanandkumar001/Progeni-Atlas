@@ -22,6 +22,7 @@ import {
 import { LoginValidationSchema, LoginFormData } from '@/lib/validations/login';
 import { Navbar } from '@/components/Navbar';
 import { AuthCard, FormLabel, buttonClass, inputClass } from '@/components/ui';
+import { OAuthButtons } from '@/components/auth/OAuthButtons';
 
 const TRUST_BADGES = [
   {
@@ -302,6 +303,11 @@ export default function LoginPage() {
                     <span>{networkError}</span>
                   </div>
                 )}
+
+                <OAuthButtons
+                  role="candidate"
+                  onError={(err) => setLoginErrorMsg(err)}
+                />
 
                 <form
                   action="#"

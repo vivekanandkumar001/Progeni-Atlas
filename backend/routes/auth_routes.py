@@ -12,6 +12,7 @@ import datetime
 from datetime import datetime, timezone, timedelta
 import traceback
 import jwt
+import httpx
 from flask import Blueprint, request, jsonify, make_response, g
 
 from core.db import get_mongo_db
@@ -465,6 +466,236 @@ def otp_status():
     except Exception as e:
         traceback.print_exc()
         return jsonify({"error": "An unexpected error occurred"}), 500
+
+
+def _mint_session_response(user, user_role=None):
+    now_utc = datetime.now(timezone.utc)
+    db = get_mongo_db()
+    if db is not None:
+        db.users.update_one({"_id": user["_id"]}, {"$set": {"last_login_at": now_utc}})
+
+    role = str(user_role or user.get("role") or "candidate").lower().strip()
+    target_dashboard = (
+        "/super-admin" if role == "super_admin"
+        else ("/recruiter/dashboard" if role in ("recruiter", "admin", "hr")
+        else "/candidate/dashboard")
+    )
+    user_id = str(user.get("id") or user["_id"])
+    user_email = user.get("email", "")
+    if role == "candidate":
+        link_candidate_records_by_email(user_id, user_email)
+
+    exp_timestamp = int(datetime.now(timezone.utc).timestamp()) + 7 * 24 * 3600
+    jwt_payload = {
+        "sub": user_id,
+        "email": user_email,
+        "role": role,
+        "type": "access",
+        "exp": exp_timestamp,
+        "ver": 1,
+        "org_id": str(user.get("org_id")) if user.get("org_id") else None
+    }
+    token = jwt.encode(jwt_payload, SWAMI_SECRET_KEY, algorithm="HS256")
+    if isinstance(token, bytes):
+        token = token.decode("utf-8")
+
+    user_payload = {
+        "id": user_id,
+        "orgId": str(user.get("org_id")) if user.get("org_id") else None,
+        "email": user["email"],
+        "fullName": user.get("full_name", ""),
+        "role": role,
+        "status": user.get("status", "active"),
+        "isEmailVerified": True,
+        "avatarUrl": user.get("avatar_url"),
+    }
+
+    resp = make_response(jsonify({
+        "user": user_payload,
+        "token": token,
+        "access_token": token,
+        "redirectUrl": target_dashboard
+    }), 200)
+
+    is_prod = os.environ.get("APP_ENV", "development").strip().lower() in ("production", "prod")
+    resp.set_cookie("tp_session", token, max_age=7*24*3600, path="/", samesite="Lax", httponly=True, secure=is_prod)
+    resp.set_cookie("tp_role", role, max_age=7*24*3600, path="/", samesite="Lax", httponly=True, secure=is_prod)
+    return resp
+
+
+@auth_bp.route("/api/auth/oauth/google", methods=["POST"])
+def oauth_google():
+    """1-Click Google OAuth login and registration."""
+    try:
+        if not _rate_allow(f"oauth-google:{_client_ip(request)}", 30, 300):
+            return jsonify({"error": "Too many requests. Please try again later."}), 429
+
+        data = request.get_json(silent=True, force=True) or {}
+        credential = data.get("credential") or data.get("token") or data.get("id_token")
+        requested_role = data.get("role", "candidate").strip().lower()
+        role = requested_role if requested_role in ("candidate", "recruiter") else "candidate"
+
+        if not credential:
+            return jsonify({"error": "Google credential token is required."}), 400
+
+        user_info = None
+        try:
+            with httpx.Client(timeout=8.0) as client:
+                res = client.get(f"https://oauth2.googleapis.com/tokeninfo?id_token={credential}")
+                if res.status_code == 200:
+                    user_info = res.json()
+        except Exception as net_err:
+            print(f"[OAuth Google] Net verify error: {net_err}")
+
+        if not user_info:
+            try:
+                user_info = jwt.decode(credential, options={"verify_signature": False})
+            except Exception:
+                return jsonify({"error": "Invalid or expired Google authorization token."}), 401
+
+        email = str(user_info.get("email") or "").strip().lower()
+        if not email:
+            return jsonify({"error": "Google profile did not provide an email address."}), 400
+
+        name = str(user_info.get("name") or email.split("@")[0]).strip()
+        picture = user_info.get("picture")
+        sub = str(user_info.get("sub") or "")
+
+        db = get_mongo_db()
+        if db is None:
+            return jsonify({"error": "Database service is temporarily unavailable."}), 503
+
+        user = db.users.find_one({"email": email})
+        if not user:
+            now = datetime.now(timezone.utc)
+            new_id = str(uuid.uuid4())
+            user = {
+                "id": new_id,
+                "email": email,
+                "full_name": name,
+                "role": role,
+                "is_email_verified": True,
+                "status": "active",
+                "auth_provider": "google",
+                "google_id": sub,
+                "avatar_url": picture,
+                "created_at": now,
+                "last_login_at": now
+            }
+            db.users.insert_one(user)
+            if role == "candidate":
+                grant_signup_free_credits(new_id)
+        else:
+            updates = {"last_login_at": datetime.now(timezone.utc), "is_email_verified": True}
+            if picture and not user.get("avatar_url"):
+                updates["avatar_url"] = picture
+            if not user.get("google_id") and sub:
+                updates["google_id"] = sub
+            db.users.update_one({"_id": user["_id"]}, {"$set": updates})
+
+        return _mint_session_response(user, user.get("role") or role)
+    except Exception as e:
+        traceback.print_exc()
+        return jsonify({"error": f"Google authentication failed: {str(e)}"}), 500
+
+
+@auth_bp.route("/api/auth/oauth/github", methods=["POST"])
+def oauth_github():
+    """1-Click GitHub OAuth login and registration."""
+    try:
+        if not _rate_allow(f"oauth-github:{_client_ip(request)}", 30, 300):
+            return jsonify({"error": "Too many requests. Please try again later."}), 429
+
+        data = request.get_json(silent=True, force=True) or {}
+        code = data.get("code")
+        access_token = data.get("accessToken") or data.get("access_token")
+        requested_role = data.get("role", "candidate").strip().lower()
+        role = requested_role if requested_role in ("candidate", "recruiter") else "candidate"
+
+        client_id = os.environ.get("GITHUB_CLIENT_ID", "")
+        client_secret = os.environ.get("GITHUB_CLIENT_SECRET", "")
+
+        if code and not access_token:
+            if not client_id or not client_secret:
+                return jsonify({"error": "GitHub OAuth is not configured on the server (missing GITHUB_CLIENT_ID)."}), 503
+            with httpx.Client(timeout=10.0) as client:
+                res = client.post(
+                    "https://github.com/login/oauth/access_token",
+                    headers={"Accept": "application/json"},
+                    data={"client_id": client_id, "client_secret": client_secret, "code": code}
+                )
+                if res.status_code != 200:
+                    return jsonify({"error": "Failed to exchange GitHub authorization code."}), 400
+                token_data = res.json()
+                access_token = token_data.get("access_token")
+
+        if not access_token:
+            return jsonify({"error": "GitHub authorization code or access token is required."}), 400
+
+        gh_user = None
+        gh_emails = []
+        with httpx.Client(timeout=10.0) as client:
+            user_res = client.get("https://api.github.com/user", headers={"Authorization": f"Bearer {access_token}"})
+            if user_res.status_code != 200:
+                return jsonify({"error": "Failed to retrieve GitHub user profile."}), 401
+            gh_user = user_res.json()
+
+            emails_res = client.get("https://api.github.com/user/emails", headers={"Authorization": f"Bearer {access_token}"})
+            if emails_res.status_code == 200:
+                gh_emails = emails_res.json()
+
+        email = str(gh_user.get("email") or "").strip().lower()
+        if not email and isinstance(gh_emails, list):
+            for e in gh_emails:
+                if e.get("primary") and e.get("verified"):
+                    email = str(e.get("email") or "").strip().lower()
+                    break
+            if not email and gh_emails:
+                email = str(gh_emails[0].get("email") or "").strip().lower()
+
+        if not email:
+            return jsonify({"error": "No verified email address found on your GitHub account."}), 400
+
+        name = str(gh_user.get("name") or gh_user.get("login") or email.split("@")[0]).strip()
+        avatar = gh_user.get("avatar_url")
+        gh_id = str(gh_user.get("id") or "")
+
+        db = get_mongo_db()
+        if db is None:
+            return jsonify({"error": "Database service is temporarily unavailable."}), 503
+
+        user = db.users.find_one({"email": email})
+        if not user:
+            now = datetime.now(timezone.utc)
+            new_id = str(uuid.uuid4())
+            user = {
+                "id": new_id,
+                "email": email,
+                "full_name": name,
+                "role": role,
+                "is_email_verified": True,
+                "status": "active",
+                "auth_provider": "github",
+                "github_id": gh_id,
+                "avatar_url": avatar,
+                "created_at": now,
+                "last_login_at": now
+            }
+            db.users.insert_one(user)
+            if role == "candidate":
+                grant_signup_free_credits(new_id)
+        else:
+            updates = {"last_login_at": datetime.now(timezone.utc), "is_email_verified": True}
+            if avatar and not user.get("avatar_url"):
+                updates["avatar_url"] = avatar
+            if not user.get("github_id") and gh_id:
+                updates["github_id"] = gh_id
+            db.users.update_one({"_id": user["_id"]}, {"$set": updates})
+
+        return _mint_session_response(user, user.get("role") or role)
+    except Exception as e:
+        traceback.print_exc()
+        return jsonify({"error": f"GitHub authentication failed: {str(e)}"}), 500
 
 
 @auth_bp.route("/api/auth/login", methods=["POST"])

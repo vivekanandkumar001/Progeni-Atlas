@@ -38,6 +38,8 @@ export const RegisterValidationSchema = z.object({
     .trim()
     .min(1, "Please select your education / experience status"),
 
+  customExperience: z.string().optional(),
+
   phoneCountry: z.string().trim().min(1, "Please select your country code"),
 
   phone: z
@@ -244,8 +246,11 @@ export const getCourseYears = (course: string): string[] => {
  */
 export const EXPERIENCE_STATUS_OPTIONS = [
   'Fresher (0 years)',
+  'Experienced (Type Years Below)',
   '1-2 Years Experience',
   '2+ Years Experience',
+  '3-5 Years Experience',
+  '5+ Years Experience',
 ] as const;
 
 export function isAcademicYearValue(course: string, value: string): boolean {
