@@ -511,13 +511,26 @@ def get_candidate_dashboard_data():
             readiness_score = None
 
         competency_scores = []
-        if readiness_score is not None:
-            for i, skill in enumerate(skills[:4]):
-                competency_scores.append({
-                    "name": f"{skill} Architecture & Design" if i % 2 == 0 else f"{skill} Engineering Proficiency",
-                    "score": round(max(0.0, min(10.0, readiness_score / 10.0 + (i * 0.2) - 0.2)), 1),
-                    "percent": int(max(0, min(100, readiness_score + (i * 2) - 2))),
-                })
+        latest_scored = next(
+            (
+                s for s in sessions
+                if str(s.get("status") or "").strip().lower() in ("completed", "evaluated")
+                and isinstance(s.get("scorecard"), dict)
+                and isinstance(s["scorecard"].get("competencies"), list)
+            ),
+            None,
+        )
+        if latest_scored:
+            for comp in latest_scored["scorecard"]["competencies"][:6]:
+                c_name = comp.get("competency") or comp.get("name")
+                c_pct = comp.get("score")
+                if c_name and isinstance(c_pct, (int, float)):
+                    pct_val = int(max(0, min(100, round(float(c_pct)))))
+                    competency_scores.append({
+                        "name": str(c_name),
+                        "score": round(pct_val / 10.0, 1),
+                        "percent": pct_val,
+                    })
 
         resume_status = {
             "fileName": resume_doc.get("file_name") if resume_doc else "No resume uploaded",
@@ -537,7 +550,14 @@ def get_candidate_dashboard_data():
             except Exception:
                 pass
 
-        profile_completion = 85 if user and user.get("course") else 40
+        profile_fields = [
+            bool(user and (user.get("full_name") or user.get("name"))),
+            bool(user and user.get("email")),
+            bool(user and (user.get("course") or user.get("academic_year") or user.get("academicYear"))),
+            bool(resume_doc),
+            len(skills) > 0,
+        ]
+        profile_completion = int(round(sum(profile_fields) / len(profile_fields) * 100))
         demo_quota = get_demo_quota(user, db)
 
         return jsonify({
@@ -561,8 +581,8 @@ def get_candidate_dashboard_data():
                 "academicTag": academic_tag,
                 "status": "Active Candidate",
                 "readinessScore": readiness_score,
-                "percentileRank": (max(0, 100 - readiness_score) if readiness_score is not None else None),
-                "growthChange": 0,
+                "percentileRank": None,
+                "growthChange": None,
             },
             "upcomingSession": upcoming,
             "competencyScores": competency_scores,
@@ -1053,9 +1073,11 @@ def candidate_resume_endpoint():
             file_url = f"/uploads/resumes/{os.path.basename(saved_path)}"
         else:
             data = request.get_json(silent=True) or {}
-            file_name = data.get("fileName", "Updated_Resume_2026.pdf")
-            file_size = data.get("fileSizeBytes", 1520000)
-            file_url = data.get("fileUrl", "/uploads/resumes/sample_resume.pdf")
+            file_name = str(data.get("fileName") or "").strip()
+            if not file_name:
+                return jsonify({"error": "Resume file or valid fileName is required"}), 400
+            file_size = int(data.get("fileSizeBytes") or 0)
+            file_url = str(data.get("fileUrl") or "").strip() or None
 
         parsed_text = ""
         extracted_skills = []
@@ -1613,74 +1635,61 @@ def suggest_practice_jd():
         except Exception as llm_err:
             print(f"[suggest_practice_jd LLM fallback] {llm_err}")
 
-        # 3. Dynamic domain-specific procedural synthesis (no hardcoded static strings)
+        # 3. Structural template fallback when live LLM generation is unavailable
         role_lower = job_role.lower()
+        domain_name = "Target Hiring Organization"
         if any(w in role_lower for w in ["frontend", "react", "ui", "web"]):
-            domain_name = "PixelStream Interactive"
-            core_tech = "TypeScript, React 19 / Next.js, WebGL, TailwindCSS, State Optimization, Web Vitals"
+            core_tech = "TypeScript, React / Next.js, Tailwind CSS, State Management, Web Vitals"
             resp_list = [
-                "Architect and deliver responsive, high-performance web applications with sub-100ms interaction latency.",
-                "Implement modular frontend architecture, robust state management, and accessible component design systems.",
-                "Profile and eliminate client-side rendering bottlenecks, layout shifts, and memory leaks across modern browsers.",
-                "Partner with product designers and backend engineers to integrate real-time WebSockets and streaming APIs."
+                "Architect and deliver responsive, accessible web applications with strong interaction performance.",
+                "Implement modular frontend architecture and clean state management patterns.",
+                "Profile and eliminate client-side rendering bottlenecks and layout shifts.",
+                "Partner with product designers and backend engineers to integrate streaming APIs."
             ]
         elif any(w in role_lower for w in ["backend", "distributed", "systems", "microservices"]):
-            domain_name = "HyperScale Cloud Systems"
-            core_tech = "Go, Python, gRPC, Apache Kafka, PostgreSQL, Redis, Kubernetes, Distributed Tracing"
+            core_tech = "Python / Go / Node.js, REST / gRPC, PostgreSQL, Redis, Distributed Tracing"
             resp_list = [
-                "Design and operate mission-critical distributed microservices supporting tens of thousands of concurrent RPS.",
-                "Build resilient event-driven data streaming pipelines, idempotent background workers, and caching topologies.",
-                "Optimize high-throughput relational and NoSQL database schemas, queries, and connection pools.",
-                "Lead incident post-mortems, author architecture decision records (ADRs), and enforce zero-downtime deployment patterns."
+                "Design and operate reliable backend services and APIs.",
+                "Build resilient background workers, caching topologies, and data pipelines.",
+                "Optimize relational and NoSQL database schemas and query performance.",
+                "Enforce clean observability, testing, and zero-downtime deployment patterns."
             ]
         elif any(w in role_lower for w in ["ai", "machine learning", "ml", "data science"]):
-            domain_name = "CognitiveScale AI Labs"
-            core_tech = "Python, PyTorch, LangChain, Vector Databases (Pinecone/Milvus), TensorRT, vLLM, Docker"
+            core_tech = "Python, PyTorch, Vector Indexing, LLM Evaluation & Guardrails, Docker"
             resp_list = [
-                "Design and deploy low-latency LLM inference pipelines, retrieval-augmented generation (RAG) graphs, and agent workflows.",
-                "Evaluate and optimize model fine-tuning runs, token budgets, hallucination guardrails, and embedding indexing.",
-                "Integrate multimodal AI pipelines with production applications while ensuring deterministic structured outputs.",
-                "Collaborate with backend architects to build scalable feature stores and model monitoring telemetry."
+                "Design and deploy low-latency ML/LLM inference pipelines and retrieval workflows.",
+                "Evaluate model quality, token budgets, and structured output reliability.",
+                "Build scalable data pipelines and evaluation harnesses."
             ]
         elif any(w in role_lower for w in ["devops", "cloud", "infra", "sre", "platform"]):
-            domain_name = "AeroCloud Infrastructure"
-            core_tech = "Terraform, Kubernetes, AWS/GCP, Prometheus/Grafana, CI/CD GitHub Actions, ArgoCD, Linux Kernel"
+            core_tech = "Terraform, Kubernetes, Cloud IAM, CI/CD, Prometheus/Grafana, Linux"
             resp_list = [
-                "Automate multi-region cloud infrastructure using declarative Infrastructure as Code (Terraform/OpenTofu).",
-                "Scale Kubernetes clusters, service meshes, and ingress controllers under dynamic traffic loads.",
-                "Implement end-to-end observability, SLO/SLA alerting budgets, and automated disaster recovery failover.",
-                "Harden container supply chains, secrets management, and zero-trust network policies across all environments."
+                "Automate cloud infrastructure using declarative Infrastructure as Code.",
+                "Scale container orchestration clusters and ingress controllers reliably.",
+                "Implement observability, SLO/SLA alerting budgets, and failover procedures."
             ]
         else:
-            domain_name = f"{job_role.split()[0]} Innovations"
-            core_tech = f"{skills[0] if skills else 'Modern Technologies'}, {skills[1] if len(skills) > 1 else 'Cloud Architecture'}, Agile Delivery, Automated Testing"
+            core_tech = f"{skills[0] if skills else 'Core CS'}, {skills[1] if len(skills) > 1 else 'System Architecture'}, Automated Testing"
             resp_list = [
-                f"Own end-to-end design, implementation, and maintenance of mission-critical systems for {job_role}.",
-                "Write clean, idiomatic, and thoroughly tested production code adhering to industry best practices.",
-                "Collaborate cross-functionally with product, engineering, and infrastructure teams to deliver high-impact features.",
-                "Champion engineering excellence through thorough code reviews, architectural documentation, and continuous learning."
+                f"Own end-to-end design, implementation, and maintenance of systems for {job_role}.",
+                "Write clean, idiomatic, and thoroughly tested production code.",
+                "Collaborate cross-functionally across engineering teams and review architecture decisions."
             ]
 
         responsibilities_text = "\n".join(f"- {r}" for r in resp_list)
         fallback_jd = (
-            f"### About {domain_name}\n"
-            f"{domain_name} is an engineering-first organization building next-generation digital platforms. "
-            f"We are looking for an exceptional **{job_role}** to join our team and drive architectural innovation.\n\n"
+            f"### Role Overview ({job_role})\n"
+            f"We are seeking a **{job_role}** to contribute to core engineering systems and product delivery.\n\n"
             f"### Key Responsibilities\n"
             f"{responsibilities_text}\n\n"
             f"### Technical Requirements & Skills\n"
-            f"- Strong hands-on proficiency in **{core_tech}**.\n"
-            f"- Proven track record of shipping scalable production software in fast-paced engineering environments.\n"
-            f"- Deep understanding of concurrency, systems debugging, algorithmic efficiency, and automated testing.\n"
-            f"- Excellent technical communication and collaborative problem-solving skills.\n\n"
-            f"### What We Offer\n"
-            f"- High-impact technical ownership across challenging distributed problems.\n"
-            f"- Collaborative culture with flexible working arrangements and continuous professional growth."
+            f"- Practical proficiency in **{core_tech}**.\n"
+            f"- Understanding of algorithmic complexity, debugging, and automated testing."
         )
 
         return jsonify({
             "job_description": fallback_jd,
-            "source": "ai_generated",
+            "source": "template_fallback",
             "job_title": job_role,
             "company_name": domain_name
         }), 200

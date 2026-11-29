@@ -152,9 +152,6 @@ def get_current_candidate(req=None) -> tuple[dict | None, dict | None, list[str]
             if clean_s and clean_s not in skills:
                 skills.append(clean_s)
 
-    if not skills:
-        skills = ["Software Engineering", "System Design", "Problem Solving", "Web Development"]
-
     result = (user, resume_doc, skills)
     final_key = _candidate_cache_key(user, claims)
     # Alias a claim-derived key (e.g. email sub) to the resolved user id so a

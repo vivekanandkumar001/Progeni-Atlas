@@ -1,0 +1,177 @@
+import os
+import re
+import glob
+from flask import Response
+
+RECORDINGS_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "recordings"))
+os.makedirs(RECORDINGS_DIR, exist_ok=True)
+
+
+def _safe_session_id(session_id: str) -> str:
+    """Sanitize session_id to prevent path traversal."""
+    return re.sub(r"[^a-zA-Z0-9_\-]", "", str(session_id).strip())
+
+
+def save_recording_chunk(session_id: str, chunk_index: int, chunk_bytes: bytes) -> dict:
+    """Saves a binary chunk of the interview recording to disk."""
+    clean_id = _safe_session_id(session_id)
+    if not clean_id or not chunk_bytes:
+        return {"success": False, "error": "Invalid session_id or empty chunk payload"}
+
+    parts_dir = os.path.join(RECORDINGS_DIR, f"{clean_id}_parts")
+    os.makedirs(parts_dir, exist_ok=True)
+
+    chunk_filename = f"part_{int(chunk_index):05d}.webm"
+    chunk_path = os.path.join(parts_dir, chunk_filename)
+
+    with open(chunk_path, "wb") as f:
+        f.write(chunk_bytes)
+
+    return {
+        "success": True,
+        "chunkIndex": chunk_index,
+        "bytesWritten": len(chunk_bytes),
+        "chunkPath": chunk_filename
+    }
+
+
+def finalize_recording(session_id: str, duration_seconds: float = 0.0, question_bookmarks: list = None) -> dict:
+    """Concatenates all chunk parts into a single playable webm recording and updates database."""
+    clean_id = _safe_session_id(session_id)
+    if not clean_id:
+        return {"success": False, "error": "Invalid session ID"}
+
+    parts_dir = os.path.join(RECORDINGS_DIR, f"{clean_id}_parts")
+    final_path = os.path.join(RECORDINGS_DIR, f"{clean_id}.webm")
+
+    if os.path.exists(parts_dir):
+        part_files = sorted(glob.glob(os.path.join(parts_dir, "part_*.webm")))
+        if part_files:
+            with open(final_path, "wb") as outfile:
+                for part_file in part_files:
+                    try:
+                        with open(part_file, "rb") as infile:
+                            outfile.write(infile.read())
+                    except Exception as e:
+                        print(f"[RecordingService] Error reading part {part_file}: {e}")
+
+            # Clean up parts directory
+            for part_file in part_files:
+                try:
+                    os.remove(part_file)
+                except Exception:
+                    pass
+            try:
+                os.rmdir(parts_dir)
+            except Exception:
+                pass
+
+    if not os.path.exists(final_path):
+        return {"success": False, "error": "No recording chunks found to finalize"}
+
+    file_size = os.path.getsize(final_path)
+    playback_url = f"/api/interview/{clean_id}/recording/stream"
+
+    # Persist in MongoDB
+    try:
+        from app.database import get_mongo_db
+        db = get_mongo_db()
+        if db is not None:
+            update_data = {
+                "playback_url": playback_url,
+                "recording_url": playback_url,
+                "recording_status": "available",
+                "recording_file_size": file_size,
+                "recording_mime_type": "video/webm",
+            }
+            if duration_seconds > 0:
+                update_data["duration_seconds"] = duration_seconds
+                update_data["durationSeconds"] = duration_seconds
+            if question_bookmarks:
+                update_data["question_bookmarks"] = question_bookmarks
+
+            db.interview_sessions.update_one(
+                {"$or": [{"id": clean_id}, {"_id": clean_id}, {"session_id": clean_id}]},
+                {"$set": update_data}
+            )
+    except Exception as e:
+        print(f"[RecordingService] Database update warning: {e}")
+
+    return {
+        "success": True,
+        "playbackUrl": playback_url,
+        "fileSizeBytes": file_size,
+        "durationSeconds": duration_seconds,
+        "status": "available"
+    }
+
+
+def get_recording_path(session_id: str) -> str | None:
+    """Returns absolute file path if recording exists on disk."""
+    clean_id = _safe_session_id(session_id)
+    if not clean_id:
+        return None
+    target = os.path.join(RECORDINGS_DIR, f"{clean_id}.webm")
+    if os.path.isfile(target):
+        return target
+    # Fallback to mp4
+    mp4_target = os.path.join(RECORDINGS_DIR, f"{clean_id}.mp4")
+    if os.path.isfile(mp4_target):
+        return mp4_target
+    return None
+
+
+def stream_recording_response(session_id: str, range_header: str | None = None) -> Response:
+    """Range-request capable streaming response for video scrubber scrubbing."""
+    file_path = get_recording_path(session_id)
+    if not file_path or not os.path.exists(file_path):
+        return Response('{"error": "Recording file not found on server"}', status=404, mimetype="application/json")
+
+    file_size = os.path.getsize(file_path)
+    mime_type = "video/webm" if file_path.endswith(".webm") else "video/mp4"
+
+    if not range_header:
+        # Full file stream
+        def generate():
+            with open(file_path, "rb") as f:
+                while chunk := f.read(64 * 1024):
+                    yield chunk
+
+        resp = Response(generate(), status=200, mimetype=mime_type)
+        resp.headers["Content-Length"] = str(file_size)
+        resp.headers["Accept-Ranges"] = "bytes"
+        resp.headers["Cache-Control"] = "public, max-age=3600"
+        return resp
+
+    # Parse byte range header, e.g. "bytes=0-1048575"
+    range_match = re.search(r"bytes=(\d+)-(\d*)", range_header)
+    if not range_match:
+        return Response("Invalid range request", status=416)
+
+    start = int(range_match.group(1))
+    end = int(range_match.group(2)) if range_match.group(2) else file_size - 1
+    if start >= file_size or end >= file_size or start > end:
+        resp = Response(status=416)
+        resp.headers["Content-Range"] = f"bytes */{file_size}"
+        return resp
+
+    length = end - start + 1
+
+    def generate_range():
+        with open(file_path, "rb") as f:
+            f.seek(start)
+            bytes_left = length
+            while bytes_left > 0:
+                chunk_size = min(64 * 1024, bytes_left)
+                data = f.read(chunk_size)
+                if not data:
+                    break
+                bytes_left -= len(data)
+                yield data
+
+    resp = Response(generate_range(), status=206, mimetype=mime_type)
+    resp.headers["Content-Range"] = f"bytes {start}-{end}/{file_size}"
+    resp.headers["Content-Length"] = str(length)
+    resp.headers["Accept-Ranges"] = "bytes"
+    resp.headers["Cache-Control"] = "public, max-age=3600"
+    return resp

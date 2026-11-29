@@ -40,6 +40,11 @@ from core.scoring_contract import (
     resolve_recommendation,
 )
 from core.wallet import get_demo_quota, get_user_wallet_balance, settle_interview_billing_completion
+from app.services.code_execution_service import (
+    execute_sandbox_code,
+    validate_code_security,
+    _build_marked_exec_code,
+)
 
 interview_bp = Blueprint("interview_bp", __name__)
 logger = logging.getLogger("progeni_atlas.interview_routes")
@@ -1229,8 +1234,6 @@ def generate_dynamic_scorecard(session_id, session_doc=None, req=None):
                 )
             if avg_dep < 7.0 and not concerns:
                 concerns.append(f"System architecture depth: provide deeper justification for design decisions and scaling limits ({avg_dep}/10).")
-            if not concerns:
-                concerns.append("Explore high-scale resilience patterns and automated canary rollback procedures in production.")
 
         if not competencies:
             # Dynamically compute stage competencies from turns
@@ -1522,7 +1525,8 @@ def get_interview_lobby_info(session_id):
         candidate_user_id = str(user.get("id") or user.get("_id") or "")
         wallet_balance = get_user_wallet_balance(candidate_user_id) if candidate_user_id else 0.0
         candidate_name = (session_meta and (session_meta.get("candidate_name") or session_meta.get("full_name"))) or (user and (user.get("full_name") or user.get("name"))) or "Candidate"
-        resume_file_name = (resume_doc and resume_doc.get("file_name")) or "Resume.pdf"
+        has_real_resume = bool(resume_doc)
+        resume_file_name = (resume_doc and resume_doc.get("file_name")) or None
 
         # Build dynamic discussion anchors from parsed resume text. Fallback
         # copy is explicitly derived from listed skills — never fabricated
@@ -1558,14 +1562,14 @@ def get_interview_lobby_info(session_id):
         return jsonify({
             "sessionId": session_id,
             "candidateName": candidate_name,
-            "avatarUrl": "/avatars/candidate.png",
+            "avatarUrl": (user or {}).get("avatar_url") or None,
             "jobRole": job_role,
             "companyName": company_name,
             "durationMinutes": duration_minutes,
             "scheduledAt": scheduled_at,
-            "hasResume": True,
+            "hasResume": has_real_resume,
             "resumeFileName": resume_file_name,
-            "resumeStatus": "PARSED",
+            "resumeStatus": "PARSED" if has_real_resume else "NONE",
             "resumeKeyHighlights": highlights,
             "resumeHighlightsSource": highlights_source,
             "evaluationRubricOverview": rubric,
@@ -1607,11 +1611,11 @@ def log_lobby_preflight_check(session_id):
         doc = {
             "sessionId": session_id,
             "candidateEmail": cand_email,
-            "cameraVerified": data.get("cameraVerified", True),
-            "micVerified": data.get("micVerified", True),
-            "speakerVerified": data.get("speakerVerified", True),
-            "latencyMs": data.get("latencyMs", 24),
-            "jitterMs": data.get("jitterMs", 3),
+            "cameraVerified": bool(data.get("cameraVerified", False)),
+            "micVerified": bool(data.get("micVerified", False)),
+            "speakerVerified": bool(data.get("speakerVerified", False)),
+            "latencyMs": data.get("latencyMs"),
+            "jitterMs": data.get("jitterMs"),
             "timestamp": datetime.now(timezone.utc).isoformat()
         }
 
@@ -1671,15 +1675,15 @@ def log_lobby_checkin(session_id):
         doc = {
             "sessionId": session_id,
             "candidateEmail": cand_email,
-            "cameraPassed": diag.get("cameraPassed", True),
-            "microphonePassed": diag.get("microphonePassed", True),
-            "speakerPassed": diag.get("speakerPassed", True),
+            "cameraPassed": bool(diag.get("cameraPassed", False)),
+            "microphonePassed": bool(diag.get("microphonePassed", False)),
+            "speakerPassed": bool(diag.get("speakerPassed", False)),
             "consent_given_at": consent_doc["consent_given_at"],
             "consent_version": consent_version,
-            "latencyMs": diag.get("latencyMs", 28),
-            "jitterMs": diag.get("jitterMs", 4),
-            "selectedAudioDevice": diag.get("selectedAudioDevice", "Default Microphone"),
-            "selectedVideoDevice": diag.get("selectedVideoDevice", "Integrated Webcam"),
+            "latencyMs": diag.get("latencyMs"),
+            "jitterMs": diag.get("jitterMs"),
+            "selectedAudioDevice": diag.get("selectedAudioDevice"),
+            "selectedVideoDevice": diag.get("selectedVideoDevice"),
             "mediaSource": mediaSource,
             "checkedInAt": datetime.now(timezone.utc).isoformat()
         }
@@ -1718,7 +1722,7 @@ def log_lobby_checkin(session_id):
 
         return jsonify({
             "success": True,
-            "roomToken": f"jwt_webrtc_room_token_{session_id[:8]}",
+            "roomToken": None,
             "targetUrl": f"/candidate/interview/{session_id}/room"
         }), 200
     except Exception as e:
@@ -3201,16 +3205,7 @@ Return ONLY a valid JSON object in this exact schema:
         except Exception as wb_err:
             print(f"[Whiteboard Critique LLM] {wb_err}")
 
-        if not res_json:
-            has_cache = any(n.get("type") == "redis" for n in nodes)
-            res_json = {
-                "strengths": ["Clear component separation between client and core services"],
-                "bottlenecks": ["Evaluate write contention on the primary database" if not has_cache else "Review failover replication redundancy"],
-                "socratic_question": "How does your architecture handle sudden 10x traffic spikes?",
-                "interviewer_line": "I'm tracking your component topology. Let's look at how this data path holds up under high concurrency."
-            }
-
-        # Persist canvas snapshot for recruiter replay — last critique state wins
+        # Persist canvas snapshot even if AI critique fails
         try:
             db = get_mongo_db()
             if db is not None:
@@ -3230,15 +3225,27 @@ Return ONLY a valid JSON object in this exact schema:
         except Exception as wb_persist_err:
             print(f"[Whiteboard Persist] {wb_persist_err}")
 
+        if not res_json:
+            return jsonify({
+                "degraded": True,
+                "error": "Live AI whiteboard critique is currently unavailable.",
+                "strengths": [],
+                "bottlenecks": [],
+                "socratic_question": None,
+                "interviewer_line": None,
+            }), 503
+
         return jsonify(res_json), 200
     except Exception as e:
         print(f"[Whiteboard Critique Error] {e}")
         return jsonify({
-            "strengths": ["Clean architectural layout"],
-            "bottlenecks": ["Evaluate read/write isolation"],
-            "socratic_question": "How would you handle caching at the edge?",
-            "interviewer_line": "Good layout. Let's examine potential bottlenecks under peak load."
-        }), 200
+            "degraded": True,
+            "error": "Live AI whiteboard critique failed.",
+            "strengths": [],
+            "bottlenecks": [],
+            "socratic_question": None,
+            "interviewer_line": None,
+        }), 503
 
 
 @interview_bp.route("/api/interview/<session_id>/transcribe", methods=["POST"])
@@ -3447,28 +3454,98 @@ def recruiter_viewer_token(session_id):
 def interview_recording(session_id):
     """Interview video recording metadata and ingestion."""
     whiteboard_snapshot = None
+    sess = None
     try:
         db = get_mongo_db()
         if db is not None:
             sess = db.interview_sessions.find_one(
                 {"$or": [{"id": session_id}, {"_id": session_id}, {"session_id": session_id}]},
-                {"_id": 0, "whiteboard_snapshot": 1},
+                {
+                    "_id": 0,
+                    "whiteboard_snapshot": 1,
+                    "playback_url": 1,
+                    "recording_url": 1,
+                    "recording_status": 1,
+                    "recording_public_id": 1,
+                    "recording_mime_type": 1,
+                    "duration_seconds": 1,
+                    "durationSeconds": 1,
+                },
             )
             if sess:
                 whiteboard_snapshot = sess.get("whiteboard_snapshot")
     except Exception:
         pass
+    from app.services import recording_service
+
+    playback_url = (sess or {}).get("playback_url") or (sess or {}).get("recording_url")
+    if not playback_url:
+        disk_path = recording_service.get_recording_path(session_id)
+        if disk_path:
+            playback_url = f"/api/interview/{session_id}/recording/stream"
+
+    dur = (sess or {}).get("duration_seconds") if (sess or {}).get("duration_seconds") is not None else (sess or {}).get("durationSeconds")
+    status = (sess or {}).get("recording_status") or ("available" if playback_url else "unavailable")
     return jsonify({
         "sessionId": session_id,
-        "status": "processing",
-        "playbackUrl": None,
-        "durationSec": None,
-        "durationSeconds": 2700,
-        "publicId": None,
-        "mimeType": None,
-        "message": "Recording not retained on this host yet — upload via the companion flow to enable playback.",
+        "status": status,
+        "playbackUrl": playback_url,
+        "durationSec": dur,
+        "durationSeconds": dur,
+        "publicId": (sess or {}).get("recording_public_id"),
+        "mimeType": (sess or {}).get("recording_mime_type") or "video/webm",
+        "message": None if playback_url else "No recording stored for this session yet.",
         "whiteboardSnapshot": whiteboard_snapshot,
+        "questionBookmarks": (sess or {}).get("question_bookmarks") or [],
     }), 200
+
+
+@interview_bp.route("/api/interview/<session_id>/recording/chunk", methods=["POST"])
+def upload_interview_recording_chunk(session_id):
+    """Ingests a binary video chunk from the browser MediaRecorder."""
+    from app.services import recording_service
+
+    chunk_data = None
+    chunk_index = request.form.get("chunkIndex") or request.headers.get("X-Chunk-Index", 0)
+
+    if "chunk" in request.files:
+        chunk_file = request.files["chunk"]
+        chunk_data = chunk_file.read()
+    else:
+        chunk_data = request.get_data()
+
+    if not chunk_data:
+        return jsonify({"success": False, "error": "Empty chunk body"}), 400
+
+    try:
+        idx = int(chunk_index)
+    except (TypeError, ValueError):
+        idx = 0
+
+    res = recording_service.save_recording_chunk(session_id, idx, chunk_data)
+    return jsonify(res), 200 if res.get("success") else 400
+
+
+@interview_bp.route("/api/interview/<session_id>/recording/finalize", methods=["POST"])
+def finalize_interview_recording(session_id):
+    """Merges all uploaded recording chunks into a finalized playable video stream."""
+    from app.services import recording_service
+
+    body = request.get_json(silent=True) or {}
+    duration = float(body.get("durationSeconds") or body.get("duration") or 0.0)
+    bookmarks = body.get("questionBookmarks") or []
+
+    res = recording_service.finalize_recording(session_id, duration, bookmarks)
+    return jsonify(res), 200 if res.get("success") else 400
+
+
+@interview_bp.route("/api/interview/<session_id>/recording/stream", methods=["GET"])
+def stream_interview_recording(session_id):
+    """Streams the recorded interview video with HTTP 206 Range request support for seeking."""
+    from app.services import recording_service
+
+    range_header = request.headers.get("Range", None)
+    return recording_service.stream_recording_response(session_id, range_header)
 
 def get_or_generate_session_coding_problem(session_id: str, session_meta: dict | None = None, req=None) -> dict:
     """Dynamically generate or load technical coding challenge tailored to candidate skills & job title."""
@@ -3691,591 +3768,11 @@ def get_interview_room_data(session_id):
         return jsonify({"error": "An unexpected error occurred"}), 500
 
 
-def _posix_preexec() -> None:
-    """Best-effort POSIX resource-limit preexec for the candidate sandbox.
-
-    Caps address space (2 GiB — python/node/java friendly while containing
-    memory bombs), CPU seconds (4), open file descriptors (64) and max file
-    size (10 MiB), and places the child in its own process group. Every limit
-    is applied independently; failure of one never blocks the others.
-    No-op on non-POSIX platforms (preexec_fn=None there).
-    """
-    if _resource is None:
-        return
-
-    def _set(limit, soft, hard):
-        try:
-            _resource.setrlimit(limit, (soft, hard))
-        except Exception:
-            pass
-
-    _set(_resource.RLIMIT_AS if hasattr(_resource, "RLIMIT_AS") else _resource.RLIMIT_VMEM,
-         2 * 1024 * 1024 * 1024, 2 * 1024 * 1024 * 1024)
-    _set(_resource.RLIMIT_CPU, 4, 4)
-    _set(_resource.RLIMIT_NOFILE, 64, 64)
-    _set(_resource.RLIMIT_FSIZE, 10 * 1024 * 1024, 10 * 1024 * 1024)
-    try:
-        os.setsid()
-    except Exception:
-        pass
-
-
-_POSIX_PREEXEC = _posix_preexec if os.name == "posix" else None
-
-
-def _get_sandboxed_env(tmpdir: str) -> dict:
-    """
-    Construct a strictly isolated, leak-proof execution environment.
-    Strips all sensitive host environment variables (JWT_SECRET, MONGO_URI, API keys, etc.)
-    so untrusted candidate code cannot leak secrets or read infrastructure configuration.
-    """
-    safe_path = os.environ.get("PATH", "")
-    safe_system_root = os.environ.get("SYSTEMROOT", "C:\\Windows")
-    safe_comspec = os.environ.get("COMSPEC", "C:\\Windows\\system32\\cmd.exe")
-    safe_windir = os.environ.get("WINDIR", "C:\\Windows")
-
-    return {
-        "PATH": safe_path,
-        "SYSTEMROOT": safe_system_root,
-        "COMSPEC": safe_comspec,
-        "WINDIR": safe_windir,
-        "TEMP": tmpdir,
-        "TMP": tmpdir,
-        "PYTHONPATH": "",
-        "PYTHONIOENCODING": "utf-8",
-        "PYTHONUNBUFFERED": "1",
-        "PYTHONDONTWRITEBYTECODE": "1",
-        "NODE_ENV": "sandbox",
-    }
-
-
-def _build_marked_exec_code(code: str, problem: dict, language: str):
-    """Append the randomized test harness with per-run markers.
-
-    The marker makes ``[PASSED]`` unforgeable — candidate code cannot guess
-    the uuid prefix, so only the real harness can print markers. Returns
-    ``(exec_code, marker)``.
-    """
-    is_python = language.startswith("python") or language in ("py", "python3")
-    harness_key = "python" if is_python else "javascript"
-    test_harness = (problem.get("testHarness") or {}).get(harness_key, "")
-    marker = uuid.uuid4().hex[:12]
-    if test_harness and test_harness not in code:
-        marked_harness = re.sub(r"\bPASSED\b", f"{marker}_PASS", test_harness)
-        marked_harness = re.sub(r"\bFAILED\b", f"{marker}_FAIL", marked_harness)
-        comment = "#" if is_python else "//"
-        return f"{code}\n\n{comment} --- Test Verification Harness ---\n{marked_harness}\n", marker
-    return code, marker
-
-
-def validate_code_security(code: str, language: str) -> tuple[bool, str | None]:
-    """
-    Multi-layer AST and heuristic security inspection.
-    Rejects any destructive system calls, arbitrary file read/writes, network sockets,
-    and reflection attacks across Python, JavaScript, C++, and Java.
-    """
-    clean_code = code or ""
-    lang = language.lower()
-
-    if lang in ("python", "py", "python3"):
-        import ast
-
-        FORBIDDEN_MODULES = frozenset([
-            "os", "subprocess", "sys", "socket", "pty", "shutil", "winreg",
-            "ctypes", "builtins", "__future__", "importlib", "pickle", "posix",
-            "resource", "signal", "inspect", "multiprocessing", "threading",
-            "urllib", "requests", "http", "webbrowser", "tempfile"
-        ])
-
-        FORBIDDEN_NAMES = frozenset([
-            "open", "__import__", "eval", "exec", "compile", "globals",
-            "locals", "vars", "__builtins__", "getattr", "setattr", "delattr",
-            "help", "breakpoint", "input", "exit", "quit"
-        ])
-
-        FORBIDDEN_ATTRS = frozenset([
-            "__class__", "__bases__", "__subclasses__", "__globals__",
-            "__code__", "__builtins__", "__dict__", "__module__",
-            "tb_frame", "f_builtins", "f_globals", "f_locals", "cr_frame", "gi_frame"
-        ])
-
-        try:
-            parsed = ast.parse(clean_code)
-            for node in ast.walk(parsed):
-                if isinstance(node, ast.Import):
-                    for alias in node.names:
-                        base = alias.name.split('.')[0]
-                        if base in FORBIDDEN_MODULES:
-                            return False, f"Direct access to module '{alias.name}' is restricted in the interview sandbox."
-                elif isinstance(node, ast.ImportFrom):
-                    base = (node.module or "").split('.')[0]
-                    if base in FORBIDDEN_MODULES:
-                        return False, f"Direct access to module '{node.module}' is restricted in the interview sandbox."
-                elif isinstance(node, ast.Name):
-                    if node.id in FORBIDDEN_NAMES:
-                        return False, f"Direct use of builtin function '{node.id}' is restricted in the interview sandbox."
-                elif isinstance(node, ast.Attribute):
-                    if node.attr in FORBIDDEN_ATTRS:
-                        return False, f"Reflection attribute '{node.attr}' is restricted in the interview sandbox."
-        except SyntaxError:
-            pass  # Compiler will report natural syntax error diagnostics
-
-    elif lang in ("javascript", "typescript", "js", "ts", "node"):
-        js_forbidden = re.compile(
-            r"\b(process|child_process|fs|require|eval|Function|global|globalThis|__dirname|__filename|import\s*\(|fetch|XMLHttpRequest|WebSocket|Worker)\b",
-            re.IGNORECASE
-        )
-        match = js_forbidden.search(clean_code)
-        if match:
-            return False, f"Operation '{match.group(0)}' is restricted in the JavaScript interview sandbox."
-
-    elif lang in ("cpp", "c++", "c"):
-        cpp_forbidden = re.compile(
-            r"(#\s*include\s*[<\"].*(fstream|filesystem|sys/|windows\.h|unistd\.h|cstdlib|winsock|pthread|stdio\.h|cstdio|fcntl\.h).*?[>\"]|\b(system|popen|fork|exec[lvp]*|socket|connect|remove|rename|fopen|freopen|tmpfile|getenv|putenv|setenv|kill|signal|syscall|__asm__|asm|WinExec|CreateProcess[AW]?|ShellExecute[AW]?|URLDownloadToFile[AW]?|LoadLibrary[AW]?|GetProcAddress)\b)",
-            re.IGNORECASE
-        )
-        match = cpp_forbidden.search(clean_code)
-        if match:
-            return False, f"System header or call '{match.group(0)}' is restricted in the C++ interview sandbox."
-
-    elif lang in ("java",):
-        java_forbidden = re.compile(
-            r"\b(java\.io\.(File|RandomAccessFile)|java\.nio\.file|java\.lang\.(Process|Runtime|ProcessBuilder|ClassLoader|System\.exit)|java\.net)\b"
-        )
-        match = java_forbidden.search(clean_code)
-        if match:
-            return False, f"System class '{match.group(0)}' is restricted in the Java interview sandbox."
-
-    return True, None
-
-
 @interview_bp.route("/api/v1/interview-sessions/<session_id>/code-run", methods=["POST"])
 @require_session_access
 def run_interview_code(session_id):
-    """Execute candidate code submission in real isolated sandbox."""
-    try:
-        data = request.get_json(silent=True) or {}
-        code = str(data.get("code", "")).strip()
-        language = str(data.get("language", "python")).strip().lower()
-
-        if not code:
-            return jsonify({
-                "success": False,
-                "stdout": "Please enter some code to execute.",
-                "stderr": "",
-                "executionTimeMs": 0,
-                "passedCount": 0,
-                "totalCount": 0,
-                "status": "Empty Code"
-            }), 200
-
-        db = get_mongo_db()
-        session_meta = None
-        if db is not None:
-            session_meta = db.interview_sessions.find_one({"$or": [{"id": session_id}, {"_id": session_id}, {"session_id": session_id}]})
-
-        if not session_meta:
-            return jsonify({"success": False, "error": "Active interview session required to execute code"}), 404
-
-        # Enforce authentication & session ownership verification
-        claims, _ = _authenticate_request()
-        if claims and claims.get("sub"):
-            caller_id = str(claims.get("sub"))
-            caller_role = str(claims.get("role", "")).lower()
-            cand_id = str(session_meta.get("candidate_id") or session_meta.get("userId") or "")
-            cand_em = str(session_meta.get("candidate_email") or "").lower()
-            caller_em = str(claims.get("email") or "").lower()
-            if caller_role not in ("admin", "super_admin"):
-                if cand_id and cand_id != caller_id and cand_em != caller_em:
-                    return jsonify({"success": False, "error": "Unauthorized: Session does not belong to your account"}), 403
-
-        # Validate code security
-        is_safe, sec_error = validate_code_security(code, language)
-        if not is_safe:
-            return jsonify({
-                "success": False,
-                "stdout": "",
-                "stderr": f"Security restriction: {sec_error}",
-                "executionTimeMs": 0,
-                "passedCount": 0,
-                "totalCount": 1,
-                "status": "Security Restriction"
-            }), 200
-
-        problem = get_or_generate_session_coding_problem(session_id, session_meta, request)
-        start_time = time.perf_counter()
-
-        # --- Judge0 CE isolated sandbox (production path) ------------------
-        # When JUDGE0_URL is configured, every submission runs in Judge0's
-        # isolated, cgroup-limited container instead of the Flask host.
-        try:
-            from sandbox import judge0_client as j0
-        except Exception:
-            j0 = None
-
-        if j0 is not None and j0.configured():
-            lang_id = j0.language_id_for(language)
-            if lang_id:
-                exec_code, marker = _build_marked_exec_code(code, problem, language)
-                try:
-                    result = j0.execute(
-                        source_code=exec_code,
-                        language_id=lang_id,
-                        cpu_time_limit_s=5,
-                        memory_limit_kb=262144,
-                        wall_time_limit_s=10,
-                    )
-                except Exception as j0_err:
-                    print(f"[CodeRun] Judge0 execution failed: {j0_err}")
-                    return jsonify({
-                        "success": False,
-                        "stdout": "",
-                        "stderr": "Sandbox execution unavailable — please retry.",
-                        "executionTimeMs": int((time.perf_counter() - start_time) * 1000),
-                        "passedCount": 0,
-                        "totalCount": 1,
-                        "status": "Sandbox Unavailable",
-                        "sandbox": "judge0",
-                    }), 200
-
-                elapsed_ms = int((time.perf_counter() - start_time) * 1000)
-                stdout = (result.stdout or "")[:25000]
-                stderr = (result.stderr or "")[:25000]
-                pass_marker = f"{marker}_PASS"
-                fail_marker = f"{marker}_FAIL"
-                passed_count = stdout.count(pass_marker)
-                failed_count = stdout.count(fail_marker)
-                harness_ran = bool(passed_count or failed_count)
-
-                if result.status_id == j0.STATUS_COMPILATION_ERROR:
-                    status = "Compilation Error"
-                    ok, total_count, pass_count = False, 1, 0
-                elif result.status_id == j0.STATUS_TIME_LIMIT:
-                    status = "Time Limit Exceeded"
-                    ok, total_count, pass_count = False, 1, 0
-                elif harness_ran:
-                    total_count = passed_count + failed_count
-                    if failed_count == 0 and result.status_id == j0.STATUS_ACCEPTED:
-                        status, ok, pass_count = "Accepted", True, passed_count
-                    else:
-                        status, ok, pass_count = "Wrong Answer", False, passed_count
-                elif result.status_id == j0.STATUS_ACCEPTED:
-                    status, ok, total_count, pass_count = "Unverified Run (harness produced no results)", True, 1, 1
-                else:
-                    status, ok, total_count, pass_count = "Runtime Error", False, 1, 0
-                return jsonify({
-                    "success": ok,
-                    "stdout": stdout,
-                    "stderr": stderr,
-                    "executionTimeMs": elapsed_ms,
-                    "time": f"{elapsed_ms / 1000.0:.2f}s",
-                    "passedCount": pass_count,
-                    "totalCount": total_count,
-                    "status": status,
-                    "sandbox": "judge0",
-                }), 200
-            # language not on the Judge0 CE list — fall through to subprocess dev runner
-
-        if language in ("python", "py", "python3"):
-            exec_code, marker = _build_marked_exec_code(code, problem, language)
-
-            with tempfile.TemporaryDirectory() as tmpdir:
-                script_path = os.path.join(tmpdir, "solution.py")
-                with open(script_path, "w", encoding="utf-8") as f:
-                    f.write(exec_code)
-
-                try:
-                    py_exec = sys.executable or "python"
-                    proc = subprocess.run(
-                        [py_exec, script_path],
-                        capture_output=True,
-                        preexec_fn=_POSIX_PREEXEC,
-                        text=True,
-                        timeout=5,
-                        cwd=tmpdir,
-                        env=_get_sandboxed_env(tmpdir),
-                    )
-                    elapsed_ms = round((time.perf_counter() - start_time) * 1000)
-                    stdout = proc.stdout[:25000]
-                    stderr = proc.stderr[:25000]
-                    success = (proc.returncode == 0)
-
-                    pass_marker = f"{marker}_PASS"
-                    fail_marker = f"{marker}_FAIL"
-                    passed_count = stdout.count(pass_marker)
-                    failed_count = stdout.count(fail_marker)
-                    harness_ran = bool(passed_count or failed_count)
-                    if not harness_ran:
-                        passed_count = 1 if success else 0
-                        failed_count = 0
-                        total_count = 1 if success else 0
-                        status = "Unverified Run (harness produced no results)" if success else "Runtime Error"
-                    else:
-                        total_count = passed_count + failed_count
-                        status = "Accepted" if success and failed_count == 0 else ("Wrong Answer" if success else "Runtime Error")
-                    return jsonify({
-                        "success": success and failed_count == 0,
-                        "stdout": stdout,
-                        "stderr": stderr,
-                        "executionTimeMs": elapsed_ms,
-                        "time": f"{elapsed_ms / 1000.0:.2f}s",
-                        "passedCount": passed_count,
-                        "totalCount": total_count,
-                        "status": status,
-                    }), 200
-                except subprocess.TimeoutExpired:
-                    return jsonify({
-                        "success": False,
-                        "stdout": "",
-                        "stderr": "âš¡ Execution Timeout: Code ran longer than 5.0 seconds. Check for infinite loops or non-terminating recursion.",
-                        "executionTimeMs": 5000,
-                        "time": "5.00s",
-                        "passedCount": 0,
-                        "totalCount": 1,
-                        "status": "Time Limit Exceeded",
-                    }), 200
-
-        elif language in ("javascript", "typescript", "js", "ts", "node"):
-            node_bin = shutil.which("node")
-            if not node_bin:
-                return jsonify({
-                    "success": False,
-                    "stdout": "",
-                    "stderr": "Node.js runtime environment is not configured on the server host.",
-                    "executionTimeMs": 0,
-                    "passedCount": 0,
-                    "totalCount": 0,
-                    "status": "Runner Unavailable",
-                }), 200
-
-            exec_code, marker = _build_marked_exec_code(code, problem, language)
-
-            with tempfile.TemporaryDirectory() as tmpdir:
-                script_path = os.path.join(tmpdir, "solution.js")
-                with open(script_path, "w", encoding="utf-8") as f:
-                    f.write(exec_code)
-
-                try:
-                    proc = subprocess.run(
-                        [node_bin, script_path],
-                        capture_output=True,
-                        preexec_fn=_POSIX_PREEXEC,
-                        text=True,
-                        timeout=5,
-                        cwd=tmpdir,
-                        env=_get_sandboxed_env(tmpdir),
-                    )
-                    elapsed_ms = round((time.perf_counter() - start_time) * 1000)
-                    stdout = proc.stdout[:25000]
-                    stderr = proc.stderr[:25000]
-                    success = (proc.returncode == 0)
-
-                    pass_marker = f"{marker}_PASS"
-                    fail_marker = f"{marker}_FAIL"
-                    passed_count = stdout.count(pass_marker)
-                    failed_count = stdout.count(fail_marker)
-                    harness_ran = bool(passed_count or failed_count)
-                    if not harness_ran:
-                        passed_count = 1 if success else 0
-                        failed_count = 0
-                        total_count = 1 if success else 0
-                        status = "Unverified Run (harness produced no results)" if success else "Runtime Error"
-                    else:
-                        total_count = passed_count + failed_count
-                        status = "Accepted" if success and failed_count == 0 else ("Wrong Answer" if success else "Runtime Error")
-                    return jsonify({
-                        "success": success and failed_count == 0,
-                        "stdout": stdout,
-                        "stderr": stderr,
-                        "executionTimeMs": elapsed_ms,
-                        "time": f"{elapsed_ms / 1000.0:.2f}s",
-                        "passedCount": passed_count,
-                        "totalCount": total_count,
-                        "status": status,
-                    }), 200
-                except subprocess.TimeoutExpired:
-                    return jsonify({
-                        "success": False,
-                        "stdout": "",
-                        "stderr": "âš¡ Execution Timeout: Code ran longer than 5.0 seconds. Check for infinite loops or non-terminating recursion.",
-                        "executionTimeMs": 5000,
-                        "time": "5.00s",
-                        "passedCount": 0,
-                        "totalCount": 1,
-                        "status": "Time Limit Exceeded",
-                    }), 200
-
-        elif language in ("cpp", "c++", "c"):
-            gpp_bin = shutil.which("g++") or shutil.which("clang++")
-            if not gpp_bin:
-                return jsonify({
-                    "success": False,
-                    "stdout": "",
-                    "stderr": "C++ Compiler (g++/clang++) is not configured in this host environment. Please test your algorithm in Python or TypeScript/JavaScript.",
-                    "executionTimeMs": 0,
-                    "passedCount": 0,
-                    "totalCount": 0,
-                    "status": "Compiler Unavailable",
-                }), 200
-
-            with tempfile.TemporaryDirectory() as tmpdir:
-                src_path = os.path.join(tmpdir, "solution.cpp")
-                out_path = os.path.join(tmpdir, "solution.exe" if sys.platform == "win32" else "solution.out")
-                with open(src_path, "w", encoding="utf-8") as f:
-                    f.write(code)
-
-                safe_env = _get_sandboxed_env(tmpdir)
-                try:
-                    compile_proc = subprocess.run(
-                        [gpp_bin, "-O2", src_path, "-o", out_path],
-                        capture_output=True,
-                        preexec_fn=_POSIX_PREEXEC,
-                        text=True,
-                        timeout=8,
-                        cwd=tmpdir,
-                        env=safe_env,
-                    )
-                    if compile_proc.returncode != 0:
-                        return jsonify({
-                            "success": False,
-                            "stdout": "",
-                            "stderr": compile_proc.stderr[:10000] or compile_proc.stdout[:10000],
-                            "executionTimeMs": 0,
-                            "passedCount": 0,
-                            "totalCount": 1,
-                            "status": "Compilation Error",
-                        }), 200
-
-                    run_proc = subprocess.run(
-                        [out_path],
-                        capture_output=True,
-                        preexec_fn=_POSIX_PREEXEC,
-                        text=True,
-                        timeout=5,
-                        cwd=tmpdir,
-                        env=safe_env,
-                    )
-                    elapsed_ms = round((time.perf_counter() - start_time) * 1000)
-                    stdout = run_proc.stdout[:25000]
-                    stderr = run_proc.stderr[:25000]
-                    success = (run_proc.returncode == 0)
-                    return jsonify({
-                        "success": success,
-                        "stdout": stdout,
-                        "stderr": stderr,
-                        "executionTimeMs": elapsed_ms,
-                        "time": f"{elapsed_ms / 1000.0:.2f}s",
-                        "passedCount": 1 if success else 0,
-                        "totalCount": 1,
-                        "status": "Compiled & Runs (unscored — no test harness for this language)" if success else "Runtime Error",
-                    }), 200
-                except subprocess.TimeoutExpired:
-                    return jsonify({
-                        "success": False,
-                        "stdout": "",
-                        "stderr": "âš¡ Execution Timeout: C++ binary ran longer than 5.0 seconds.",
-                        "executionTimeMs": 5000,
-                        "time": "5.00s",
-                        "passedCount": 0,
-                        "totalCount": 1,
-                        "status": "Time Limit Exceeded",
-                    }), 200
-
-        elif language in ("java",):
-            javac_bin = shutil.which("javac")
-            java_bin = shutil.which("java")
-            if not javac_bin or not java_bin:
-                return jsonify({
-                    "success": False,
-                    "stdout": "",
-                    "stderr": "Java Development Kit (javac/java) is not configured in this host environment. Please test your algorithm in Python or TypeScript/JavaScript.",
-                    "executionTimeMs": 0,
-                    "passedCount": 0,
-                    "totalCount": 0,
-                    "status": "Compiler Unavailable",
-                }), 200
-
-            with tempfile.TemporaryDirectory() as tmpdir:
-                src_path = os.path.join(tmpdir, "Solution.java")
-                with open(src_path, "w", encoding="utf-8") as f:
-                    f.write(code)
-
-                safe_env = _get_sandboxed_env(tmpdir)
-                try:
-                    compile_proc = subprocess.run(
-                        [javac_bin, src_path],
-                        capture_output=True,
-                        preexec_fn=_POSIX_PREEXEC,
-                        text=True,
-                        timeout=8,
-                        cwd=tmpdir,
-                        env=safe_env,
-                    )
-                    if compile_proc.returncode != 0:
-                        return jsonify({
-                            "success": False,
-                            "stdout": "",
-                            "stderr": compile_proc.stderr[:10000] or compile_proc.stdout[:10000],
-                            "executionTimeMs": 0,
-                            "passedCount": 0,
-                            "totalCount": 1,
-                            "status": "Compilation Error",
-                        }), 200
-
-                    run_proc = subprocess.run(
-                        [java_bin, "-cp", tmpdir, "Solution"],
-                        capture_output=True,
-                        preexec_fn=_POSIX_PREEXEC,
-                        text=True,
-                        timeout=5,
-                        cwd=tmpdir,
-                        env=safe_env,
-                    )
-                    elapsed_ms = round((time.perf_counter() - start_time) * 1000)
-                    stdout = run_proc.stdout[:25000]
-                    stderr = run_proc.stderr[:25000]
-                    success = (run_proc.returncode == 0)
-                    return jsonify({
-                        "success": success,
-                        "stdout": stdout,
-                        "stderr": stderr,
-                        "executionTimeMs": elapsed_ms,
-                        "time": f"{elapsed_ms / 1000.0:.2f}s",
-                        "passedCount": 1 if success else 0,
-                        "totalCount": 1,
-                        "status": "Compiled & Runs (unscored — no test harness for this language)" if success else "Runtime Error",
-                    }), 200
-                except subprocess.TimeoutExpired:
-                    return jsonify({
-                        "success": False,
-                        "stdout": "",
-                        "stderr": "âš¡ Execution Timeout: Java program ran longer than 5.0 seconds.",
-                        "executionTimeMs": 5000,
-                        "time": "5.00s",
-                        "passedCount": 0,
-                        "totalCount": 1,
-                        "status": "Time Limit Exceeded",
-                    }), 200
-
-        else:
-            return jsonify({
-                "success": False,
-                "stdout": "",
-                "stderr": f"Direct execution for '{language}' is not enabled in this sandbox container. Please test your algorithm in Python or TypeScript/JavaScript.",
-                "executionTimeMs": 0,
-                "passedCount": 0,
-                "totalCount": 0,
-                "status": "Unsupported Language",
-            }), 200
-
-    except Exception as e:
-        traceback.print_exc()
-        return jsonify({
-            "success": False,
-            "error": generic_500(e),
-            "stdout": "",
-            "stderr": "Execution service error. Please retry.",
-        }), 500
+    """Execute candidate code submission in real isolated sandbox (delegated to CodeExecutionService)."""
+    return execute_sandbox_code(session_id, request, get_or_generate_session_coding_problem)
 
 
 # ------------------------------------------------------------------------------
@@ -4420,17 +3917,10 @@ def get_candidate_evaluation_report(session_id):
         sc_competencies = sc_doc.get("competencies") if isinstance(sc_doc.get("competencies"), list) else []
         sc_model = str(sc_doc.get("model_used") or "")
 
-        role_label = job_info.get("roleTitle", "Software Engineer")
         if has_real_data:
-            executive_summary = sc_summary or (
-                f"{candidate_info['fullName']} completed the {role_label} technical conversation. "
-                f"The hiring team will review the full transcript and evidence before any decision is made."
-            )
-            verified_strengths = sc_strengths or [
-                "Completed the structured technical conversation across role-relevant topics.",
-                "Evidence reviewed by the hiring team against the role rubric.",
-            ]
-            growth_areas = sc_concerns or ["The hiring team will share specific development feedback after review."]
+            executive_summary = sc_summary or None
+            verified_strengths = sc_strengths
+            growth_areas = sc_concerns
         else:
             executive_summary = None
             verified_strengths = []
