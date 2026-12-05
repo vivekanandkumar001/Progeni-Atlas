@@ -52,5 +52,11 @@ def test_recording_chunk_save_and_finalize(tmp_path):
         range_resp = recording_service.stream_recording_response(session_id, "bytes=0-9")
         assert range_resp.status_code == 206
         assert range_resp.headers["Content-Range"].startswith("bytes 0-9/")
+
+        # Test purge
+        purge_res = recording_service.purge_session_recording(session_id)
+        assert purge_res["success"] is True
+        assert purge_res["purged"] is True
+        assert not os.path.exists(final_file)
     finally:
         recording_service.RECORDINGS_DIR = original_dir

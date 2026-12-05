@@ -42,6 +42,7 @@ import {
   isValidSessionId,
   persistSession,
   refreshAccessToken,
+  transcribeInterviewAudio,
 } from '../api';
 import { FRONTEND_CONFIG } from '../config';
 
@@ -536,6 +537,21 @@ test('answer submission sends the complete transcript and request id unchanged',
     question_id: 'question-1',
     request_id: 'answer:session-1:turn-1',
   });
+});
+
+test('transcription upload forwards AbortSignal so a timed-out turn stops the request', async () => {
+  const calls = stubFetch([
+    ['/api/interview/session-1/transcribe', jsonResponse({ transcript: 'migrated the checkout service' })],
+  ]);
+  const controller = new AbortController();
+  const blob = new Blob(['audio'], { type: 'audio/webm' });
+
+  const transcript = await transcribeInterviewAudio('session-1', blob, controller.signal);
+
+  assert.equal(transcript, 'migrated the checkout service');
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].init.signal, controller.signal);
+  assert.equal(calls[0].init.method, 'POST');
 });
 
 test('question timeout sends only the explicit in-memory partial response and question id', async () => {

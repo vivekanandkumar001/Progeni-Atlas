@@ -246,11 +246,26 @@ function LiveInterviewRoom({ sessionId }: { sessionId: string }) {
     });
     if (!blob || blob.size < 1500 || !sessionId) return null;
     try {
-      const text = await Promise.race<string | null>([
-        transcribeInterviewAudio(sessionId, blob).catch(() => null),
-        new Promise<null>((resolve) => { window.setTimeout(() => resolve(null), 3000); }),
-      ]);
-      return text && text.trim() ? text.trim() : null;
+      // Bound the wait without leaving the upload running in the background.
+      // A late STT response otherwise occupies provider capacity and can queue
+      // behind the next turn; aborting keeps the pipeline honest.
+      const controller = new AbortController();
+      let timeoutId: number | null = null;
+      const timeout = new Promise<null>((resolve) => {
+        timeoutId = window.setTimeout(() => {
+          controller.abort();
+          resolve(null);
+        }, 3000);
+      });
+      try {
+        const text = await Promise.race<string | null>([
+          transcribeInterviewAudio(sessionId, blob, controller.signal).catch(() => null),
+          timeout,
+        ]);
+        return text && text.trim() ? text.trim() : null;
+      } finally {
+        if (timeoutId !== null) window.clearTimeout(timeoutId);
+      }
     } catch {
       return null;
     }
@@ -374,8 +389,8 @@ function LiveInterviewRoom({ sessionId }: { sessionId: string }) {
   // below and fed PCM frames from the room VAD.
   const bargeInControllerRef = useRef<TelephonicBargeInController | null>(null);
   const bargeInHandlerRef = useRef<() => void>(() => { });
-  // Live IDE Code Observation: Tracks candidate's real-time code and language
-  const latestCodeRef = useRef<{ code: string; language: string }>({ code: '', language: 'python' });
+  // Live IDE Code Observation: Tracks candidate's real-time code, language and keystroke telemetry
+  const latestCodeRef = useRef<{ code: string; language: string; telemetry?: any }>({ code: '', language: 'python' });
 
   // Continuous Session Video Recording & Archival
   const {
@@ -392,6 +407,7 @@ function LiveInterviewRoom({ sessionId }: { sessionId: string }) {
   const {
     playbackState,
     speakQuestion,
+    prefetchAudio,
     playInstantBackchannel,
     playThinkingBridge,
     stopCurrentPlayback,
@@ -859,7 +875,14 @@ function LiveInterviewRoom({ sessionId }: { sessionId: string }) {
     ]);
 
     // Sub-30ms Conversational Backchannel: Instant acoustic affirmation while LLM processes
-    playInstantBackchannel();
+    const backchannelText = playInstantBackchannel();
+    setAiState('speaking');
+    if (backchannelText) {
+      setSubtitles((prev) => [
+        ...prev,
+        { id: `ack-${Date.now()}`, speaker: 'Sarah Chen', text: backchannelText },
+      ]);
+    }
     // If the model takes its time, fill the dead air with the "let me think"
     // bridge instead of leaving the candidate staring at a spinner.
     const thinkTimer = window.setTimeout(() => {
@@ -879,6 +902,7 @@ function LiveInterviewRoom({ sessionId }: { sessionId: string }) {
         idempotencyKey,
         latestCodeRef.current.code || undefined,
         latestCodeRef.current.language || undefined,
+        latestCodeRef.current.telemetry || undefined,
       );
 
       if (thinkingBridgeTimerRef.current) {
@@ -938,13 +962,14 @@ function LiveInterviewRoom({ sessionId }: { sessionId: string }) {
       }
 
       // High-Velocity Conversational Audio Pipelining:
-      // Speak the short acknowledgment immediately to minimize time-to-first-sound,
-      // then seamlessly deliver the next technical question.
+      // The sub-5ms studio backchannel above already acknowledged the answer.
+      // Speaking the LLM acknowledgement again would spend a *second* full TTS
+      // round-trip before the question — exactly the 800ms–1.5s dead air this
+      // path is meant to remove. Keep it as a caption, then speak the question.
       const singleDialogue = ackText || nextQText;
-      if (audioUnlocked && ackText && nextQText) {
-        const ackId = `${sessionId}:turn-${turnIndex}:ack:${safeHash(ackText)}`;
+      if (audioUnlocked && nextQText) {
         const qId = `${sessionId}:turn-${turnIndex}:q:${safeHash(nextQText)}`;
-        await speakQuestion(ackText, ackId);
+        void prefetchAudio(nextQText);
         await speakQuestion(nextQText, qId);
       } else if (singleDialogue) {
         const dialogueId = `${sessionId}:turn-${turnIndex}:${safeHash(singleDialogue)}`;
@@ -1585,8 +1610,8 @@ function LiveInterviewRoom({ sessionId }: { sessionId: string }) {
             {activeTab === 'code' && (
               <CodeEditorPane
                 sessionId={sessionId}
-                onCodeChange={(lang, currentCode) => {
-                  latestCodeRef.current = { language: lang, code: currentCode };
+                onCodeChange={(lang, currentCode, telemetry) => {
+                  latestCodeRef.current = { language: lang, code: currentCode, telemetry };
                 }}
                 onAttachCodeToAnswer={(codeMd) => {
                   setCandidateAnswer((prev) => {

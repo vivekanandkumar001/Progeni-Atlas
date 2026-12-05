@@ -1249,6 +1249,7 @@ export async function answerInterviewQuestion(
   requestId?: string,
   code?: string,
   codeLanguage?: string,
+  telemetry?: any,
 ): Promise<AnswerTurnResult> {
   const res = await apiFetch(`/api/interview/${sessionId}/answer`, {
     method: 'POST',
@@ -1258,6 +1259,7 @@ export async function answerInterviewQuestion(
       ...(requestId ? { request_id: requestId } : {}),
       ...(code ? { code } : {}),
       ...(codeLanguage ? { code_language: codeLanguage } : {}),
+      ...(telemetry ? { telemetry } : {}),
     }),
   });
   if (!res.ok) {
@@ -1362,11 +1364,19 @@ export async function speakInterviewText(
   return blob;
 }
 
-export async function transcribeInterviewAudio(sessionId: string, audio: Blob): Promise<string> {
+export async function transcribeInterviewAudio(
+  sessionId: string,
+  audio: Blob,
+  signal?: AbortSignal,
+): Promise<string> {
   const form = new FormData();
   const extension = audio.type.includes('mp4') ? 'mp4' : 'webm';
   form.append('audio', audio, `answer.${extension}`);
-  const res = await apiFetch(`/api/interview/${sessionId}/transcribe`, { method: 'POST', body: form });
+  const res = await apiFetch(`/api/interview/${sessionId}/transcribe`, {
+    method: 'POST',
+    body: form,
+    ...(signal ? { signal } : {}),
+  });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}) as Record<string, unknown>);
     const serverMessage = typeof err.error === 'string' ? err.error : typeof err.detail === 'string' ? err.detail : '';
@@ -1446,6 +1456,14 @@ export interface InterviewRecordingResponse {
   message?: string;
   sessionId?: string;
   questionBookmarks?: Array<{ turn_index: number; timestamp: number; question_text: string }>;
+  codeTimeline?: Array<{
+    turnIndex: number;
+    question: string;
+    code: string;
+    language: string;
+    telemetry?: any;
+    timestamp?: string;
+  }>;
   whiteboardSnapshot?: {
     nodes?: Array<{ id?: string; label?: string; type?: string; x?: number; y?: number }>;
     connections?: Array<{ fromId?: string; toId?: string; id?: string }>;

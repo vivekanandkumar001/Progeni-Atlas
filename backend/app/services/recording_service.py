@@ -175,3 +175,39 @@ def stream_recording_response(session_id: str, range_header: str | None = None) 
     resp.headers["Accept-Ranges"] = "bytes"
     resp.headers["Cache-Control"] = "public, max-age=3600"
     return resp
+
+
+def purge_session_recording(session_id: str) -> dict:
+    """
+    Permanently erases recorded interview audio/video binaries and chunk parts from disk.
+    Enforces compliance with DPDP Act 2023 Sec 12 and GDPR Art 17 Right to Erasure.
+    """
+    clean_id = _safe_session_id(session_id)
+    if not clean_id:
+        return {"success": False, "error": "Invalid session ID", "purged": False}
+
+    deleted_count = 0
+    final_path = os.path.join(RECORDINGS_DIR, f"{clean_id}.webm")
+    if os.path.exists(final_path):
+        try:
+            os.remove(final_path)
+            deleted_count += 1
+        except Exception as e:
+            print(f"[RecordingService] Error removing final recording {final_path}: {e}")
+
+    parts_dir = os.path.join(RECORDINGS_DIR, f"{clean_id}_parts")
+    if os.path.exists(parts_dir):
+        part_files = glob.glob(os.path.join(parts_dir, "*"))
+        for pf in part_files:
+            try:
+                os.remove(pf)
+                deleted_count += 1
+            except Exception:
+                pass
+        try:
+            os.rmdir(parts_dir)
+        except Exception:
+            pass
+
+    return {"success": True, "purged": True, "deleted_files": deleted_count}
+

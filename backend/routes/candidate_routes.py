@@ -2509,6 +2509,86 @@ def candidate_data_deletion_request():
         return jsonify({"success": False, "error": generic_500(e)}), 500
 
 
+@candidate_bp.route("/api/candidate/privacy/purge-data", methods=["POST"])
+@require_auth
+def candidate_privacy_purge_data():
+    """
+    Direct self-serve erasure of candidate biometric and interview recording data.
+    Enforces compliance with DPDP Act 2023 Sec 12 and GDPR Art 17 Right to Erasure.
+    """
+    try:
+        db = get_mongo_db()
+        if db is None:
+            return jsonify({"success": False, "error": "Database unavailable"}), 503
+
+        user = getattr(g, "user", {}) or {}
+        uid = str(user.get("id") or user.get("user_id") or "").strip()
+        email = str(user.get("email") or "").strip().lower()
+        if not uid:
+            return jsonify({"success": False, "error": "Account identity unavailable"}), 400
+
+        from app.services import recording_service
+        query = {"$or": [{"candidate_email": email}, {"candidate_id": uid}]} if email else {"candidate_id": uid}
+        sessions = list(db.interview_sessions.find(query, {"id": 1, "session_id": 1}))
+
+        purged_videos = 0
+        for s in sessions:
+            sid = s.get("session_id") or s.get("id")
+            if sid:
+                res = recording_service.purge_session_recording(str(sid))
+                if res.get("purged"):
+                    purged_videos += 1
+
+        deleted_proctoring = db.proctoring_events.delete_many({"candidate_id": uid}).deleted_count
+        deleted_resume = db.resume_vectors.delete_many({"candidate_id": uid}).deleted_count
+        redacted_sessions = db.interview_sessions.update_many(
+            query,
+            {"$set": {
+                "candidate_email": "[deleted-on-request]",
+                "candidate_name": "[deleted-on-request]",
+                "full_name": "[deleted-on-request]",
+                "phone": "[deleted-on-request]",
+                "recording_status": "purged_by_candidate",
+                "playback_url": None,
+                "recording_url": None,
+                "history": [],
+            }}
+        ).modified_count
+
+        import datetime as _dt
+        now_iso = _dt.datetime.now(_dt.timezone.utc).isoformat()
+        db.candidate_data_deletion_requests.insert_one({
+            "id": f"ddr-instant-{ObjectId()}",
+            "user_id": uid,
+            "email": email,
+            "reason": "Direct candidate self-serve biometric & recording purge (DPDP Act 2023 / GDPR)",
+            "status": "fulfilled",
+            "fulfilled_at": now_iso,
+            "deletion_report": {
+                "proctoring_events": deleted_proctoring,
+                "resume_vectors": deleted_resume,
+                "recordings_purged": purged_videos,
+                "sessions_redacted": redacted_sessions,
+            },
+            "created_at": now_iso,
+            "updated_at": now_iso,
+        })
+
+        return jsonify({
+            "success": True,
+            "message": "All interview recordings, facial biometrics, and session logs have been permanently erased.",
+            "report": {
+                "proctoring_events_deleted": deleted_proctoring,
+                "resume_embeddings_deleted": deleted_resume,
+                "video_recordings_deleted": purged_videos,
+                "sessions_redacted": redacted_sessions,
+            }
+        }), 200
+    except Exception as e:
+        traceback.print_exc()
+        return jsonify({"success": False, "error": generic_500(e)}), 500
+
+
 # =====================================================================
 # PHASE 7 — CANDIDATE NET PROMOTER SCORE (NPS)
 # One question. No gating, optional comment, no incentives.

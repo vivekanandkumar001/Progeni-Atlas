@@ -99,33 +99,43 @@ export default function CandidateWalletPage() {
       setPacksLoading(true);
       setPacksError(null);
       try {
-        const data = await apiJson<{ success: boolean; packages: any[] }>('/api/packages');
+        const data = await apiJson<{ success: boolean; packages: Array<Record<string, unknown>> }>('/api/packages');
         if (!isMounted) return;
         if (!data?.success || !Array.isArray(data.packages)) {
           setPacksError('Credit packs could not be loaded. Please retry.');
           return;
         }
-        const cand = data.packages.filter(
-          (p: any) =>
-            (p.target_audience === 'individual' || p.target_audience === 'both') &&
-            Number(p.price || 0) > 0
-        );
+        const cand = data.packages.filter((p) => {
+          const audience = String(p.target_audience || '');
+          return (audience === 'individual' || audience === 'both') && Number(p.price || 0) > 0;
+        });
         if (cand.length === 0) {
           setPacksError('No credit packs are configured right now.');
           return;
         }
-        const mapped: CandidatePack[] = cand.map((pkg: any) => {
+        const mapped: CandidatePack[] = cand.map((pkg) => {
           const price = Number(pkg.price ?? pkg.monthlyPrice ?? 0);
-          const cr = Number(pkg.credits || (pkg.included_interviews ? pkg.included_interviews * 20 : price));
+          const includedInterviews = Number(pkg.included_interviews || 0);
+          const cr = Number(pkg.credits || (includedInterviews ? includedInterviews * 20 : price));
           return {
-            packName: pkg.id || pkg.package_id || `pack_${price}`,
+            packName: String(pkg.id || pkg.package_id || `pack_${price}`),
             credits: cr,
             inr: price,
-            badge: pkg.name || 'Practice Pack',
+            badge: String(pkg.name || 'Practice Pack'),
             popular: Boolean(pkg.popular || pkg.tier === 'pro'),
           };
         });
         setCandidatePacks(mapped);
+
+        // Honour pricing deep-link ?pack=... without preselecting a paid pack by default.
+        const packFromQuery = searchParams.get('pack');
+        if (packFromQuery) {
+          const requested = Number(packFromQuery.replace('pack_', ''));
+          const match = mapped.find(
+            (p) => p.packName === packFromQuery || p.inr === requested || p.credits === requested
+          );
+          if (match) setSelectedPack(match.credits);
+        }
       } catch {
         if (isMounted) setPacksError('Credit packs could not be loaded. Please retry.');
       } finally {
@@ -136,7 +146,7 @@ export default function CandidateWalletPage() {
     return () => {
       isMounted = false;
     };
-  }, []);
+  }, [searchParams]);
 
   // Enterprise pattern: server is the source of truth for money.
   // The transactions endpoint computes the canonical ledger (running balance,
@@ -216,17 +226,7 @@ export default function CandidateWalletPage() {
     void loadWallet();
   }, [loadWallet]);
 
-  // Preselect a published pack from the pricing page query parameter
-  useEffect(() => {
-    if (candidatePacks.length === 0) return;
-    const packFromQuery = searchParams.get('pack');
-    if (!packFromQuery) return;
-    const requested = Number(packFromQuery.replace('pack_', ''));
-    const match = candidatePacks.find(
-      (p) => p.packName === packFromQuery || p.inr === requested || p.credits === requested
-    );
-    if (match) setSelectedPack(match.credits);
-  }, [candidatePacks, searchParams]);
+
 
   const selectedObj = useMemo(() => {
     if (selectedPack === null) return null;

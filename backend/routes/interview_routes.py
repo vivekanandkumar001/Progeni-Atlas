@@ -315,6 +315,17 @@ def _find_replayed_answer(history: list[dict] | None, idempotency_key: str) -> d
     return None
 
 
+def _resolve_answer_idempotency_key(data: dict | None) -> str:
+    """Accept both the room's ``request_id`` and the legacy ``idempotencyKey``.
+
+    The room has always sent ``request_id``; the replay lookup only understood
+    ``idempotencyKey``. That mismatch made network retries pay for a second LLM
+    assessment. Both names now resolve to the same replay key.
+    """
+    payload = data if isinstance(data, dict) else {}
+    return str(payload.get("idempotencyKey") or payload.get("request_id") or "").strip()
+
+
 def _is_no_answer_text(value: Any) -> bool:
     """True for timeout/empty placeholders that must never become evidence."""
     text = str(value or "").strip().casefold()
@@ -2034,7 +2045,10 @@ def interview_answer_route(session_id):
 
         # --- Idempotency replay: a retried submit must never double-bill the LLM,
         # append the same turn twice, or advance the session a second time. ---
-        idem_key = (data.get("idempotencyKey") or "").strip()
+        # The room sends `request_id`; older clients and internal callers send
+        # `idempotencyKey`. Accept both so a retry hits the replay cache instead
+        # of paying for a second LLM assessment (and appending a duplicate turn).
+        idem_key = _resolve_answer_idempotency_key(data)
         replay = _find_replayed_answer(history, idem_key) if idem_key else None
         if replay is not None:
             replay_finished = str((session_doc or {}).get("state") or "").upper() == "COMPLETED" or str((session_doc or {}).get("status") or "").lower() == "completed"
@@ -2773,6 +2787,20 @@ def interview_media_state_route(session_id):
 _TTS_AUDIO_CACHE: dict[str, bytes] = {}
 
 
+def _tts_cache_key(text: str, voice: str) -> str:
+    """One cache key for both buffered and streaming TTS routes.
+
+    Keeping this in one place prevents the two routes from disagreeing about
+    sanitization or voice normalization and accidentally bypassing the cache.
+    """
+    import hashlib
+
+    v = (voice or "default").strip().lower()
+    if v not in ("default", "en", "hinglish"):
+        v = "default"
+    return hashlib.md5(f"{_sanitize_text_for_speech(text)}:{v}".encode("utf-8")).hexdigest()
+
+
 def _sanitize_text_for_speech(text: str) -> str:
     """Strip markdown, backticks, bullets, and symbols so spoken audio sounds completely natural."""
     import re
@@ -2874,8 +2902,7 @@ def _generate_speech_audio_impl(text: str, voice: str, meter: dict) -> tuple[byt
     if v not in ("default", "en", "hinglish"):
         v = "default"  # Unknown voice -> fall back to English
 
-    import hashlib
-    cache_key = hashlib.md5(f"{clean_text}:{v}".encode("utf-8")).hexdigest()
+    cache_key = _tts_cache_key(text, v)
     if cache_key in _TTS_AUDIO_CACHE:
         cached = _TTS_AUDIO_CACHE[cache_key]
         meter["provider"] = "memory-cache"
@@ -3015,15 +3042,43 @@ def interview_speak_stream_route(session_id):
         except Exception:
             pass
 
-        sanitized = _sanitize_text_for_speech(text)[:4096]
-        if voice == "hinglish":
-            edge_voice = os.environ.get("EDGE_TTS_HINGLISH_VOICE", "en-IN-NeerjaNeural")
-        else:
-            edge_voice = os.environ.get("EDGE_TTS_VOICE", "en-US-AvaNeural")
+        sanitized_full = _sanitize_text_for_speech(text)
+        sanitized = sanitized_full[:4096]
 
         import time
 
         started = time.perf_counter()
+
+        # Fast path: the buffered /speak route already caches generated audio in
+        # _TTS_AUDIO_CACHE. The streaming route used to reopen an edge-tts
+        # websocket even for text that was already in RAM, adding 150-400ms of
+        # pure latency to repeated studio lines and replays.
+        cache_key = _tts_cache_key(text, voice)
+        cached = _TTS_AUDIO_CACHE.get(cache_key)
+        if cached:
+            cached_bytes = cached[0] if isinstance(cached, tuple) else cached
+            if isinstance(cached_bytes, (bytes, bytearray)) and cached_bytes:
+                try:
+                    from core.voice_metering import emit_tts_event
+
+                    emit_tts_event(
+                        provider="memory-cache",
+                        model="in-memory",
+                        status="success",
+                        duration_ms=int((time.perf_counter() - started) * 1000),
+                        characters=len(sanitized_full),
+                        session_id=session_id,
+                        organization_id=_tts_org,
+                        user_id=_tts_user,
+                    )
+                except Exception:
+                    pass
+                return Response(bytes(cached_bytes), mimetype="audio/mpeg")
+
+        if voice == "hinglish":
+            edge_voice = os.environ.get("EDGE_TTS_HINGLISH_VOICE", "en-IN-NeerjaNeural")
+        else:
+            edge_voice = os.environ.get("EDGE_TTS_VOICE", "en-US-AvaNeural")
 
         def generate():
             import asyncio
@@ -3470,6 +3525,8 @@ def interview_recording(session_id):
                     "recording_mime_type": 1,
                     "duration_seconds": 1,
                     "durationSeconds": 1,
+                    "question_bookmarks": 1,
+                    "history": 1,
                 },
             )
             if sess:
@@ -3486,6 +3543,19 @@ def interview_recording(session_id):
 
     dur = (sess or {}).get("duration_seconds") if (sess or {}).get("duration_seconds") is not None else (sess or {}).get("durationSeconds")
     status = (sess or {}).get("recording_status") or ("available" if playback_url else "unavailable")
+
+    code_timeline = []
+    for idx, turn in enumerate((sess or {}).get("history") or []):
+        if turn.get("candidate_code") or turn.get("telemetry"):
+            code_timeline.append({
+                "turnIndex": turn.get("turn_index", idx + 1),
+                "question": turn.get("question", ""),
+                "code": turn.get("candidate_code", ""),
+                "language": turn.get("code_language", "python"),
+                "telemetry": turn.get("telemetry"),
+                "timestamp": turn.get("timestamp"),
+            })
+
     return jsonify({
         "sessionId": session_id,
         "status": status,
@@ -3497,6 +3567,7 @@ def interview_recording(session_id):
         "message": None if playback_url else "No recording stored for this session yet.",
         "whiteboardSnapshot": whiteboard_snapshot,
         "questionBookmarks": (sess or {}).get("question_bookmarks") or [],
+        "codeTimeline": code_timeline,
     }), 200
 
 

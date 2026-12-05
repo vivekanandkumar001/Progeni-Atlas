@@ -12,6 +12,8 @@ const skillsCard = readSrc('components/candidate-profile/SkillsTagsCard.tsx');
 const notFound = readSrc('app/not-found.tsx');
 const career = readSrc('app/career/page.tsx');
 const onboarding = readSrc('app/candidate/onboarding/page.tsx');
+const roomPage = readSrc('app/candidate/interview/[id]/room/page.tsx');
+const interviewerSpeech = readSrc('lib/hooks/useInterviewerSpeech.ts');
 
 test('pricing Buy CTAs open checkout with the selected pack and use plain copy', () => {
   assert.match(pricing, /candidate\/wallet\?pack=/);
@@ -50,4 +52,16 @@ test('career page does not claim hiring while listing zero roles', () => {
 test('onboarding copy describes account readiness, not a just-created profile', () => {
   assert.doesNotMatch(onboarding, /profile has been created successfully/i);
   assert.match(onboarding, /Your account is ready\./);
+});
+
+test('spoken turn skips the second acknowledgement TTS before the next question', () => {
+  assert.match(roomPage, /void prefetchAudio\(nextQText\)/);
+  assert.match(roomPage, /await speakQuestion\(nextQText, qId\)/);
+  assert.doesNotMatch(roomPage, /await speakQuestion\(ackText, ackId\)/);
+});
+
+test('TTS RAM cache is voice scoped and turn events are measurable', () => {
+  assert.match(interviewerSpeech, /tts:\$\{textHash\}:\$\{effectiveVoice\}/);
+  assert.doesNotMatch(interviewerSpeech, /logAudioEvent = \(_event: string, _details/);
+  assert.match(interviewerSpeech, /__progeniAudioTimeline/);
 });

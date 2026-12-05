@@ -14,6 +14,7 @@ import {
   ResumeStorageCard,
   WebRTCPreflightCard,
   AccountSecurityCard,
+  BiometricPrivacyCard,
 } from '@/components/candidate-profile';
 
 export default function CandidateProfilePage() {
@@ -167,6 +168,8 @@ export default function CandidateProfilePage() {
               email={profile.email}
               emailVerified={emailVerified}
             />
+
+            <BiometricPrivacyCard onToast={showToast} />
           </div>
         </form>
           </>

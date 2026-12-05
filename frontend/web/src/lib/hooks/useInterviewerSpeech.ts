@@ -28,7 +28,7 @@ export interface UseInterviewerSpeechOptions {
 export interface UseInterviewerSpeechReturn {
   playbackState: PlaybackState;
   speakQuestion: (text: string, dialogueKey?: string, voice?: 'en' | 'hinglish' | 'default' | string) => Promise<void>;
-  playInstantBackchannel: (customPhrase?: string) => void;
+  playInstantBackchannel: (customPhrase?: string) => string;
   playThinkingBridge: () => void;
   stopCurrentPlayback: (reason?: string) => void;
   handleReplayAudio: (textToReplay: string) => void;
@@ -41,6 +41,7 @@ export interface UseInterviewerSpeechReturn {
   setPlaybackState: React.Dispatch<React.SetStateAction<PlaybackState>>;
   audioRef: React.MutableRefObject<HTMLAudioElement | null>;
   getAudioAnalyser: () => AnalyserNode | null;
+  prefetchAudio: (text: string, voiceOverride?: string) => Promise<void>;
 }
 
 export const STUDIO_VOICE_ASSETS: Record<string, string> = {
@@ -61,6 +62,17 @@ export const STUDIO_VOICE_ASSETS: Record<string, string> = {
   hinglish_got_it: '/audio/voice/hinglish_got_it.mp3',
   hinglish_makes_sense: '/audio/voice/hinglish_makes_sense.mp3',
   hinglish_go_ahead: '/audio/voice/hinglish_go_ahead.mp3',
+};
+
+export const BACKCHANNEL_PHRASES: Record<string, string> = {
+  got_it: 'Got it.',
+  makes_sense: 'Makes sense.',
+  right_understood: 'Right, understood.',
+  tracking_approach: 'Tracking your approach.',
+  go_ahead: 'Go ahead.',
+  hinglish_got_it: 'Got it, bilkul.',
+  hinglish_makes_sense: 'Makes sense, sahi hai.',
+  hinglish_go_ahead: 'Aage bataiye.',
 };
 
 // Module-level in-memory cache of pre-decoded Web Audio API buffers
@@ -114,7 +126,30 @@ export const safeHash = (text: string): string => {
   return (hash >>> 0).toString(16);
 };
 
-export const logAudioEvent = (_event: string, _details: Record<string, unknown>) => {};
+export interface AudioTimelineEvent {
+  at: number;
+  event: string;
+  details: Record<string, unknown>;
+}
+
+/**
+ * Lightweight, side-effect-free turn timeline. It used to be a no-op, which
+ * made the reported "800ms–1.5s gap" impossible to measure in a real session.
+ * Events stay in memory only (bounded to 200) so this cannot leak PII or
+ * change product state. `performance.mark` enables DevTools waterfall checks.
+ */
+export const logAudioEvent = (event: string, details: Record<string, unknown>) => {
+  if (typeof window === 'undefined') return;
+  const w = window as Window & { __progeniAudioTimeline?: AudioTimelineEvent[] };
+  const timeline = w.__progeniAudioTimeline || (w.__progeniAudioTimeline = []);
+  timeline.push({ at: Date.now(), event, details });
+  if (timeline.length > 200) timeline.shift();
+  try {
+    performance.mark(`progeni:${event}`);
+  } catch {
+    /* performance.mark is optional */
+  }
+};
 
 export function useInterviewerSpeech({
   sessionId,
@@ -312,7 +347,7 @@ export function useInterviewerSpeech({
   // Sub-5ms Instant Acoustic Backchannel:
   // Plays from RAM with zero network roundtrip and 100% human studio fidelity.
   const playInstantBackchannel = useCallback(
-    (customPhrase?: string) => {
+    (customPhrase?: string): string => {
       const isHinglish = voice === 'hinglish';
       const defaultPool = isHinglish
         ? ['hinglish_got_it', 'hinglish_makes_sense', 'hinglish_go_ahead']
@@ -343,6 +378,8 @@ export function useInterviewerSpeech({
           void audio.play().catch(() => {});
         }
       }
+
+      return BACKCHANNEL_PHRASES[chosenKey] || 'Understood.';
     },
     [voice, sessionId, playInMemoryBuffer, getOrCreateAudio, onSpeechStart, onSpeechEnd, restoreMicrophoneTrack]
   );
@@ -353,6 +390,35 @@ export function useInterviewerSpeech({
     const dialogueId = `${sessionId}:instant:thinking_bridge:${Date.now()}`;
     playInMemoryBuffer('thinking_bridge', dialogueId);
   }, [sessionId, playInMemoryBuffer]);
+
+  // High-Velocity Audio Pre-Buffer: Downloads and decodes next dialogue in background RAM
+  const prefetchAudio = useCallback(
+    async (text: string, voiceOverride?: string): Promise<void> => {
+      const cleanText = text.trim();
+      if (!cleanText) return;
+      const effectiveVoice = voiceOverride || voice || 'default';
+      const textHash = safeHash(cleanText);
+      // Voice is part of the key: the same sentence in English and Hinglish
+      // must never reuse each other's decoded audio.
+      const cacheKey = `tts:${textHash}:${effectiveVoice}`;
+      if (globalAudioBufferCache.has(cacheKey)) return;
+
+      try {
+        const ctx = getSharedAudioContext();
+        if (!ctx) return;
+        const blob = await speakInterviewText(sessionId, cleanText, undefined, effectiveVoice);
+        const arrayBuf = await blob.arrayBuffer();
+        if (ctx.state === 'suspended') {
+          void ctx.resume();
+        }
+        const decoded = await ctx.decodeAudioData(arrayBuf);
+        globalAudioBufferCache.set(cacheKey, decoded);
+      } catch (err) {
+        // Pre-fetch is opportunistic; failure is non-blocking
+      }
+    },
+    [sessionId, voice]
+  );
 
   const speakQuestion = useCallback(
     async (text: string, dialogueKey?: string, voiceOverride?: string) => {
@@ -376,6 +442,12 @@ export function useInterviewerSpeech({
       }
 
       stopCurrentPlayback('starting_new_dialogue');
+
+      // Check if audio has already been pre-buffered in RAM (< 5ms latency!)
+      const prefetchKey = `tts:${textHash}:${effectiveVoice}`;
+      if (globalAudioBufferCache.has(prefetchKey)) {
+        if (playInMemoryBuffer(prefetchKey, dialogueId)) return;
+      }
 
       // Check if text corresponds to pre-loaded studio voice buffers
       const lower = cleanText.toLowerCase();
@@ -635,5 +707,6 @@ export function useInterviewerSpeech({
     setPlaybackState,
     audioRef,
     getAudioAnalyser: getSharedAnalyser,
+    prefetchAudio,
   };
 }

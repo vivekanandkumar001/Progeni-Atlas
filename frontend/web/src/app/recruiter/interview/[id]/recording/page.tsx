@@ -58,6 +58,7 @@ export default function RecruiterRecordingViewPage() {
   const [playbackRate, setPlaybackRate] = useState<number>(1.0);
   const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
   const [expandedTurns, setExpandedTurns] = useState<Record<number, boolean>>({});
+  const [selectedCodeTurnIndex, setSelectedCodeTurnIndex] = useState<number>(0);
 
   // 1. Fetch Recording & Report
   useEffect(() => {
@@ -628,6 +629,110 @@ export default function RecruiterRecordingViewPage() {
                     </span>
                   </button>
                 ))}
+              </div>
+            </div>
+          )}
+
+          {/* 1.5 IDE KEYSTROKE TIME-TRAVEL & CODE EVOLUTION */}
+          {recordingData?.codeTimeline && recordingData.codeTimeline.length > 0 && (
+            <div className="rounded-2xl bg-surface border border-line p-5 shadow-xl space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between border-b border-line pb-3 gap-2">
+                <div className="flex items-center gap-2">
+                  <div className="w-7 h-7 rounded-lg bg-indigo-500/20 border border-indigo-500/40 flex items-center justify-center text-accent-indigo">
+                    <Code2 className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <h2 className="text-sm font-bold text-ink flex items-center gap-2">
+                      <span>IDE Keystroke Time-Travel & Code Evolution</span>
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-indigo-500/20 text-accent-indigo border border-indigo-500/30 font-bold">
+                        HackerRank Standard
+                      </span>
+                    </h2>
+                    <p className="text-[11px] text-ink-muted">
+                      Scrub through candidate code progression across interview turns with paste anomaly forensics.
+                    </p>
+                  </div>
+                </div>
+                <span className="text-xs font-mono text-ink-muted">
+                  {recordingData.codeTimeline.length} Code Snapshot{recordingData.codeTimeline.length === 1 ? '' : 's'}
+                </span>
+              </div>
+
+              {/* Turn Stepper & Timeline Scrubber */}
+              <div className="space-y-3">
+                <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-thin">
+                  {recordingData.codeTimeline.map((item, idx) => (
+                    <button
+                      key={idx}
+                      type="button"
+                      onClick={() => setSelectedCodeTurnIndex(idx)}
+                      className={`flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs font-mono font-medium transition-all cursor-pointer shrink-0 ${
+                        selectedCodeTurnIndex === idx
+                          ? 'bg-indigo-500/20 text-accent-indigo border-indigo-500 shadow-sm'
+                          : 'bg-surface-2 hover:bg-surface-3 text-ink-muted border-line'
+                      }`}
+                    >
+                      <span className="w-1.5 h-1.5 rounded-full bg-accent-indigo" />
+                      <span>Turn {item.turnIndex}</span>
+                      {item.telemetry?.pasteCount > 0 && (
+                        <span className="px-1.5 py-0.2 rounded text-[9px] bg-amber-500/20 text-accent-amber font-bold">
+                          {item.telemetry.pasteCount} paste
+                        </span>
+                      )}
+                    </button>
+                  ))}
+                </div>
+
+                {/* Active Snapshot Viewer */}
+                {(() => {
+                  const currentSnapshot = recordingData.codeTimeline[selectedCodeTurnIndex] || recordingData.codeTimeline[0];
+                  if (!currentSnapshot) return null;
+                  const tel = currentSnapshot.telemetry;
+                  const isSuspiciousPaste = (tel?.pasteCount > 0 && tel?.totalPastedChars > 60);
+
+                  return (
+                    <div className="rounded-xl border border-line bg-inset p-4 space-y-3">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-line pb-2.5">
+                        <div className="space-y-0.5">
+                          <span className="text-[11px] font-mono font-bold text-accent-indigo uppercase tracking-wider">
+                            Turn {currentSnapshot.turnIndex} &bull; {currentSnapshot.language?.toUpperCase() || 'CODE'}
+                          </span>
+                          <p className="text-xs text-ink font-medium">
+                            {currentSnapshot.question}
+                          </p>
+                        </div>
+
+                        {/* Telemetry Forensics Pills */}
+                        <div className="flex items-center gap-2 flex-wrap text-[11px] font-mono">
+                          {tel?.keystrokeCount !== undefined && (
+                            <span className="px-2.5 py-1 rounded-lg bg-surface border border-line text-ink">
+                              {tel.keystrokeCount} Keystrokes
+                            </span>
+                          )}
+                          {tel?.pasteCount !== undefined && (
+                            <span className={`px-2.5 py-1 rounded-lg border font-bold flex items-center gap-1.5 ${
+                              isSuspiciousPaste
+                                ? 'bg-amber-500/20 text-accent-amber border-amber-500/40 animate-pulse'
+                                : 'bg-surface border-line text-ink'
+                            }`}>
+                              {isSuspiciousPaste ? (
+                                <ShieldAlert className="w-3 h-3 text-accent-amber" />
+                              ) : (
+                                <CheckCircle2 className="w-3 h-3 text-accent-emerald" />
+                              )}
+                              <span>{tel.pasteCount} Pastes ({tel.totalPastedChars || 0} chars)</span>
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Code Display */}
+                      <pre className="p-3.5 rounded-xl bg-slate-950 border border-slate-800 font-mono text-xs text-slate-100 overflow-x-auto max-h-72 leading-relaxed selection:bg-indigo-500/30">
+                        <code>{currentSnapshot.code}</code>
+                      </pre>
+                    </div>
+                  );
+                })()}
               </div>
             </div>
           )}

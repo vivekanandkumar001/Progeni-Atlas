@@ -170,6 +170,8 @@ def execute_sandbox_code(session_id: str, request_obj, problem_resolver_fn) -> t
         data = request_obj.get_json(silent=True) or {}
         code = str(data.get("code", "")).strip()
         language = str(data.get("language", "python")).strip().lower()
+        custom_input = str(data.get("custom_input") or data.get("stdin") or "")
+        run_mode = str(data.get("mode") or ("custom" if custom_input else "default"))
 
         if not code:
             return jsonify({
@@ -227,11 +229,16 @@ def execute_sandbox_code(session_id: str, request_obj, problem_resolver_fn) -> t
         if j0 is not None and j0.configured():
             lang_id = j0.language_id_for(language)
             if lang_id:
-                exec_code, marker = _build_marked_exec_code(code, problem, language)
+                if run_mode == "custom":
+                    exec_code = code
+                    marker = "CUSTOM_RUN"
+                else:
+                    exec_code, marker = _build_marked_exec_code(code, problem, language)
                 try:
                     result = j0.execute(
                         source_code=exec_code,
                         language_id=lang_id,
+                        stdin=custom_input,
                         cpu_time_limit_s=5,
                         memory_limit_kb=262144,
                         wall_time_limit_s=10,
@@ -264,6 +271,10 @@ def execute_sandbox_code(session_id: str, request_obj, problem_resolver_fn) -> t
                 elif result.status_id == j0.STATUS_TIME_LIMIT:
                     status = "Time Limit Exceeded"
                     ok, total_count, pass_count = False, 1, 0
+                elif run_mode == "custom":
+                    ok = (result.status_id == j0.STATUS_ACCEPTED)
+                    status = "Custom Run Passed" if ok else "Runtime Error"
+                    total_count, pass_count = 1, (1 if ok else 0)
                 elif harness_ran:
                     total_count = passed_count + failed_count
                     if failed_count == 0 and result.status_id == j0.STATUS_ACCEPTED:
@@ -284,11 +295,17 @@ def execute_sandbox_code(session_id: str, request_obj, problem_resolver_fn) -> t
                     "totalCount": total_count,
                     "status": status,
                     "sandbox": "judge0",
+                    "mode": run_mode,
+                    "customInput": custom_input if run_mode == "custom" else None,
                 }), 200
 
         # Subprocess execution for development or languages not on Judge0 list
         if language in ("python", "py", "python3"):
-            exec_code, marker = _build_marked_exec_code(code, problem, language)
+            if run_mode == "custom":
+                exec_code = code
+                marker = "CUSTOM_RUN"
+            else:
+                exec_code, marker = _build_marked_exec_code(code, problem, language)
 
             with tempfile.TemporaryDirectory() as tmpdir:
                 script_path = os.path.join(tmpdir, "solution.py")
@@ -299,6 +316,7 @@ def execute_sandbox_code(session_id: str, request_obj, problem_resolver_fn) -> t
                 try:
                     proc = subprocess.run(
                         ["python", script_path],
+                        input=custom_input,
                         capture_output=True,
                         preexec_fn=_POSIX_PREEXEC,
                         text=True,
@@ -310,20 +328,26 @@ def execute_sandbox_code(session_id: str, request_obj, problem_resolver_fn) -> t
                     stdout = proc.stdout[:25000]
                     stderr = proc.stderr[:25000]
 
-                    pass_marker = f"{marker}_PASS"
-                    fail_marker = f"{marker}_FAIL"
-                    passed_count = stdout.count(pass_marker)
-                    failed_count = stdout.count(fail_marker)
-
-                    if passed_count > 0 or failed_count > 0:
-                        total_count = passed_count + failed_count
-                        success = (failed_count == 0 and proc.returncode == 0)
-                        status = "Accepted" if success else "Wrong Answer"
-                    else:
+                    if run_mode == "custom":
                         success = (proc.returncode == 0)
+                        status = "Custom Run Passed" if success else "Runtime Error"
                         passed_count = 1 if success else 0
                         total_count = 1
-                        status = "Runs Successfully" if success else "Runtime Error"
+                    else:
+                        pass_marker = f"{marker}_PASS"
+                        fail_marker = f"{marker}_FAIL"
+                        passed_count = stdout.count(pass_marker)
+                        failed_count = stdout.count(fail_marker)
+
+                        if passed_count > 0 or failed_count > 0:
+                            total_count = passed_count + failed_count
+                            success = (failed_count == 0 and proc.returncode == 0)
+                            status = "Accepted" if success else "Wrong Answer"
+                        else:
+                            success = (proc.returncode == 0)
+                            passed_count = 1 if success else 0
+                            total_count = 1
+                            status = "Runs Successfully" if success else "Runtime Error"
 
                     return jsonify({
                         "success": success,
@@ -334,6 +358,8 @@ def execute_sandbox_code(session_id: str, request_obj, problem_resolver_fn) -> t
                         "passedCount": passed_count,
                         "totalCount": total_count,
                         "status": status,
+                        "mode": run_mode,
+                        "customInput": custom_input if run_mode == "custom" else None,
                     }), 200
                 except subprocess.TimeoutExpired:
                     return jsonify({
@@ -360,7 +386,11 @@ def execute_sandbox_code(session_id: str, request_obj, problem_resolver_fn) -> t
                     "status": "Runtime Unavailable",
                 }), 200
 
-            exec_code, marker = _build_marked_exec_code(code, problem, language)
+            if run_mode == "custom":
+                exec_code = code
+                marker = "CUSTOM_RUN"
+            else:
+                exec_code, marker = _build_marked_exec_code(code, problem, language)
             with tempfile.TemporaryDirectory() as tmpdir:
                 script_path = os.path.join(tmpdir, "solution.js")
                 with open(script_path, "w", encoding="utf-8") as f:
@@ -370,6 +400,7 @@ def execute_sandbox_code(session_id: str, request_obj, problem_resolver_fn) -> t
                 try:
                     proc = subprocess.run(
                         [node_bin, script_path],
+                        input=custom_input,
                         capture_output=True,
                         preexec_fn=_POSIX_PREEXEC,
                         text=True,
@@ -381,20 +412,26 @@ def execute_sandbox_code(session_id: str, request_obj, problem_resolver_fn) -> t
                     stdout = proc.stdout[:25000]
                     stderr = proc.stderr[:25000]
 
-                    pass_marker = f"{marker}_PASS"
-                    fail_marker = f"{marker}_FAIL"
-                    passed_count = stdout.count(pass_marker)
-                    failed_count = stdout.count(fail_marker)
-
-                    if passed_count > 0 or failed_count > 0:
-                        total_count = passed_count + failed_count
-                        success = (failed_count == 0 and proc.returncode == 0)
-                        status = "Accepted" if success else "Wrong Answer"
-                    else:
+                    if run_mode == "custom":
                         success = (proc.returncode == 0)
+                        status = "Custom Run Passed" if success else "Runtime Error"
                         passed_count = 1 if success else 0
                         total_count = 1
-                        status = "Runs Successfully" if success else "Runtime Error"
+                    else:
+                        pass_marker = f"{marker}_PASS"
+                        fail_marker = f"{marker}_FAIL"
+                        passed_count = stdout.count(pass_marker)
+                        failed_count = stdout.count(fail_marker)
+
+                        if passed_count > 0 or failed_count > 0:
+                            total_count = passed_count + failed_count
+                            success = (failed_count == 0 and proc.returncode == 0)
+                            status = "Accepted" if success else "Wrong Answer"
+                        else:
+                            success = (proc.returncode == 0)
+                            passed_count = 1 if success else 0
+                            total_count = 1
+                            status = "Runs Successfully" if success else "Runtime Error"
 
                     return jsonify({
                         "success": success,
@@ -405,6 +442,8 @@ def execute_sandbox_code(session_id: str, request_obj, problem_resolver_fn) -> t
                         "passedCount": passed_count,
                         "totalCount": total_count,
                         "status": status,
+                        "mode": run_mode,
+                        "customInput": custom_input if run_mode == "custom" else None,
                     }), 200
                 except subprocess.TimeoutExpired:
                     return jsonify({

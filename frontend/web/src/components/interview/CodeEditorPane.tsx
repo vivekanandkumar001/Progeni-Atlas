@@ -55,10 +55,11 @@ export const ALL_JD_LANGUAGES = [
 
 interface CodeEditorPaneProps {
   sessionId: string;
-  onCodeChange?: (language: string, code: string) => void;
+  onCodeChange?: (language: string, code: string, telemetry?: any) => void;
   onAttachCodeToAnswer?: (codeMarkdown: string) => void;
   /** Called on large pastes so the room can log a disclosed counter event. */
   onPasteDetected?: () => void;
+  onTelemetryChange?: (telemetry: any) => void;
 }
 
 export const CodeEditorPane: React.FC<CodeEditorPaneProps> = ({
@@ -66,16 +67,20 @@ export const CodeEditorPane: React.FC<CodeEditorPaneProps> = ({
   onCodeChange,
   onAttachCodeToAnswer,
   onPasteDetected,
+  onTelemetryChange,
 }) => {
   const [language, setLanguage] = useState<string>('python');
   const [code, setCode] = useState<string>('');
   const [isRunning, setIsRunning] = useState<boolean>(false);
+  const [testMode, setTestMode] = useState<'default' | 'custom'>('default');
+  const [customInput, setCustomInput] = useState<string>('');
   const [terminalOutput, setTerminalOutput] = useState<string | null>(null);
   const [executionStats, setExecutionStats] = useState<{
     status?: string;
     time?: string;
     memory?: number;
     success?: boolean;
+    mode?: string;
   } | null>(null);
   const [pasteWarning, setPasteWarning] = useState<boolean>(false);
   const [attachedToast, setAttachedToast] = useState<boolean>(false);
@@ -94,6 +99,34 @@ export const CodeEditorPane: React.FC<CodeEditorPaneProps> = ({
   const [useNativeEditor, setUseNativeEditor] = useState<boolean>(false);
 
   const editorRef = useRef<any>(null);
+  const telemetryRef = useRef<{
+    keystrokeCount: number;
+    pasteCount: number;
+    totalPastedChars: number;
+    timeline: Array<{ t: number; op: 'type' | 'paste' | 'delete'; chars: number }>;
+  }>({
+    keystrokeCount: 0,
+    pasteCount: 0,
+    totalPastedChars: 0,
+    timeline: [],
+  });
+
+  const recordCodeChange = (newCode: string, isPaste = false, pasteLen = 0) => {
+    const t = Date.now();
+    const tel = telemetryRef.current;
+    if (isPaste) {
+      tel.pasteCount += 1;
+      tel.totalPastedChars += pasteLen;
+      tel.timeline.push({ t, op: 'paste', chars: pasteLen });
+    } else {
+      tel.keystrokeCount += 1;
+      if (tel.timeline.length < 100) {
+        tel.timeline.push({ t, op: 'type', chars: newCode.length });
+      }
+    }
+    onCodeChange?.(language, newCode, tel);
+    onTelemetryChange?.(tel);
+  };
 
   useEffect(() => {
     if (!sessionId) return;
@@ -191,7 +224,10 @@ export const CodeEditorPane: React.FC<CodeEditorPaneProps> = ({
     // human reviewer. The candidate is told the same thing, honestly.
     editor.onDidPaste((e: any) => {
       const pasteSize = (e.range?.endColumn || 0) - (e.range?.startColumn || 0);
-      if (pasteSize > 60 || (e.range?.endLineNumber || 0) > (e.range?.startLineNumber || 0)) {
+      const isMultiline = (e.range?.endLineNumber || 0) > (e.range?.startLineNumber || 0);
+      const effectiveSize = Math.max(pasteSize, isMultiline ? 100 : 0);
+      recordCodeChange(editor.getValue(), true, effectiveSize);
+      if (pasteSize > 60 || isMultiline) {
         setPasteWarning(true);
         onPasteDetected?.();
         setTimeout(() => setPasteWarning(false), 5000);
@@ -199,7 +235,7 @@ export const CodeEditorPane: React.FC<CodeEditorPaneProps> = ({
     });
   };
 
-  const handleRunSampleTests = async () => {
+  const handleRunTests = async (mode: 'default' | 'custom' = testMode) => {
     setIsRunning(true);
     setTerminalOutput(null);
     setExecutionStats(null);
@@ -208,7 +244,12 @@ export const CodeEditorPane: React.FC<CodeEditorPaneProps> = ({
       const res = await apiFetch(`/api/v1/interview-sessions/${sessionId}/code-run`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ code, language }),
+        body: JSON.stringify({
+          code,
+          language,
+          mode,
+          custom_input: mode === 'custom' ? customInput : undefined,
+        }),
       });
 
       if (!res) {
@@ -231,6 +272,9 @@ export const CodeEditorPane: React.FC<CodeEditorPaneProps> = ({
       }
 
       let output = '';
+      if (mode === 'custom' && customInput.trim()) {
+        output += `--- Standard Input (Custom Testcase) ---\n${customInput.trim()}\n\n--- Execution Output ---\n`;
+      }
       if (data.stdout) output += data.stdout;
       if (data.stderr) {
         if (output) output += '\n--- Stderr / Runtime Messages ---\n';
@@ -248,9 +292,10 @@ export const CodeEditorPane: React.FC<CodeEditorPaneProps> = ({
       setTerminalOutput(output);
       setExecutionStats({
         success: data.success ?? true,
-        status: data.status || 'Ran',
+        status: data.status || (mode === 'custom' ? 'Custom Ran' : 'Ran'),
         time: data.time,
         memory: data.memory,
+        mode: data.mode || mode,
       });
     } catch (e: any) {
       setTerminalOutput(`Execution Error: ${e?.message || 'Could not execute code in sandbox'}`);
@@ -352,16 +397,26 @@ export const CodeEditorPane: React.FC<CodeEditorPaneProps> = ({
 
           <button
             type="button"
-            onClick={handleRunSampleTests}
+            onClick={() => handleRunTests(testMode)}
             disabled={isRunning}
-            className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-gradient-to-r from-cyan-500 to-indigo-600 hover:from-cyan-400 hover:to-indigo-500 text-white font-bold text-xs shadow-md shadow-cyan-500/30 transition-all cursor-pointer disabled:opacity-50 active:scale-[0.98]"
+            className={`inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl font-bold text-xs shadow-md transition-all cursor-pointer disabled:opacity-50 active:scale-[0.98] ${
+              testMode === 'custom'
+                ? 'bg-gradient-to-r from-indigo-500 to-purple-600 hover:from-indigo-400 hover:to-purple-500 text-white shadow-indigo-500/30'
+                : 'bg-gradient-to-r from-cyan-500 to-indigo-600 hover:from-cyan-400 hover:to-indigo-500 text-white shadow-cyan-500/30'
+            }`}
           >
             {isRunning ? (
               <RefreshCw className="w-3.5 h-3.5 animate-spin" />
             ) : (
               <Play className="w-3.5 h-3.5 fill-current" />
             )}
-            <span>{isRunning ? 'Running Tests...' : 'Run Tests'}</span>
+            <span>
+              {isRunning
+                ? 'Running Sandbox...'
+                : testMode === 'custom'
+                ? 'Run Custom Test'
+                : 'Run Tests'}
+            </span>
           </button>
         </div>
       </div>
@@ -428,7 +483,7 @@ export const CodeEditorPane: React.FC<CodeEditorPaneProps> = ({
               onChange={(e) => {
                 const val = e.target.value;
                 setCode(val);
-                onCodeChange?.(language, val);
+                recordCodeChange(val);
               }}
               onKeyDown={(e) => {
                 // Support Tab key indentation in native mode
@@ -440,7 +495,7 @@ export const CodeEditorPane: React.FC<CodeEditorPaneProps> = ({
                   const val = target.value;
                   const nextVal = val.substring(0, start) + '  ' + val.substring(end);
                   setCode(nextVal);
-                  onCodeChange?.(language, nextVal);
+                  recordCodeChange(nextVal);
                   setTimeout(() => {
                     target.selectionStart = target.selectionEnd = start + 2;
                   }, 0);
@@ -459,7 +514,7 @@ export const CodeEditorPane: React.FC<CodeEditorPaneProps> = ({
             onChange={(newVal) => {
               const val = newVal || '';
               setCode(val);
-              onCodeChange?.(language, val);
+              recordCodeChange(val);
             }}
             onMount={handleEditorDidMount}
             loading={<EditorLoadingState />}
@@ -523,6 +578,69 @@ export const CodeEditorPane: React.FC<CodeEditorPaneProps> = ({
           />
         )}
       </div>
+
+      {/* TEST HARNESS & CUSTOM TESTCASES TOGGLE BAR */}
+      <div className="bg-slate-900/90 border-t border-slate-700/80 px-4 py-2 flex items-center justify-between flex-wrap gap-2 text-xs font-mono">
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setTestMode('default')}
+            className={`px-3 py-1 rounded-lg font-semibold transition-all cursor-pointer ${
+              testMode === 'default'
+                ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-400/50 shadow-sm'
+                : 'text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            Default Test Harness
+          </button>
+          <button
+            type="button"
+            onClick={() => setTestMode('custom')}
+            className={`px-3 py-1 rounded-lg font-semibold transition-all cursor-pointer flex items-center gap-1.5 ${
+              testMode === 'custom'
+                ? 'bg-indigo-500/20 text-indigo-300 border border-indigo-400/50 shadow-sm'
+                : 'text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            <span>Custom Test Cases</span>
+            <span className="px-1.5 py-0.2 rounded text-[9px] bg-indigo-500/30 text-indigo-200 font-bold">
+              Edge Cases
+            </span>
+          </button>
+        </div>
+
+        {testMode === 'custom' && (
+          <span className="text-[11px] text-slate-400 font-sans">
+            Input custom test parameters or stdin below:
+          </span>
+        )}
+      </div>
+
+      {/* CUSTOM TESTCASE INPUT PANEL */}
+      {testMode === 'custom' && (
+        <div className="bg-slate-950/95 border-t border-slate-800 p-3 space-y-2 animate-fadeIn z-10">
+          <div className="flex items-center justify-between text-[11px] font-mono text-slate-300">
+            <span className="font-semibold text-indigo-300 flex items-center gap-1.5">
+              <Terminal className="w-3.5 h-3.5 text-indigo-400" />
+              <span>Standard Input (stdin) / Testcase Parameters</span>
+            </span>
+            <button
+              type="button"
+              onClick={() => setCustomInput('')}
+              className="text-slate-400 hover:text-white underline cursor-pointer"
+            >
+              Clear
+            </button>
+          </div>
+          <textarea
+            value={customInput}
+            onChange={(e) => setCustomInput(e.target.value)}
+            placeholder="Type custom arguments or input lines to test your algorithm&#10;e.g. nums = [2, 7, 11, 15]&#10;target = 9"
+            className="w-full h-16 p-2 rounded-lg bg-slate-900 border border-slate-700 font-mono text-xs text-slate-100 placeholder-slate-500 focus:outline-none focus:border-indigo-400 resize-none selection:bg-indigo-500/30"
+            spellCheck={false}
+          />
+        </div>
+      )}
 
       {/* TERMINAL / DRY RUN TEST RUNNER CONSOLE */}
       {terminalOutput && (

@@ -45,7 +45,7 @@ export default function PricingPage() {
       setPackagesLoading(true);
       setPackagesError(null);
       try {
-        const data = await apiJson<{ success: boolean; packages: any[] }>('/api/packages');
+        const data = await apiJson<{ success: boolean; packages: Array<Record<string, unknown>> }>('/api/packages');
         if (!isMounted) return;
         if (!data?.success || !Array.isArray(data.packages) || data.packages.length === 0) {
           setPackagesError('Pricing could not be loaded right now. Please try again shortly.');
