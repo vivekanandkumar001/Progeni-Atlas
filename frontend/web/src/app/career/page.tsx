@@ -145,7 +145,7 @@ export default function CareerPage() {
 
           <h1 className="text-4xl sm:text-5xl lg:text-6xl font-black text-ink tracking-tight leading-[1.1]">
             How we make hiring decisions{' '}
-            <span className="bg-gradient-to-r from-accent-blue via-cyan-500 to-indigo-600 bg-clip-text text-transparent">
+            <span className="bg-gradient-to-r from-accent-blue via-accent-cyan to-accent-indigo bg-clip-text text-transparent">
               clearer
             </span>
           </h1>
@@ -157,7 +157,7 @@ export default function CareerPage() {
           <div className="pt-2">
             <a
               href={jobs.length > 0 ? '#openings' : '/about'}
-              className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-cyan-500 to-indigo-600 px-6 py-3.5 text-sm font-bold text-white shadow-lg shadow-cyan-500/20 hover:brightness-110 transition-all"
+              className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-sky-700 to-indigo-600 px-6 py-3.5 text-sm font-bold text-white shadow-lg shadow-cyan-500/20 hover:brightness-110 transition-all"
             >
               {loadingJobs
                 ? 'View roles'
@@ -311,8 +311,9 @@ export default function CareerPage() {
           <div className="relative w-full max-w-lg rounded-xl bg-surface  border border-line  p-6 sm:p-8 shadow-2xl">
             <button
               type="button"
+              aria-label="Close application modal"
               onClick={() => setApplyModalOpen(false)}
-              className="absolute top-5 right-5 p-2 rounded-full text-ink-muted hover:text-ink-muted "
+              className="absolute top-5 right-5 p-2 rounded-full text-ink-muted hover:text-ink "
             >
               <X className="w-5 h-5" />
             </button>

@@ -3,10 +3,12 @@ import { NextResponse, type NextRequest } from 'next/server';
 /**
  * Global authentication gate + role-based route protection for Next.js App Router.
  *
- * Every page requires a valid, non-expired `tp_session` access token unless it
- * is explicitly public (marketing pages and public auth/onboarding flows).
- * A visitor without a usable token is redirected to /login with a `next` return
- * path so they land back where they were after signing in.
+ * Protected application portals (`/candidate`, `/recruiter`, `/super-admin`,
+ * `/admin`) require a valid, non-expired `tp_session` access token. A visitor
+ * without a usable token on a protected route is redirected to /login with a
+ * `next` return path so they land back where they were after signing in.
+ * Public and unknown paths fall through to Next.js so marketing pages render
+ * normally and unknown URLs serve `app/not-found.tsx` (HTTP 404).
  *
  * The token is shape/expiry-checked here on the Edge runtime,
  * which serves as an instant pre-render redirect guard for UX and security.
@@ -14,38 +16,8 @@ import { NextResponse, type NextRequest } from 'next/server';
  * and database role on every single API request.
  */
 
-// Path prefixes reachable without an access token.
-const PUBLIC_PREFIXES = [
-  '/login',
-  '/register',
-  '/auth',
-  '/verify-otp',
-  '/forgot-password',
-  '/team-invite',
-  '/companion',
-  '/about',
-  '/services',
-  '/portfolio',
-  '/pricing',
-  '/pay-us-now',
-  '/career',
-  '/careers',
-  '/contact',
-  '/privacy',
-  '/terms',
-  '/refund',
-  '/ai-transparency',
-  // Public SEO content (e.g. /insights/*) must stay reachable for crawlers.
-  '/insights',
-  '/sitemap',
-  '/sitemap.xml',
-  '/robots.txt',
-  '/llms.txt',
-  '/llms-full.txt',
-] as const;
-
-// Exact-match public paths (the marketing landing page).
-const PUBLIC_EXACT = new Set<string>(['/']);
+// Protected portal prefixes that require an authenticated session.
+const PROTECTED_PREFIXES = ['/candidate', '/recruiter', '/super-admin', '/admin'] as const;
 
 interface JwtPayload {
   sub?: string;
@@ -71,11 +43,12 @@ function parseJwt(token: string): JwtPayload | null {
   }
 }
 
-function isPublicPath(pathname: string): boolean {
-  if (PUBLIC_EXACT.has(pathname)) return true;
-  return PUBLIC_PREFIXES.some(
-    (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`)
-  );
+function matchesPrefix(pathname: string, prefix: string): boolean {
+  return pathname === prefix || pathname.startsWith(`${prefix}/`);
+}
+
+function isProtectedPath(pathname: string): boolean {
+  return PROTECTED_PREFIXES.some((prefix) => matchesPrefix(pathname, prefix));
 }
 
 function redirectToLogin(request: NextRequest, expired: boolean): NextResponse {
@@ -205,8 +178,8 @@ export async function proxy(request: NextRequest) {
     }
   }
 
-  // Allow explicitly public marketing and onboarding paths for unauthenticated users or public browsing
-  if (isPublicPath(pathname)) {
+  // Allow public marketing, onboarding, and unknown paths (served by app/not-found.tsx) to pass through
+  if (!isProtectedPath(pathname)) {
     const res = NextResponse.next();
     if (isExplicitLogout) {
       res.cookies.delete('tp_session');
@@ -218,7 +191,7 @@ export async function proxy(request: NextRequest) {
     return res;
   }
 
-  // Not public and no valid authenticated session: instantly block, delete bad cookies, & redirect to login
+  // Protected route and no valid authenticated session: instantly block, delete bad cookies, & redirect to login
   if (!isAuthenticated) {
     return redirectToLogin(request, isExpired);
   }
@@ -231,11 +204,10 @@ export async function proxy(request: NextRequest) {
   const role = effectiveRole;
   const email = String(payload?.email || '').toLowerCase().trim();
 
-  const isCandidateRoute = pathname === '/candidate' || pathname.startsWith('/candidate/');
-  const isRecruiterRoute = pathname === '/recruiter' || pathname.startsWith('/recruiter/');
+  const isCandidateRoute = matchesPrefix(pathname, '/candidate');
+  const isRecruiterRoute = matchesPrefix(pathname, '/recruiter');
   const isSuperAdminRoute =
-    pathname === '/super-admin' || pathname.startsWith('/super-admin/') ||
-    pathname === '/admin' || pathname.startsWith('/admin/');
+    matchesPrefix(pathname, '/super-admin') || matchesPrefix(pathname, '/admin');
 
   // Super Admin route protection: verified role super_admin (with optional environment allowlist if set)
   if (isSuperAdminRoute) {

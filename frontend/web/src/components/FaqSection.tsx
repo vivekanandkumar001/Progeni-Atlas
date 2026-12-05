@@ -119,7 +119,7 @@ export const FaqSection: React.FC = () => {
                 placeholder="Search answers — e.g. pricing, ATS, proctoring, GDPR…"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                className="h-12 w-full rounded-xl border border-line bg-surface pl-11 pr-12 text-sm text-ink placeholder:text-ink-faint/80 outline-none transition-colors hover:border-line-strong focus:border-accent-blue"
+                className="h-12 w-full rounded-xl border border-line bg-surface pl-11 pr-12 text-sm text-ink placeholder:text-ink-faint outline-none transition-colors hover:border-line-strong focus:border-accent-blue"
               />
               {query && (
                 <button

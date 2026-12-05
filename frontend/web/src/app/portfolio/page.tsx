@@ -334,7 +334,7 @@ export default function PortfolioPage() {
                     <div>
                       <div className="flex justify-between mb-1">
                         <span className="text-ink-muted">Communication &amp; Architecture</span>
-                        <span className="font-bold text-emerald-500">90%</span>
+                        <span className="font-bold text-accent-emerald">90%</span>
                       </div>
                       <div className="w-full h-2 rounded-full bg-surface-2 overflow-hidden">
                         <div className="h-full bg-emerald-500 rounded-full w-[90%]" />

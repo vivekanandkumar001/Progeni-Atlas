@@ -6,7 +6,9 @@ and isolated execution via Judge0 CE or local sandboxed processes.
 
 import os
 import re
+import sys
 import ast
+import json
 import time
 import uuid
 import tempfile
@@ -96,10 +98,16 @@ def _build_marked_exec_code(code: str, problem: dict, language: str):
     return exec_code, marker
 
 
+MAX_CODE_CHARS = 100_000
+MAX_STDIN_CHARS = 65_536
+
+
 def validate_code_security(code: str, language: str) -> tuple[bool, str | None]:
     """Validate submitted candidate code against dangerous operations before execution."""
+    if not isinstance(code, str):
+        code = "" if code is None else str(code)
     clean_code = re.sub(r"/\*[\s\S]*?\*/|//.*", "", code)
-    lang = language.lower().strip()
+    lang = str(language or "").lower().strip()
 
     if lang in ("python", "py", "python3"):
         py_forbidden_modules = {
@@ -167,11 +175,32 @@ def validate_code_security(code: str, language: str) -> tuple[bool, str | None]:
 def execute_sandbox_code(session_id: str, request_obj, problem_resolver_fn) -> tuple:
     """Execute candidate code submission in real isolated sandbox (Judge0 or containerized fallback)."""
     try:
-        data = request_obj.get_json(silent=True) or {}
-        code = str(data.get("code", "")).strip()
-        language = str(data.get("language", "python")).strip().lower()
-        custom_input = str(data.get("custom_input") or data.get("stdin") or "")
-        run_mode = str(data.get("mode") or ("custom" if custom_input else "default"))
+        raw_json = request_obj.get_json(silent=True)
+        data = raw_json if isinstance(raw_json, dict) else {}
+
+        raw_code = data.get("code")
+        code = raw_code.strip() if isinstance(raw_code, str) else ("" if raw_code is None else str(raw_code).strip())
+
+        raw_lang = data.get("language")
+        language = (raw_lang if isinstance(raw_lang, str) else str(raw_lang or "python")).strip().lower() or "python"
+
+        raw_stdin = data.get("custom_input")
+        if raw_stdin is None:
+            raw_stdin = data.get("stdin")
+        if raw_stdin is None:
+            custom_input = ""
+        elif isinstance(raw_stdin, str):
+            custom_input = raw_stdin
+        elif isinstance(raw_stdin, (dict, list)):
+            custom_input = json.dumps(raw_stdin)
+        else:
+            custom_input = str(raw_stdin)
+
+        raw_mode = data.get("mode")
+        if isinstance(raw_mode, str) and raw_mode.strip():
+            run_mode = raw_mode.strip().lower()
+        else:
+            run_mode = "custom" if custom_input else "default"
 
         if not code:
             return jsonify({
@@ -182,6 +211,28 @@ def execute_sandbox_code(session_id: str, request_obj, problem_resolver_fn) -> t
                 "passedCount": 0,
                 "totalCount": 0,
                 "status": "Empty Code"
+            }), 200
+
+        if len(code) > MAX_CODE_CHARS:
+            return jsonify({
+                "success": False,
+                "stdout": "",
+                "stderr": f"Code exceeds maximum allowed length ({MAX_CODE_CHARS} characters).",
+                "executionTimeMs": 0,
+                "passedCount": 0,
+                "totalCount": 0,
+                "status": "Input Limit Exceeded",
+            }), 200
+
+        if len(custom_input) > MAX_STDIN_CHARS:
+            return jsonify({
+                "success": False,
+                "stdout": "",
+                "stderr": f"Custom input exceeds maximum allowed length ({MAX_STDIN_CHARS} characters).",
+                "executionTimeMs": 0,
+                "passedCount": 0,
+                "totalCount": 0,
+                "status": "Input Limit Exceeded",
             }), 200
 
         db = get_mongo_db()
@@ -259,6 +310,16 @@ def execute_sandbox_code(session_id: str, request_obj, problem_resolver_fn) -> t
                 elapsed_ms = int((time.perf_counter() - start_time) * 1000)
                 stdout = (result.stdout or "")[:25000]
                 stderr = (result.stderr or "")[:25000]
+                if not stderr and result.status_id == j0.STATUS_COMPILATION_ERROR:
+                    raw_res = getattr(result, "raw", None)
+                    if isinstance(raw_res, dict):
+                        raw_compile = raw_res.get("compile_output") or raw_res.get("message") or ""
+                        if raw_compile and hasattr(j0, "_b64decode_text"):
+                            stderr = j0._b64decode_text(raw_compile)[:25000]
+                        elif raw_compile:
+                            stderr = str(raw_compile)[:25000]
+                    if not stderr:
+                        stderr = "Compilation Error"
                 pass_marker = f"{marker}_PASS"
                 fail_marker = f"{marker}_FAIL"
                 passed_count = stdout.count(pass_marker)
@@ -307,6 +368,7 @@ def execute_sandbox_code(session_id: str, request_obj, problem_resolver_fn) -> t
             else:
                 exec_code, marker = _build_marked_exec_code(code, problem, language)
 
+            python_bin = sys.executable or shutil.which("python3") or shutil.which("python") or "python"
             with tempfile.TemporaryDirectory() as tmpdir:
                 script_path = os.path.join(tmpdir, "solution.py")
                 with open(script_path, "w", encoding="utf-8") as f:
@@ -315,7 +377,7 @@ def execute_sandbox_code(session_id: str, request_obj, problem_resolver_fn) -> t
                 safe_env = _get_sandboxed_env(tmpdir)
                 try:
                     proc = subprocess.run(
-                        ["python", script_path],
+                        [python_bin, script_path],
                         input=custom_input,
                         capture_output=True,
                         preexec_fn=_POSIX_PREEXEC,
@@ -325,8 +387,8 @@ def execute_sandbox_code(session_id: str, request_obj, problem_resolver_fn) -> t
                         env=safe_env,
                     )
                     elapsed_ms = round((time.perf_counter() - start_time) * 1000)
-                    stdout = proc.stdout[:25000]
-                    stderr = proc.stderr[:25000]
+                    stdout = (proc.stdout or "")[:25000]
+                    stderr = (proc.stderr or "")[:25000]
 
                     if run_mode == "custom":
                         success = (proc.returncode == 0)
@@ -409,8 +471,8 @@ def execute_sandbox_code(session_id: str, request_obj, problem_resolver_fn) -> t
                         env=safe_env,
                     )
                     elapsed_ms = round((time.perf_counter() - start_time) * 1000)
-                    stdout = proc.stdout[:25000]
-                    stderr = proc.stderr[:25000]
+                    stdout = (proc.stdout or "")[:25000]
+                    stderr = (proc.stderr or "")[:25000]
 
                     if run_mode == "custom":
                         success = (proc.returncode == 0)
@@ -491,7 +553,7 @@ def execute_sandbox_code(session_id: str, request_obj, problem_resolver_fn) -> t
                         return jsonify({
                             "success": False,
                             "stdout": "",
-                            "stderr": compile_proc.stderr[:10000] or compile_proc.stdout[:10000],
+                            "stderr": (compile_proc.stderr or "")[:10000] or (compile_proc.stdout or "")[:10000] or "Compilation failed",
                             "executionTimeMs": 0,
                             "passedCount": 0,
                             "totalCount": 1,
@@ -500,6 +562,7 @@ def execute_sandbox_code(session_id: str, request_obj, problem_resolver_fn) -> t
 
                     run_proc = subprocess.run(
                         [out_path],
+                        input=custom_input,
                         capture_output=True,
                         preexec_fn=_POSIX_PREEXEC,
                         text=True,
@@ -508,9 +571,10 @@ def execute_sandbox_code(session_id: str, request_obj, problem_resolver_fn) -> t
                         env=safe_env,
                     )
                     elapsed_ms = round((time.perf_counter() - start_time) * 1000)
-                    stdout = run_proc.stdout[:25000]
-                    stderr = run_proc.stderr[:25000]
+                    stdout = (run_proc.stdout or "")[:25000]
+                    stderr = (run_proc.stderr or "")[:25000]
                     success = (run_proc.returncode == 0)
+                    cpp_status = ("Custom Run Passed" if run_mode == "custom" else "Compiled & Runs") if success else "Runtime Error"
                     return jsonify({
                         "success": success,
                         "stdout": stdout,
@@ -519,7 +583,9 @@ def execute_sandbox_code(session_id: str, request_obj, problem_resolver_fn) -> t
                         "time": f"{elapsed_ms / 1000.0:.2f}s",
                         "passedCount": 1 if success else 0,
                         "totalCount": 1,
-                        "status": "Compiled & Runs" if success else "Runtime Error",
+                        "status": cpp_status,
+                        "mode": run_mode,
+                        "customInput": custom_input if run_mode == "custom" else None,
                     }), 200
                 except subprocess.TimeoutExpired:
                     return jsonify({
@@ -567,7 +633,7 @@ def execute_sandbox_code(session_id: str, request_obj, problem_resolver_fn) -> t
                         return jsonify({
                             "success": False,
                             "stdout": "",
-                            "stderr": compile_proc.stderr[:10000] or compile_proc.stdout[:10000],
+                            "stderr": (compile_proc.stderr or "")[:10000] or (compile_proc.stdout or "")[:10000] or "Compilation failed",
                             "executionTimeMs": 0,
                             "passedCount": 0,
                             "totalCount": 1,
@@ -576,6 +642,7 @@ def execute_sandbox_code(session_id: str, request_obj, problem_resolver_fn) -> t
 
                     run_proc = subprocess.run(
                         [java_bin, "-cp", tmpdir, "Solution"],
+                        input=custom_input,
                         capture_output=True,
                         preexec_fn=_POSIX_PREEXEC,
                         text=True,
@@ -584,9 +651,10 @@ def execute_sandbox_code(session_id: str, request_obj, problem_resolver_fn) -> t
                         env=safe_env,
                     )
                     elapsed_ms = round((time.perf_counter() - start_time) * 1000)
-                    stdout = run_proc.stdout[:25000]
-                    stderr = run_proc.stderr[:25000]
+                    stdout = (run_proc.stdout or "")[:25000]
+                    stderr = (run_proc.stderr or "")[:25000]
                     success = (run_proc.returncode == 0)
+                    java_status = ("Custom Run Passed" if run_mode == "custom" else "Compiled & Runs") if success else "Runtime Error"
                     return jsonify({
                         "success": success,
                         "stdout": stdout,
@@ -595,7 +663,9 @@ def execute_sandbox_code(session_id: str, request_obj, problem_resolver_fn) -> t
                         "time": f"{elapsed_ms / 1000.0:.2f}s",
                         "passedCount": 1 if success else 0,
                         "totalCount": 1,
-                        "status": "Compiled & Runs" if success else "Runtime Error",
+                        "status": java_status,
+                        "mode": run_mode,
+                        "customInput": custom_input if run_mode == "custom" else None,
                     }), 200
                 except subprocess.TimeoutExpired:
                     return jsonify({

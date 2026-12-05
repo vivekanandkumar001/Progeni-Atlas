@@ -2522,32 +2522,57 @@ def candidate_privacy_purge_data():
             return jsonify({"success": False, "error": "Database unavailable"}), 503
 
         user = getattr(g, "user", {}) or {}
-        uid = str(user.get("id") or user.get("user_id") or "").strip()
+        uid = str(user.get("id") or user.get("user_id") or user.get("_id") or "").strip()
         email = str(user.get("email") or "").strip().lower()
         if not uid:
             return jsonify({"success": False, "error": "Account identity unavailable"}), 400
 
         from app.services import recording_service
-        query = {"$or": [{"candidate_email": email}, {"candidate_id": uid}]} if email else {"candidate_id": uid}
-        sessions = list(db.interview_sessions.find(query, {"id": 1, "session_id": 1}))
+        or_clauses = [
+            {"candidate_id": uid},
+            {"candidateId": uid},
+            {"user_id": uid},
+            {"userId": uid},
+        ]
+        if email:
+            or_clauses.extend([
+                {"candidate_email": email},
+                {"candidateEmail": email},
+            ])
+        query = {"$or": or_clauses}
+        sessions = list(db.interview_sessions.find(query, {"_id": 1, "id": 1, "session_id": 1}))
 
         purged_videos = 0
+        session_ids = []
         for s in sessions:
-            sid = s.get("session_id") or s.get("id")
+            sid = s.get("session_id") or s.get("id") or s.get("_id")
             if sid:
-                res = recording_service.purge_session_recording(str(sid))
+                sid_str = str(sid)
+                session_ids.append(sid_str)
+                res = recording_service.purge_session_recording(sid_str)
                 if res.get("purged"):
                     purged_videos += 1
 
-        deleted_proctoring = db.proctoring_events.delete_many({"candidate_id": uid}).deleted_count
+        proctoring_query = (
+            {"$or": [{"candidate_id": uid}, {"session_id": {"$in": session_ids}}]}
+            if session_ids else {"candidate_id": uid}
+        )
+        deleted_proctoring = db.proctoring_events.delete_many(proctoring_query).deleted_count
         deleted_resume = db.resume_vectors.delete_many({"candidate_id": uid}).deleted_count
         redacted_sessions = db.interview_sessions.update_many(
             query,
             {"$set": {
                 "candidate_email": "[deleted-on-request]",
+                "candidateEmail": "[deleted-on-request]",
                 "candidate_name": "[deleted-on-request]",
+                "candidateName": "[deleted-on-request]",
                 "full_name": "[deleted-on-request]",
+                "fullName": "[deleted-on-request]",
                 "phone": "[deleted-on-request]",
+                "candidate_phone": "[deleted-on-request]",
+                "candidatePhone": "[deleted-on-request]",
+                "resume_summary": "[deleted-on-request]",
+                "whiteboard_snapshot": None,
                 "recording_status": "purged_by_candidate",
                 "playback_url": None,
                 "recording_url": None,

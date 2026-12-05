@@ -3572,6 +3572,7 @@ def interview_recording(session_id):
 
 
 @interview_bp.route("/api/interview/<session_id>/recording/chunk", methods=["POST"])
+@require_session_access
 def upload_interview_recording_chunk(session_id):
     """Ingests a binary video chunk from the browser MediaRecorder."""
     from app.services import recording_service
@@ -3588,29 +3589,47 @@ def upload_interview_recording_chunk(session_id):
     if not chunk_data:
         return jsonify({"success": False, "error": "Empty chunk body"}), 400
 
+    max_chunk_bytes = 50 * 1024 * 1024  # 50 MB safety cap per chunk
+    if len(chunk_data) > max_chunk_bytes:
+        return jsonify({"success": False, "error": "Recording chunk exceeds 50 MB limit"}), 413
+
     try:
         idx = int(chunk_index)
     except (TypeError, ValueError):
         idx = 0
+
+    if idx < 0:
+        return jsonify({"success": False, "error": "Invalid negative chunkIndex"}), 400
 
     res = recording_service.save_recording_chunk(session_id, idx, chunk_data)
     return jsonify(res), 200 if res.get("success") else 400
 
 
 @interview_bp.route("/api/interview/<session_id>/recording/finalize", methods=["POST"])
+@require_session_access
 def finalize_interview_recording(session_id):
     """Merges all uploaded recording chunks into a finalized playable video stream."""
     from app.services import recording_service
 
     body = request.get_json(silent=True) or {}
-    duration = float(body.get("durationSeconds") or body.get("duration") or 0.0)
-    bookmarks = body.get("questionBookmarks") or []
+    if not isinstance(body, dict):
+        body = {}
+    raw_duration = body.get("durationSeconds")
+    if raw_duration is None:
+        raw_duration = body.get("duration")
+    try:
+        duration = max(0.0, float(raw_duration or 0.0))
+    except (TypeError, ValueError):
+        duration = 0.0
+    raw_bookmarks = body.get("questionBookmarks")
+    bookmarks = raw_bookmarks if isinstance(raw_bookmarks, list) else []
 
     res = recording_service.finalize_recording(session_id, duration, bookmarks)
     return jsonify(res), 200 if res.get("success") else 400
 
 
 @interview_bp.route("/api/interview/<session_id>/recording/stream", methods=["GET"])
+@require_session_access
 def stream_interview_recording(session_id):
     """Streams the recorded interview video with HTTP 206 Range request support for seeking."""
     from app.services import recording_service

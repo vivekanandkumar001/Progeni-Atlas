@@ -216,7 +216,7 @@ export default function PricingPage() {
 
           <h1 className="text-3xl sm:text-5xl font-black text-ink tracking-tight leading-[1.1]">
             Pocket-Friendly Practice Packs for{' '}
-            <span className="bg-gradient-to-r from-accent-blue via-cyan-500 to-indigo-600 bg-clip-text text-transparent">
+            <span className="bg-gradient-to-r from-accent-blue via-accent-cyan to-accent-indigo bg-clip-text text-transparent">
               Every Candidate
             </span>
           </h1>
@@ -241,7 +241,7 @@ export default function PricingPage() {
                     : 'text-ink-muted hover:text-ink'
                 }`}
               >
-                <Sparkles className="w-4 h-4 text-accent-cyan" />
+                <Sparkles className={`w-4 h-4 ${audience === 'candidate' ? 'text-white' : 'text-accent-cyan'}`} />
                 <span>{candidateTabLabel}</span>
               </button>
               <button
@@ -253,7 +253,7 @@ export default function PricingPage() {
                     : 'text-ink-muted hover:text-ink'
                 }`}
               >
-                <Building2 className="w-4 h-4 text-accent-indigo" />
+                <Building2 className={`w-4 h-4 ${audience === 'recruiter' ? 'text-white' : 'text-accent-indigo'}`} />
                 <span>Recruiter &amp; Team Packs</span>
               </button>
             </div>
@@ -325,7 +325,7 @@ export default function PricingPage() {
                     <ul className="space-y-2.5">
                       {plan.features.map((feat, idx) => (
                         <li key={idx} className="flex items-start gap-2 text-xs text-ink-muted">
-                          <Check className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
+                          <Check className="w-4 h-4 text-accent-emerald shrink-0 mt-0.5" />
                           <span className="leading-snug">{feat}</span>
                         </li>
                       ))}
@@ -337,7 +337,7 @@ export default function PricingPage() {
                   href={plan.buttonHref}
                   className={`w-full py-3 rounded-xl text-center text-xs sm:text-sm font-bold transition-all shadow-sm flex items-center justify-center gap-2 cursor-pointer ${
                     plan.popular
-                      ? 'bg-gradient-to-r from-cyan-500 via-blue-600 to-indigo-600 text-white shadow-cyan-500/20 hover:brightness-110'
+                      ? 'bg-gradient-to-r from-sky-700 via-blue-600 to-indigo-600 text-white shadow-cyan-500/20 hover:brightness-110'
                       : 'border border-accent-blue text-accent-blue hover:bg-surface-2'
                   }`}
                 >
@@ -352,7 +352,7 @@ export default function PricingPage() {
           <div className="mt-14 p-6 sm:p-8 rounded-xl border border-cyan-500/30 bg-gradient-to-br from-cyan-500/5 via-surface to-surface-deep shadow-sm flex flex-col md:flex-row items-center justify-between gap-6">
             <div className="space-y-2 text-center md:text-left">
               <div className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-accent-cyan">
-                <ShieldCheck className="w-4 h-4 text-cyan-500" />
+                <ShieldCheck className="w-4 h-4 text-accent-cyan" />
                 <span>100% Student Friendly · No Hidden Charges</span>
               </div>
               <h2 className="text-xl font-bold text-ink">

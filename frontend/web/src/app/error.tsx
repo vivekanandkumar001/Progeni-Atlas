@@ -35,7 +35,7 @@ export default function RootError({
         </p>
 
         {error?.digest ? (
-          <p className="mt-4 text-[11px] uppercase tracking-wide text-ink-muted/70">
+          <p className="mt-4 text-[11px] uppercase tracking-wide text-ink-faint">
             Reference: {error.digest}
           </p>
         ) : null}

@@ -300,7 +300,7 @@ export default function Home() {
             <h1 className="max-w-2xl text-4xl font-black tracking-tight text-ink sm:text-5xl lg:text-6xl lg:leading-[1.06]">
               Face your AI interview
               <br />
-              <span className="bg-gradient-to-r from-cyan-400 via-sky-400 to-indigo-400 bg-clip-text text-transparent">
+              <span className="bg-gradient-to-r from-accent-cyan via-accent-blue to-accent-indigo bg-clip-text text-transparent">
                 before it&apos;s real.
               </span>
             </h1>
@@ -313,7 +313,7 @@ export default function Home() {
             <div className="mt-8 flex flex-col gap-3.5 sm:flex-row items-stretch sm:items-center">
               <Link
                 href="/register"
-                className="sheen-sweeper group relative inline-flex items-center justify-center gap-2.5 rounded-xl bg-gradient-to-r from-cyan-500 via-sky-500 to-indigo-600 px-7 py-4 text-sm font-bold text-white shadow-lg shadow-cyan-500/25 transition-all duration-300 hover:brightness-110 hover:shadow-cyan-500/35 hover:scale-[1.02] active:scale-[0.98]"
+                className="sheen-sweeper group relative inline-flex items-center justify-center gap-2.5 rounded-xl bg-gradient-to-r from-sky-700 via-blue-600 to-indigo-600 px-7 py-4 text-sm font-bold text-white shadow-lg shadow-cyan-500/25 transition-all duration-300 hover:brightness-110 hover:shadow-cyan-500/35 hover:scale-[1.02] active:scale-[0.98]"
               >
                 <span>Start Free Interview</span>
                 </Link>
@@ -357,7 +357,7 @@ export default function Home() {
                   <div>
                     <p className="text-[11px] font-bold uppercase tracking-wider text-accent-cyan">Autonomous Technical Interviews</p>
                     <p className="text-xs font-semibold text-ink">
-                      <strong className="font-extrabold text-sm text-cyan-500">Real-Time</strong> Voice, Live Code &amp; Proctoring
+                      <strong className="font-extrabold text-sm text-accent-cyan">Real-Time</strong> Voice, Live Code &amp; Proctoring
                     </p>
                   </div>
                 </div>
@@ -663,7 +663,7 @@ export default function Home() {
             <div className="rounded-xl bg-surface p-4 font-mono text-xs text-ink shadow-inner">
               <span className="text-accent-cyan font-bold">AI:</span> &quot;How would you handle cache stampede if 10k workers query the same key?&quot;
               <br /><br />
-              <span className="text-purple-500 font-bold">AI analysis:</span> Foundation verified → testing mutex locking &amp; probabilistic early expiration.
+              <span className="text-accent-violet font-bold">AI analysis:</span> Foundation verified → testing mutex locking &amp; probabilistic early expiration.
             </div>
           </div>
         </div>
@@ -819,14 +819,14 @@ export default function Home() {
                 }`}
               >
                 {plan.popular && (
-                  <span className="absolute -top-3 left-6 rounded-full bg-gradient-to-r from-cyan-400 to-indigo-500 px-3 py-1 text-[10px] font-black uppercase tracking-wider text-slate-950 shadow-md">
+                  <span className="absolute -top-3 left-6 rounded-full bg-gradient-to-r from-sky-700 to-indigo-600 px-3 py-1 text-[10px] font-black uppercase tracking-wider text-white shadow-md">
                     Most Popular
                   </span>
                 )}
                 <div>
                   <div className="flex items-center justify-between">
                     <h3 className="text-lg font-bold text-ink">{plan.name}</h3>
-                    <span className="text-[11px] font-mono font-bold px-2 py-0.5 rounded-md bg-cyan-500/10 text-cyan-600 border border-cyan-500/20">
+                    <span className="text-[11px] font-mono font-bold px-2 py-0.5 rounded-md bg-cyan-500/10 text-accent-cyan border border-cyan-500/20">
                       {plan.credits}
                     </span>
                   </div>
@@ -851,7 +851,7 @@ export default function Home() {
                   href={plan.href}
                   className={`mt-8 block rounded-xl px-4 py-3 text-center text-xs font-bold transition-all duration-300 ${
                     plan.popular
-                      ? 'sheen-sweeper bg-gradient-to-r from-cyan-500 to-indigo-600 text-white shadow-md shadow-cyan-500/25 hover:brightness-110'
+                      ? 'sheen-sweeper bg-gradient-to-r from-sky-700 to-indigo-600 text-white shadow-md shadow-cyan-500/25 hover:brightness-110'
                       : 'border border-line bg-surface-2 text-ink hover:bg-surface-3 hover:border-cyan-500/40 hover:text-accent-cyan'
                   }`}
                 >
@@ -875,7 +875,7 @@ export default function Home() {
         <div className="sakshaat-grid" />
         <div className="absolute inset-0 bg-radial from-cyan-500/15 via-transparent to-transparent pointer-events-none anim-drift-a" />
         <div className="relative mx-auto max-w-3xl">
-          <span className="text-xs font-bold uppercase tracking-[0.2em] text-accent-cyan">Progeni Atlas</span>
+          <span className="text-xs font-bold uppercase tracking-[0.2em] text-inverse-cyan">Progeni Atlas</span>
           <h2 className="mt-3 text-3xl font-black sm:text-4xl">Ready to transform your technical interviews?</h2>
           <p className="mx-auto mt-4 max-w-xl text-sm leading-6 text-inverse-ink-muted">
             Conduct intelligent two-way AI interviews, evaluate technical problem solving and generate structured candidate dossiers.
@@ -883,7 +883,7 @@ export default function Home() {
           <div className="mt-8 flex flex-col justify-center gap-3.5 sm:flex-row">
             <Link
               href="/register"
-              className="sheen-sweeper rounded-xl bg-gradient-to-r from-cyan-500 to-indigo-500 px-7 py-3.5 text-sm font-bold text-white shadow-lg shadow-cyan-500/25 transition hover:brightness-110"
+              className="sheen-sweeper rounded-xl bg-gradient-to-r from-sky-700 to-indigo-600 px-7 py-3.5 text-sm font-bold text-white shadow-lg shadow-cyan-500/25 transition hover:brightness-110"
             >
               Get Started Free 
             </Link>

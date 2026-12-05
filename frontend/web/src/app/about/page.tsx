@@ -175,13 +175,13 @@ export default function AboutPage() {
                     <p className="text-ink">Resume + Target Role competencies extracted into structured evaluation rubrics.</p>
                   </div>
                   <div className="p-4 rounded-xl bg-surface">
-                    <p className="font-bold text-indigo-500 uppercase text-[10px] tracking-wider mb-1">
+                    <p className="font-bold text-accent-indigo uppercase text-[10px] tracking-wider mb-1">
                       Two-Way Audio/Video Dialog
                     </p>
                     <p className="text-ink">Real-time candidate vocal answers trigger intelligent follow-ups on system trade-offs.</p>
                   </div>
                   <div className="p-4 rounded-xl bg-surface">
-                    <p className="font-bold text-emerald-500 uppercase text-[10px] tracking-wider mb-1">
+                    <p className="font-bold text-accent-emerald uppercase text-[10px] tracking-wider mb-1">
                       Evidence-Linked Feedback
                     </p>
                     <p className="text-ink">Granular scoring backed by automated unit test results and audio transcript evidence.</p>
@@ -220,7 +220,7 @@ export default function AboutPage() {
             </div>
 
             <div className="p-6 sm:p-8 rounded-2xl bg-surface border border-line shadow-xs space-y-4">
-              <div className="w-12 h-12 rounded-2xl bg-cyan-500/10 text-cyan-600 flex items-center justify-center">
+              <div className="w-12 h-12 rounded-2xl bg-cyan-500/10 text-accent-cyan flex items-center justify-center">
                 <Lock className="w-6 h-6" />
               </div>
               <h3 className="text-lg font-bold text-ink">Disclosed, minimal counters</h3>
@@ -285,7 +285,7 @@ export default function AboutPage() {
       <section className="py-16 bg-gradient-to-r from-[#072448] via-[#0c3666] to-[#185adb] text-white">
         <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 text-center space-y-6">
           <h2 className="text-3xl sm:text-4xl font-black">Ready to practice your technical interview?</h2>
-          <p className="text-ink text-sm sm:text-base max-w-xl mx-auto">
+          <p className="text-inverse-ink-muted text-sm sm:text-base max-w-xl mx-auto">
             Take a simulated interview drill right now, test your live coding skills, and get instant detailed feedback.
           </p>
           <div className="flex flex-wrap justify-center gap-4 pt-2">

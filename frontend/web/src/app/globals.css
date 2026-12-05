@@ -25,16 +25,16 @@
   --ink: #0f172a;        /* Slate 900 - Primary headings and key metrics */
   --ink-2: #1e293b;      /* Slate 800 - Secondary headings */
   --ink-muted: #475569;  /* Slate 600 - High-contrast body text */
-  --ink-faint: #64748b;  /* Slate 500 - Metadata, timestamps, captions */
+  --ink-faint: #526075;  /* Slate 500/600 - Accessible metadata, timestamps, captions (>=4.5:1 on all light surfaces) */
 
-  /* Progeni Atlas Royal Blue & Semantic Accents */
-  --accent-blue: #2563eb;
-  --accent-blue-hover: #1d4ed8;
-  --accent-cyan: #0284c7;
+  /* Progeni Atlas Royal Blue & Semantic Accents (WCAG AA on light & tinted badges) */
+  --accent-blue: #1d4ed8;
+  --accent-blue-hover: #1e40af;
+  --accent-cyan: #0369a1;
   --accent-indigo: #4f46e5;
-  --accent-emerald: #059669;
-  --accent-rose: #e11d48;
-  --accent-amber: #d97706;
+  --accent-emerald: #047857;
+  --accent-rose: #be123c;
+  --accent-amber: #b45309;
   --accent-violet: #7c3aed;
 
   /* Translucent chrome */
@@ -83,7 +83,7 @@
   --ink: #f1f5f9;         /* Slate 100 — readable on dark canvas */
   --ink-2: #e2e8f0;
   --ink-muted: #94a3b8;   /* slate-400 on slate-900 ≈ 7.4:1 */
-  --ink-faint: #7d8da5;   /* slate-500/light caption tone */
+  --ink-faint: #94a3b8;   /* >= 5.7:1 on slate-800/900 */
 
   --accent-blue: #60a5fa;
   --accent-blue-hover: #3b82f6;
@@ -130,7 +130,7 @@
   --inverse-line-strong: #475569;
   --inverse-ink: #f8fafc;
   --inverse-ink-muted: #cbd5e1;
-  --inverse-ink-faint: #64748b;
+  --inverse-ink-faint: #94a3b8;
   --inverse-cyan: #38bdf8;
   --inverse-emerald: #34d399;
   --inverse-rose: #fb7185;

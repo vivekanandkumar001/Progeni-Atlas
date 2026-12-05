@@ -166,9 +166,14 @@ def execute(
     status = res.get("status") or {}
     status_id = status.get("id") if isinstance(status, dict) else None
     logger.info("[Judge0] status=%s lang=%s %dms", status_id, language_id, duration_ms)
+    stderr_text = (
+        _b64decode_text(res.get("stderr"))
+        or _b64decode_text(res.get("compile_output"))
+        or _b64decode_text(res.get("message"))
+    )
     return Judge0Result(
         stdout=_b64decode_text(res.get("stdout")),
-        stderr=_b64decode_text(res.get("stderr")),
+        stderr=stderr_text,
         status_id=status_id,
         time_s=res.get("time"),
         memory_kb=res.get("memory"),

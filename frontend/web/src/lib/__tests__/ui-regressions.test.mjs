@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { NextRequest } from 'next/server';
+import { proxy } from '../../proxy.ts';
 
 const readSrc = (relativePath) =>
   readFileSync(fileURLToPath(new URL(`../../${relativePath}`, import.meta.url)), 'utf8');
@@ -14,6 +16,7 @@ const career = readSrc('app/career/page.tsx');
 const onboarding = readSrc('app/candidate/onboarding/page.tsx');
 const roomPage = readSrc('app/candidate/interview/[id]/room/page.tsx');
 const interviewerSpeech = readSrc('lib/hooks/useInterviewerSpeech.ts');
+const brandLogo = readSrc('components/common/BrandLogo.tsx');
 
 test('pricing Buy CTAs open checkout with the selected pack and use plain copy', () => {
   assert.match(pricing, /candidate\/wallet\?pack=/);
@@ -64,4 +67,23 @@ test('TTS RAM cache is voice scoped and turn events are measurable', () => {
   assert.match(interviewerSpeech, /tts:\$\{textHash\}:\$\{effectiveVoice\}/);
   assert.doesNotMatch(interviewerSpeech, /logAudioEvent = \(_event: string, _details/);
   assert.match(interviewerSpeech, /__progeniAudioTimeline/);
+});
+
+test('proxy lets unknown public paths pass through for 404 while redirecting protected routes to /login', async () => {
+  const unknownRes = await proxy(new NextRequest('https://atlas.progeni.live/nonexistent-xyz'));
+  assert.equal(unknownRes.headers.get('location'), null);
+  assert.equal(unknownRes.headers.get('x-middleware-next'), '1');
+
+  for (const protectedPath of ['/candidate/dashboard', '/recruiter/dashboard', '/super-admin', '/admin']) {
+    const res = await proxy(new NextRequest(`https://atlas.progeni.live${protectedPath}`));
+    const location = res.headers.get('location');
+    assert.ok(location, `expected redirect for ${protectedPath}`);
+    const parsed = new URL(location);
+    assert.equal(parsed.pathname, '/login');
+    assert.equal(parsed.searchParams.get('next'), protectedPath);
+  }
+});
+
+test('BrandLogo does not set aria-label="progeni.live" excluding visible badge text', () => {
+  assert.doesNotMatch(brandLogo, /aria-label="progeni\.live"/);
 });

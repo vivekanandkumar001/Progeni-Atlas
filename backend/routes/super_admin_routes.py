@@ -3752,6 +3752,49 @@ def super_admin_ll144_notice_preview():
         return jsonify({"success": False, "error": generic_500(e)}), 500
 
 
+def _parse_numeric_score(val) -> float | None:
+    """Safely coerce a score field (int/float/numeric-string) to float, or None if invalid."""
+    if val is None or isinstance(val, bool):
+        return None
+    if isinstance(val, (int, float)):
+        return float(val)
+    if isinstance(val, str):
+        cleaned = val.strip()
+        if not cleaned:
+            return None
+        try:
+            return float(cleaned)
+        except ValueError:
+            return None
+    return None
+
+
+def _aggregate_bias_stats_python(db, group_field: str) -> list[dict]:
+    """Python fallback aggregation when MongoDB .aggregate() is unavailable (e.g. unit test mocks)."""
+    docs = list(db.interview_sessions.find(
+        {"status": {"$in": ["completed", "evaluated"]}},
+        {"total_score": 1, "score": 1, "recommendation": 1, group_field: 1, "status": 1},
+    ))
+    buckets: dict[str, dict] = {}
+    for doc in docs:
+        if doc.get("status") not in ("completed", "evaluated"):
+            continue
+        grp_key = str(doc.get(group_field) or "General Pool")
+        bucket = buckets.setdefault(grp_key, {"_id": grp_key, "total": 0, "selected": 0})
+        bucket["total"] += 1
+        t_score = _parse_numeric_score(doc.get("total_score"))
+        s_score = _parse_numeric_score(doc.get("score"))
+        rec = str(doc.get("recommendation") or "").strip().upper()
+        is_selected = (
+            (t_score is not None and t_score >= 70)
+            or (s_score is not None and s_score >= 70)
+            or rec in ("STRONG_HIRE", "HIRE")
+        )
+        if is_selected:
+            bucket["selected"] += 1
+    return list(buckets.values())
+
+
 @super_admin_bp.route("/api/super-admin/data-governance/bias-audit", methods=["GET"])
 @super_admin_bp.route("/api/super-admin/bias-audit-extract", methods=["GET"])
 @require_super_admin
@@ -3777,10 +3820,9 @@ def super_admin_bias_audit_extract():
                     "$sum": {
                         "$cond": [
                             {"$or": [
-                                {"$gte": ["$total_score", 70]},
-                                {"$gte": ["$score", 70]},
-                                {"$eq": ["$recommendation", "STRONG_HIRE"]},
-                                {"$eq": ["$recommendation", "HIRE"]}
+                                {"$gte": [{"$convert": {"input": "$total_score", "to": "double", "onError": None, "onNull": None}}, 70]},
+                                {"$gte": [{"$convert": {"input": "$score", "to": "double", "onError": None, "onNull": None}}, 70]},
+                                {"$in": ["$recommendation", ["STRONG_HIRE", "HIRE", "strong_hire", "hire"]]}
                             ]},
                             1,
                             0
@@ -3789,14 +3831,20 @@ def super_admin_bias_audit_extract():
                 }
             }}
         ]
-        group_stats = list(db.interview_sessions.aggregate(pipeline)) if completed > 0 else []
+        if completed > 0:
+            try:
+                group_stats = list(db.interview_sessions.aggregate(pipeline))
+            except (AttributeError, NotImplementedError):
+                group_stats = _aggregate_bias_stats_python(db, group_field)
+        else:
+            group_stats = []
 
         max_selection_rate = 0.0
         table = []
-        for g in group_stats:
-            grp_name = str(g.get("_id") or "General Pool")
-            tot = int(g.get("total", 0))
-            sel = int(g.get("selected", 0))
+        for grp in group_stats:
+            grp_name = str(grp.get("_id") or "General Pool")
+            tot = max(0, int(grp.get("total") or 0))
+            sel = max(0, min(tot, int(grp.get("selected") or 0)))
             sel_rate = round(sel / tot, 3) if tot > 0 else 0.0
             if sel_rate > max_selection_rate:
                 max_selection_rate = sel_rate
@@ -3867,29 +3915,60 @@ def super_admin_data_deletion_fulfill(request_id):
 
         deleted = {"proctoring_events": 0, "resume_vectors": 0, "sessions_redacted": 0, "recordings_purged": 0}
         if user_id:
-            deleted["proctoring_events"] = db.proctoring_events.delete_many({"candidate_id": user_id}).deleted_count
             deleted["resume_vectors"] = db.resume_vectors.delete_many({"candidate_id": user_id}).deleted_count
-            if email or user_id:
-                query = {"$or": [{"candidate_email": email}, {"candidate_id": user_id}]} if email else {"candidate_id": user_id}
-                from app.services import recording_service
-                sessions = list(db.interview_sessions.find(query, {"id": 1, "session_id": 1}))
-                purged_rec_count = 0
-                for s in sessions:
-                    sid = s.get("session_id") or s.get("id")
-                    if sid:
-                        pres = recording_service.purge_session_recording(str(sid))
-                        if pres.get("purged"):
-                            purged_rec_count += 1
-                deleted["recordings_purged"] = purged_rec_count
+            or_clauses = [
+                {"candidate_id": user_id},
+                {"candidateId": user_id},
+                {"user_id": user_id},
+                {"userId": user_id},
+            ]
+            if email:
+                or_clauses.extend([
+                    {"candidate_email": email.lower()},
+                    {"candidateEmail": email.lower()},
+                ])
+            query = {"$or": or_clauses}
+            from app.services import recording_service
+            sessions = list(db.interview_sessions.find(query, {"_id": 1, "id": 1, "session_id": 1}))
+            purged_rec_count = 0
+            session_ids = []
+            for s in sessions:
+                sid = s.get("session_id") or s.get("id") or s.get("_id")
+                if sid:
+                    sid_str = str(sid)
+                    session_ids.append(sid_str)
+                    pres = recording_service.purge_session_recording(sid_str)
+                    if pres.get("purged"):
+                        purged_rec_count += 1
+            deleted["recordings_purged"] = purged_rec_count
 
-                res = db.interview_sessions.update_many(
-                    query,
-                    {"$set": {"candidate_email": "[deleted-on-request]", "candidate_name": "[deleted-on-request]",
-                              "full_name": "[deleted-on-request]", "phone": "[deleted-on-request]",
-                              "recording_status": "purged_by_request", "playback_url": None, "recording_url": None,
-                              "history": []}},
-                )
-                deleted["sessions_redacted"] = res.modified_count
+            proctoring_query = (
+                {"$or": [{"candidate_id": user_id}, {"session_id": {"$in": session_ids}}]}
+                if session_ids else {"candidate_id": user_id}
+            )
+            deleted["proctoring_events"] = db.proctoring_events.delete_many(proctoring_query).deleted_count
+
+            res = db.interview_sessions.update_many(
+                query,
+                {"$set": {
+                    "candidate_email": "[deleted-on-request]",
+                    "candidateEmail": "[deleted-on-request]",
+                    "candidate_name": "[deleted-on-request]",
+                    "candidateName": "[deleted-on-request]",
+                    "full_name": "[deleted-on-request]",
+                    "fullName": "[deleted-on-request]",
+                    "phone": "[deleted-on-request]",
+                    "candidate_phone": "[deleted-on-request]",
+                    "candidatePhone": "[deleted-on-request]",
+                    "resume_summary": "[deleted-on-request]",
+                    "whiteboard_snapshot": None,
+                    "recording_status": "purged_by_request",
+                    "playback_url": None,
+                    "recording_url": None,
+                    "history": [],
+                }},
+            )
+            deleted["sessions_redacted"] = res.modified_count
 
         db.candidate_data_deletion_requests.update_one(
             {"id": request_id},

@@ -188,7 +188,7 @@ export default function ServicesPage() {
 
           <h1 className="text-4xl sm:text-5xl lg:text-6xl font-black tracking-tight leading-[1.08] text-ink">
             End-to-End Solutions for{' '}
-            <span className="bg-gradient-to-r from-accent-blue via-cyan-500 to-indigo-600 bg-clip-text text-transparent">
+            <span className="bg-gradient-to-r from-accent-blue via-accent-cyan to-accent-indigo bg-clip-text text-transparent">
               Modern Technical Assessment
             </span>
           </h1>
@@ -201,7 +201,7 @@ export default function ServicesPage() {
           <div className="pt-2 flex flex-wrap justify-center gap-3">
             <Link
               href="/pricing"
-              className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-cyan-500 to-indigo-600 px-6 py-3.5 text-sm font-bold text-white shadow-lg shadow-cyan-500/20 hover:brightness-110 transition-all"
+              className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-sky-700 to-indigo-600 px-6 py-3.5 text-sm font-bold text-white shadow-lg shadow-cyan-500/20 hover:brightness-110 transition-all"
             >
               View Pricing &amp; Plans <ArrowRight className="h-4 w-4" />
             </Link>
@@ -371,7 +371,7 @@ export default function ServicesPage() {
         <div className="sakshaat-grid" />
         <div aria-hidden className="absolute inset-0 bg-radial from-cyan-500/15 via-transparent to-transparent anim-drift-a pointer-events-none" />
         <div className="relative mx-auto max-w-2xl space-y-4">
-          <span className="text-xs font-bold uppercase tracking-[0.2em] text-accent-cyan">Progeni Atlas</span>
+          <span className="text-xs font-bold uppercase tracking-[0.2em] text-inverse-cyan">Progeni Atlas</span>
           <h2 className="text-3xl font-black sm:text-4xl">Run every technical interview from one link</h2>
           <p className="mx-auto max-w-md text-sm leading-6 text-inverse-ink-muted">
             Create your workspace in under a minute and send your first interview invite today.
@@ -379,7 +379,7 @@ export default function ServicesPage() {
           <div className="pt-2 flex flex-col justify-center gap-3 sm:flex-row">
             <Link
               href="/register"
-              className="sheen-sweeper rounded-xl bg-gradient-to-r from-cyan-500 to-indigo-500 px-7 py-3 text-sm font-bold text-white shadow-lg shadow-cyan-500/25 hover:brightness-110 transition-all"
+              className="sheen-sweeper rounded-xl bg-gradient-to-r from-sky-700 to-indigo-600 px-7 py-3 text-sm font-bold text-white shadow-lg shadow-cyan-500/25 hover:brightness-110 transition-all"
             >
               Get Started Free
             </Link>

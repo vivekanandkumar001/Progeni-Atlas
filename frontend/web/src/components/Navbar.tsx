@@ -556,8 +556,9 @@ export const Navbar: React.FC = () => {
           <div className="relative w-full max-w-lg rounded-xl bg-surface  border border-line  p-6 sm:p-8 shadow-2xl">
             <button
               type="button"
+              aria-label="Close contact dialog"
               onClick={() => setContactModalOpen(false)}
-              className="absolute top-5 right-5 p-2 rounded-full text-ink-muted hover:text-ink-muted  hover:bg-surface-2  transition-colors"
+              className="absolute top-5 right-5 p-2 rounded-full text-ink-muted hover:text-ink  hover:bg-surface-2  transition-colors"
             >
               <X className="w-5 h-5" />
             </button>

@@ -9,6 +9,8 @@ os.makedirs(RECORDINGS_DIR, exist_ok=True)
 
 def _safe_session_id(session_id: str) -> str:
     """Sanitize session_id to prevent path traversal."""
+    if session_id is None:
+        return ""
     return re.sub(r"[^a-zA-Z0-9_\-]", "", str(session_id).strip())
 
 
@@ -18,10 +20,20 @@ def save_recording_chunk(session_id: str, chunk_index: int, chunk_bytes: bytes) 
     if not clean_id or not chunk_bytes:
         return {"success": False, "error": "Invalid session_id or empty chunk payload"}
 
-    parts_dir = os.path.join(RECORDINGS_DIR, f"{clean_id}_parts")
+    try:
+        idx = int(chunk_index)
+    except (TypeError, ValueError):
+        return {"success": False, "error": "Invalid chunk_index"}
+    if idx < 0:
+        return {"success": False, "error": "Invalid negative chunk_index"}
+
+    base_dir = os.path.abspath(RECORDINGS_DIR)
+    parts_dir = os.path.abspath(os.path.join(base_dir, f"{clean_id}_parts"))
+    if not parts_dir.startswith(base_dir + os.sep):
+        return {"success": False, "error": "Invalid recording path"}
     os.makedirs(parts_dir, exist_ok=True)
 
-    chunk_filename = f"part_{int(chunk_index):05d}.webm"
+    chunk_filename = f"part_{idx:05d}.webm"
     chunk_path = os.path.join(parts_dir, chunk_filename)
 
     with open(chunk_path, "wb") as f:
@@ -29,7 +41,7 @@ def save_recording_chunk(session_id: str, chunk_index: int, chunk_bytes: bytes) 
 
     return {
         "success": True,
-        "chunkIndex": chunk_index,
+        "chunkIndex": idx,
         "bytesWritten": len(chunk_bytes),
         "chunkPath": chunk_filename
     }
@@ -74,7 +86,7 @@ def finalize_recording(session_id: str, duration_seconds: float = 0.0, question_
 
     # Persist in MongoDB
     try:
-        from app.database import get_mongo_db
+        from core.db import get_mongo_db
         db = get_mongo_db()
         if db is not None:
             update_data = {
@@ -140,13 +152,15 @@ def stream_recording_response(session_id: str, range_header: str | None = None) 
         resp = Response(generate(), status=200, mimetype=mime_type)
         resp.headers["Content-Length"] = str(file_size)
         resp.headers["Accept-Ranges"] = "bytes"
-        resp.headers["Cache-Control"] = "public, max-age=3600"
+        resp.headers["Cache-Control"] = "private, max-age=3600"
         return resp
 
     # Parse byte range header, e.g. "bytes=0-1048575"
     range_match = re.search(r"bytes=(\d+)-(\d*)", range_header)
     if not range_match:
-        return Response("Invalid range request", status=416)
+        resp = Response("Invalid range request", status=416)
+        resp.headers["Content-Range"] = f"bytes */{file_size}"
+        return resp
 
     start = int(range_match.group(1))
     end = int(range_match.group(2)) if range_match.group(2) else file_size - 1
@@ -173,7 +187,7 @@ def stream_recording_response(session_id: str, range_header: str | None = None) 
     resp.headers["Content-Range"] = f"bytes {start}-{end}/{file_size}"
     resp.headers["Content-Length"] = str(length)
     resp.headers["Accept-Ranges"] = "bytes"
-    resp.headers["Cache-Control"] = "public, max-age=3600"
+    resp.headers["Cache-Control"] = "private, max-age=3600"
     return resp
 
 
@@ -187,13 +201,14 @@ def purge_session_recording(session_id: str) -> dict:
         return {"success": False, "error": "Invalid session ID", "purged": False}
 
     deleted_count = 0
-    final_path = os.path.join(RECORDINGS_DIR, f"{clean_id}.webm")
-    if os.path.exists(final_path):
-        try:
-            os.remove(final_path)
-            deleted_count += 1
-        except Exception as e:
-            print(f"[RecordingService] Error removing final recording {final_path}: {e}")
+    for ext in ("webm", "mp4"):
+        final_path = os.path.join(RECORDINGS_DIR, f"{clean_id}.{ext}")
+        if os.path.exists(final_path):
+            try:
+                os.remove(final_path)
+                deleted_count += 1
+            except Exception as e:
+                print(f"[RecordingService] Error removing final recording {final_path}: {e}")
 
     parts_dir = os.path.join(RECORDINGS_DIR, f"{clean_id}_parts")
     if os.path.exists(parts_dir):

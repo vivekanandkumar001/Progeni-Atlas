@@ -25,7 +25,6 @@ export const BrandLogo: React.FC<BrandLogoProps> = ({
       href={href}
       className={`inline-flex items-center gap-2.5 sm:gap-3 group cursor-pointer select-none whitespace-nowrap shrink-0 ${className}`}
       title="progeni.live — Autonomous AI Interviews"
-      aria-label="progeni.live"
     >
       {/* progeni.live monogram emblem */}
       <div className="relative flex h-9 w-9 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-xl shadow-sm transition-all duration-200 group-hover:scale-105">
@@ -50,13 +49,17 @@ export const BrandLogo: React.FC<BrandLogoProps> = ({
         </svg>
       </div>
 
+      {hideTextOnMobile && (
+        <span className="sr-only sm:hidden">progeni.live {badge || 'AI'}</span>
+      )}
+
       {/* Wordmark — progeni.live */}
       <div className={`${hideTextOnMobile ? 'hidden sm:flex' : 'flex'} items-center gap-1.5 whitespace-nowrap`}>
         <span className="text-xl sm:text-2xl font-extrabold tracking-tight font-sans whitespace-nowrap flex items-baseline">
           <span className="text-ink">progeni</span>
           <span className="text-accent-blue">.live</span>
         </span>
-
+        {' '}
         {/* AI Tech Pill Badge */}
         <span className="inline-flex items-center text-[10px] font-mono font-bold uppercase tracking-wider px-2 py-0.5 rounded-md bg-accent-blue/10 text-accent-blue border border-accent-blue/30 ml-0.5 whitespace-nowrap">
           {badge || 'AI'}
