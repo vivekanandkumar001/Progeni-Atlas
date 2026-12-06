@@ -23,7 +23,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from app.services import code_execution_service, recording_service  # noqa: E402
 from core import security as core_security  # noqa: E402
-from routes import candidate_routes, interview_routes, super_admin_routes  # noqa: E402
+from routes import billing_routes, candidate_routes, interview_routes, super_admin_routes  # noqa: E402
 from sandbox import judge0_client  # noqa: E402
 
 
@@ -588,18 +588,31 @@ def test_code_execution_sandbox_mode_and_production_warning(monkeypatch, caplog)
     monkeypatch.setattr(code_execution_service, "_authenticate_request", lambda: (None, None))
     monkeypatch.setattr(judge0_client, "BASE_URL", "")
     monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.delenv("ALLOW_HOST_CODE_FALLBACK", raising=False)
 
     app = Flask(__name__)
+    # Production without JUDGE0_URL and without explicit ALLOW_HOST_CODE_FALLBACK fails closed (503)
     with caplog.at_level("WARNING", logger="progeni_atlas.services.code_execution"):
         with app.test_request_context(json={"code": "print(123)", "language": "python", "mode": "custom"}):
             from flask import request as flask_req
             resp, code = code_execution_service.execute_sandbox_code("sess-mode-1", flask_req, lambda *a: {})
             payload = resp.get_json()
-            assert code == 200
-            assert payload["sandboxMode"] == "host_subprocess"
+            assert code == 503
+            assert payload["success"] is False
+            assert payload["sandboxMode"] == "blocked"
     assert any("JUDGE0_URL is not configured in production" in r.message for r in caplog.records)
 
+    # Explicit opt-in ALLOW_HOST_CODE_FALLBACK=true permits host_subprocess
+    monkeypatch.setenv("ALLOW_HOST_CODE_FALLBACK", "true")
+    with app.test_request_context(json={"code": "print(123)", "language": "python", "mode": "custom"}):
+        from flask import request as flask_req
+        resp, code = code_execution_service.execute_sandbox_code("sess-mode-1", flask_req, lambda *a: {})
+        payload = resp.get_json()
+        assert code == 200
+        assert payload["sandboxMode"] == "host_subprocess"
+
     # Judge0 active -> sandboxMode == "judge0"
+    monkeypatch.delenv("ALLOW_HOST_CODE_FALLBACK", raising=False)
     monkeypatch.setattr(judge0_client, "BASE_URL", "http://judge0.local")
     monkeypatch.setattr(
         judge0_client,
@@ -619,3 +632,32 @@ def test_code_execution_sandbox_mode_and_production_warning(monkeypatch, caplog)
         payload = resp.get_json()
         assert code == 200
         assert payload["sandboxMode"] == "judge0"
+
+
+def test_upi_auto_approve_fails_closed_by_default(monkeypatch):
+    monkeypatch.delenv("UPI_AUTO_APPROVE_MAX_INR", raising=False)
+    assert billing_routes._get_upi_auto_approve_max_inr() == 0.0
+    assert billing_routes.UPI_AUTO_APPROVE_MAX_INR == 0.0
+
+    monkeypatch.setenv("UPI_AUTO_APPROVE_MAX_INR", "invalid")
+    assert billing_routes._get_upi_auto_approve_max_inr() == 0.0
+
+    monkeypatch.setenv("UPI_AUTO_APPROVE_MAX_INR", "-500")
+    assert billing_routes._get_upi_auto_approve_max_inr() == 0.0
+
+    monkeypatch.setenv("UPI_AUTO_APPROVE_MAX_INR", "250")
+    assert billing_routes._get_upi_auto_approve_max_inr() == 250.0
+
+
+def test_ll144_notice_preview_makes_no_false_auditor_claim():
+    app = Flask(__name__)
+    with app.test_request_context("/api/super-admin/ll144/notice-preview?job_title=SDE&company=Acme"):
+        fn = super_admin_routes.super_admin_ll144_notice_preview.__wrapped__
+        resp, status = fn()
+        payload = resp.get_json()
+        assert status == 200
+        notice = payload["notice"]
+        assert "(independent auditor summary) is published" not in notice
+        assert "This notice complies with NYC Local Law 144" not in notice
+        assert "must procure and link their own annual independent third-party bias audit summary" in notice
+        assert "atlas.progeni.live/ai-transparency" in notice

@@ -391,8 +391,20 @@ def execute_sandbox_code(session_id: str, request_obj, problem_resolver_fn) -> t
                     "customInput": custom_input if run_mode == "custom" else None,
                 }), 200
 
-        # Subprocess execution for development or languages not on Judge0 list
+        # Subprocess execution for development/test or when explicitly opted in via ALLOW_HOST_CODE_FALLBACK=true
         _warn_if_production_judge0_unconfigured()
+        allow_host_fallback = (os.environ.get("ALLOW_HOST_CODE_FALLBACK") or "").strip().lower() in ("1", "true", "yes")
+        if _is_production_env() and not allow_host_fallback:
+            return jsonify({
+                "success": False,
+                "stdout": "",
+                "stderr": "Isolated Judge0 code sandbox is required in production (host subprocess fallback disabled).",
+                "executionTimeMs": 0,
+                "passedCount": 0,
+                "totalCount": 1,
+                "status": "Sandbox Unavailable",
+                "sandboxMode": "blocked",
+            }), 503
         if language in ("python", "py", "python3"):
             if run_mode == "custom":
                 exec_code = code

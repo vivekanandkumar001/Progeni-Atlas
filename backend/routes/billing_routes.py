@@ -286,12 +286,20 @@ MAYANK_UPI_KEY = (os.environ.get("UPI_GATEWAY_KEY") or "").strip()
 MAYANK_UPI_SECRET = (os.environ.get("UPI_GATEWAY_SECRET") or "").strip()
 MAYANK_UPI_VPA = os.environ.get("UPI_MERCHANT_VPA", "progeniatlas@ptaxis")
 MAYANK_UPI_PAYEE = os.environ.get("UPI_PAYEE_NAME", "Progeni Atlas")
-# Auto-approve UTR-verified recharges up to this INR amount when the gateway
-# is unreachable (fallback rainy-day path). Set UPI_AUTO_APPROVE_MAX_INR=0 to disable.
-try:
-    UPI_AUTO_APPROVE_MAX_INR = float(os.environ.get("UPI_AUTO_APPROVE_MAX_INR", "10000") or 10000)
-except (TypeError, ValueError):
-    UPI_AUTO_APPROVE_MAX_INR = 10000.0
+# Auto-approve UTR-verified recharges only when explicitly enabled via env
+# (UPI_AUTO_APPROVE_MAX_INR > 0). Fails closed at 0 by default to prevent
+# unverified 12-digit UTR credit abuse when the gateway is unreachable.
+def _get_upi_auto_approve_max_inr() -> float:
+    raw = os.environ.get("UPI_AUTO_APPROVE_MAX_INR")
+    if raw is None or str(raw).strip() == "":
+        return 0.0
+    try:
+        return max(0.0, float(raw))
+    except (TypeError, ValueError):
+        return 0.0
+
+
+UPI_AUTO_APPROVE_MAX_INR = _get_upi_auto_approve_max_inr()
 
 # ==============================================================================
 # RAZORPAY — hosted checkout (UPI/cards/netbanking) with signature + webhook verification
@@ -831,14 +839,19 @@ def submit_wallet_utr():
         # UTRs with a mandatory audit flag. If the gateway RESPONDED but has not marked
         # the order paid yet (payment pending / user hasn't paid), do NOT auto-approve.
         amount_inr_order = float(order_rec.get("amount_inr") or 0.0)
+        auto_approve_cap = (
+            UPI_AUTO_APPROVE_MAX_INR
+            if os.environ.get("UPI_AUTO_APPROVE_MAX_INR") is None
+            else _get_upi_auto_approve_max_inr()
+        )
 
         if (
-            UPI_AUTO_APPROVE_MAX_INR > 0
+            auto_approve_cap > 0
             and gateway_unreachable
             and utr.isdigit()
             and len(utr) == 12
             and amount_inr_order > 0
-            and amount_inr_order <= UPI_AUTO_APPROVE_MAX_INR
+            and amount_inr_order <= auto_approve_cap
         ):
             credits_added = _complete_paid_order(
                 db, order_rec, utr,

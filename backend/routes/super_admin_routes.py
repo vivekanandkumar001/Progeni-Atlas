@@ -3737,14 +3737,16 @@ def super_admin_ll144_notice_preview():
             f"The tool evaluates structured interview responses against the published role rubric; it does NOT make hiring decisions.\n"
             f"2. Qualifications measured: technical depth, system architecture reasoning, communication clarity, and structured problem solving "
             f"(see rubric at atlas.progeni.live).\n"
-            f"3. Selection-rate and bias-impact audit (independent auditor summary) is published at atlas.progeni.live/ai-transparency.\n"
+            f"3. Bias-monitoring disclosures, model limitations, and parity methodology are published at atlas.progeni.live/ai-transparency "
+            f"(employers subject to NYC Local Law 144 must procure and link their own annual independent third-party bias audit summary before NYC screening).\n"
             f"4. Alternative method available on request: write to support@progeni.live with 'ALTERNATIVE ASSESSMENT REQUEST' — "
             f"you may request an alternative selection process, and will not be disadvantaged for using it.\n"
             f"5. Accommodations: write to support@progeni.live with 'ACCOMMODATION REQUEST' with a brief description of your need; "
             f"we respond within 3 business days.\n"
             f"6. Recording notice: the interview is audio/video recorded and reviewed by a human before any decision. "
             f"Withdraw consent at any time (prospective) by clearing cookies / contacting support.\n\n"
-            f"This notice complies with NYC Local Law 144 (10-business-day advance notice), Illinois AI Video Interview Act, and EU AI Act Article 50."
+            f"Draft AEDT disclosure notice supporting Illinois AI Video Interview Act and EU AI Act Article 50 transparency workflows. "
+            f"Employers using this tool in NYC must pair this notice with an independent third-party bias audit under NYC Local Law 144 prior to deployment."
         )
         return jsonify({"success": True, "job_title": job_title, "company": company, "notice": notice}), 200
     except Exception as e:
