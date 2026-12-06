@@ -337,6 +337,7 @@ export function MediaSourceProvider({ sessionId, children }: MediaSourceProvider
     // If we already probed for this exact valid sessionId, skip duplicate probe
     if (probedSessionIdRef.current === sessionId) return;
     probedSessionIdRef.current = sessionId;
+    liveKitAuthFailedRef.current = false;
 
     probeAndRequestLocal();
   }, [sessionId, probeAndRequestLocal]);
@@ -523,6 +524,7 @@ export function MediaSourceProvider({ sessionId, children }: MediaSourceProvider
   // 3. Device Switching & Retries
   // ---------------------------------------------------------------------------
   const retryLocal = useCallback(async () => {
+    liveKitAuthFailedRef.current = false;
     if (streamRef.current) {
       streamRef.current.getTracks().forEach((track) => {
         try {
@@ -614,6 +616,7 @@ export function MediaSourceProvider({ sessionId, children }: MediaSourceProvider
   }, [stopAll]);
 
   const enableMediaAndAudio = useCallback(async (): Promise<boolean> => {
+    liveKitAuthFailedRef.current = false;
     await probeAndRequestLocal(undefined, undefined, true);
     const unlocked = await unlockAudio();
     return unlocked;

@@ -16,6 +16,8 @@ export interface InterviewQuestionAnswerPaneProps {
   practiceFeedback: string | null;
   stream: MediaStream | null;
   isMuted: boolean;
+  micTrackEnded?: boolean;
+  onReconnectMic?: () => void;
   answerFlowState: AnswerFlowState;
   playbackState: PlaybackState;
   canAnswer: boolean;
@@ -58,6 +60,8 @@ export const InterviewQuestionAnswerPane: React.FC<InterviewQuestionAnswerPanePr
   practiceFeedback,
   stream,
   isMuted,
+  micTrackEnded = false,
+  onReconnectMic,
   answerFlowState,
   playbackState,
   canAnswer,
@@ -169,7 +173,7 @@ export const InterviewQuestionAnswerPane: React.FC<InterviewQuestionAnswerPanePr
           {/* Microphone Status State Badge */}
           <span
             className={`px-2.5 py-0.5 rounded-full text-[11px] font-mono font-bold flex items-center gap-1.5 border shadow-sm ${
-              !stream
+              !stream || micTrackEnded
                 ? 'bg-amber-500/15 border-amber-500/40 text-accent-amber '
                 : isMuted
                 ? 'bg-rose-500/15 border-rose-500/40 text-accent-rose '
@@ -190,7 +194,7 @@ export const InterviewQuestionAnswerPane: React.FC<InterviewQuestionAnswerPanePr
           >
             <span
               className={`w-2 h-2 rounded-full ${
-                !stream
+                !stream || micTrackEnded
                   ? 'bg-amber-500'
                   : isMuted
                   ? 'bg-rose-500'
@@ -211,6 +215,8 @@ export const InterviewQuestionAnswerPane: React.FC<InterviewQuestionAnswerPanePr
             />
             {!stream
               ? 'Microphone Permission Required'
+              : micTrackEnded
+              ? 'Microphone Disconnected'
               : isMuted
               ? 'Muted'
               : answerFlowState === 'AI_SPEAKING' || playbackState === 'PLAYING'
@@ -220,7 +226,7 @@ export const InterviewQuestionAnswerPane: React.FC<InterviewQuestionAnswerPanePr
               : answerFlowState === 'EVALUATING'
               ? 'Evaluating your answer — Sarah usually takes 5–15s'
               : answerFlowState === 'SILENCE_PENDING'
-              ? `Silence detected — submitting in ${autoSubmitCountdown ?? 6}s`
+              ? `Silence detected — submitting in ${autoSubmitCountdown ?? 4}s`
               : answerFlowState === 'ANSWER_ACTIVE'
               ? 'Recording Answer (Listening)'
               : answerFlowState === 'LISTENING_FOR_ANSWER' && canAnswer
@@ -265,13 +271,33 @@ export const InterviewQuestionAnswerPane: React.FC<InterviewQuestionAnswerPanePr
             </div>
           )}
 
+        {micTrackEnded && (
+          <div
+            role="alert"
+            className="flex items-center justify-between gap-3 p-2.5 rounded-xl bg-amber-500/15 border border-amber-500/40 text-xs text-accent-amber"
+          >
+            <span>
+              Your microphone disconnected. Reconnect your mic to keep speaking, or type your answer below.
+            </span>
+            {onReconnectMic && (
+              <button
+                type="button"
+                onClick={onReconnectMic}
+                className="px-3 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs transition-colors shrink-0 cursor-pointer"
+              >
+                Reconnect Mic
+              </button>
+            )}
+          </div>
+        )}
+
         {/* Thinking & Silence Auto-Submit Reassurance Banner */}
         {autoSubmitPending && (
           <div className="flex items-center justify-between gap-3 p-3 rounded-xl bg-cyan-500/10 text-xs text-ink transition-all shadow-sm">
             <div className="flex items-center gap-2 min-w-0">
               <Clock className="w-4 h-4 text-accent-cyan shrink-0 animate-pulse" />
               <span className="truncate">
-                Natural pause detected. Wrapping up in <strong className="text-accent-cyan font-mono font-bold text-sm">{autoSubmitCountdown ?? 6}s</strong>.
+                Natural pause detected. Wrapping up in <strong className="text-accent-cyan font-mono font-bold text-sm">{autoSubmitCountdown ?? 4}s</strong>.
               </span>
             </div>
             <div className="flex items-center gap-2 shrink-0">
@@ -336,7 +362,7 @@ export const InterviewQuestionAnswerPane: React.FC<InterviewQuestionAnswerPanePr
                 cancelSilenceTimer();
               }}
               placeholder={
-                answerFlowState === 'ANSWER_ACTIVE' || isRecording || isSpeechRecognizing
+                !micTrackEnded && (answerFlowState === 'ANSWER_ACTIVE' || isRecording || isSpeechRecognizing)
                   ? 'Listening... your spoken words will appear here live...'
                   : 'Please record your answer, or type it here...'
               }
@@ -439,7 +465,7 @@ export const InterviewQuestionAnswerPane: React.FC<InterviewQuestionAnswerPanePr
           <p className="text-xs text-accent-cyan font-semibold mt-1 font-mono flex items-center gap-1.5">
             <span className="w-2 h-2 rounded-full bg-cyan-600 animate-ping inline-block" />
             <span>
-              Silence detected — submitting in {autoSubmitCountdown ?? 6}s... Speak or type to cancel.
+              Silence detected — submitting in {autoSubmitCountdown ?? 4}s... Speak or type to cancel.
             </span>
           </p>
         )}

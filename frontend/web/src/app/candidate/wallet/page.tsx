@@ -80,6 +80,7 @@ export default function CandidateWalletPage() {
   const [selectedPack, setSelectedPack] = useState<number | null>(null);
   const [customAmount, setCustomAmount] = useState<string>('');
   const [paymentMethod, setPaymentMethod] = useState<'upi' | 'card' | 'netbanking'>('upi');
+  const [razorpayConfigured, setRazorpayConfigured] = useState<boolean | null>(null);
   const [recharging, setRecharging] = useState(false);
   const [message, setMessage] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
 
@@ -134,7 +135,10 @@ export default function CandidateWalletPage() {
           const match = mapped.find(
             (p) => p.packName === packFromQuery || p.inr === requested || p.credits === requested
           );
-          if (match) setSelectedPack(match.credits);
+          if (match) {
+            setSelectedPack(match.credits);
+            setRechargeModalOpen(true);
+          }
         }
       } catch {
         if (isMounted) setPacksError('Credit packs could not be loaded. Please retry.');
@@ -225,6 +229,34 @@ export default function CandidateWalletPage() {
   useEffect(() => {
     void loadWallet();
   }, [loadWallet]);
+
+  // Preflight Razorpay availability so Card / Net Banking tabs reflect server config
+  // instead of triggering a failing 503 checkout request.
+  useEffect(() => {
+    let isMounted = true;
+    async function checkRazorpayConfig() {
+      try {
+        const res = await apiJson<{ success?: boolean; configured?: boolean }>(
+          '/api/billing/razorpay/config',
+          {},
+          { skipCache: true }
+        );
+        if (!isMounted) return;
+        if (res && typeof res.configured === 'boolean') {
+          setRazorpayConfigured(res.configured);
+          if (!res.configured) {
+            setPaymentMethod((prev) => (prev === 'upi' ? prev : 'upi'));
+          }
+        }
+      } catch {
+        // Leave null if preflight cannot complete; server still validates on order creation.
+      }
+    }
+    void checkRazorpayConfig();
+    return () => {
+      isMounted = false;
+    };
+  }, []);
 
 
 
@@ -343,6 +375,13 @@ export default function CandidateWalletPage() {
 
     const provider = checkoutProviderFor(paymentMethod);
     if (provider === 'razorpay') {
+      if (razorpayConfigured === false) {
+        setMessage({
+          text: 'Card and Net Banking are unavailable right now (UPI Active). Please use UPI / QR.',
+          type: 'error',
+        });
+        return;
+      }
       await startRazorpayCheckout();
       return;
     }
@@ -441,7 +480,7 @@ export default function CandidateWalletPage() {
                   </span>
                 </div>
                 <p className="text-sm text-ink-muted">
-                  Paytm-style transparent credit statement. Track exact interview deductions, practice durations, and recharge top-ups.
+                  Transparent credit statement. Track exact interview deductions, practice durations, and recharge top-ups.
                 </p>
               </div>
             </div>
@@ -1124,23 +1163,44 @@ export default function CandidateWalletPage() {
                     { id: 'netbanking', name: 'Net Banking', icon: Building2 },
                   ].map((m) => {
                     const Icon = m.icon;
+                    const isRazorpayUnavailable = m.id !== 'upi' && razorpayConfigured === false;
                     return (
                       <button
                         key={m.id}
                         type="button"
-                        onClick={() => setPaymentMethod(m.id as 'upi' | 'card' | 'netbanking')}
-                        className={`p-2.5 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer ${
-                          paymentMethod === m.id
-                            ? 'border-cyan-500 bg-cyan-500/10 text-accent-cyan shadow-sm ring-1 ring-cyan-500'
-                            : 'border-line bg-surface text-ink-muted hover:border-cyan-500/30'
+                        disabled={isRazorpayUnavailable}
+                        title={isRazorpayUnavailable ? 'Unavailable right now (UPI Active)' : undefined}
+                        onClick={() => {
+                          if (!isRazorpayUnavailable) {
+                            setPaymentMethod(m.id as 'upi' | 'card' | 'netbanking');
+                          }
+                        }}
+                        className={`p-2.5 rounded-xl border text-xs font-semibold flex flex-col items-center justify-center gap-1 transition ${
+                          isRazorpayUnavailable
+                            ? 'border-line bg-surface-2 text-ink-faint opacity-60 cursor-not-allowed'
+                            : paymentMethod === m.id
+                            ? 'border-cyan-500 bg-cyan-500/10 text-accent-cyan shadow-sm ring-1 ring-cyan-500 cursor-pointer'
+                            : 'border-line bg-surface text-ink-muted hover:border-cyan-500/30 cursor-pointer'
                         }`}
                       >
-                        <Icon className="w-3.5 h-3.5" />
-                        <span>{m.name}</span>
+                        <span className="flex items-center gap-1.5">
+                          <Icon className="w-3.5 h-3.5" />
+                          <span>{m.name}</span>
+                        </span>
+                        {isRazorpayUnavailable && (
+                          <span className="text-[9px] font-medium leading-tight text-amber-500">
+                            Unavailable right now
+                          </span>
+                        )}
                       </button>
                     );
                   })}
                 </div>
+                {razorpayConfigured === false && (
+                  <p className="mt-1.5 text-[11px] font-medium text-amber-500">
+                    Cards &amp; Net Banking: Unavailable right now (UPI Active).
+                  </p>
+                )}
               </div>
 
               <div className="p-4 rounded-xl bg-cyan-500/10 text-xs text-ink">

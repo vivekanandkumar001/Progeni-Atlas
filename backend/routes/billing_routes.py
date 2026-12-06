@@ -331,7 +331,7 @@ def create_razorpay_wallet_order():
     returned key_id/order id; on success it posts the signature to /verify-payment."""
     try:
         if not _razorpay_configured():
-            return jsonify({"success": False, "error": "Razorpay is not configured on this server. Set RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET."}), 503
+            return jsonify({"success": False, "error": "Card & NetBanking checkout is temporarily unavailable. Please use UPI or retry later."}), 503
 
         user = getattr(g, "user", None)
         if not user:
@@ -450,6 +450,7 @@ def razorpay_webhook():
                     "approval_source": "razorpay_webhook",
                     "razorpay_payment_id": payment_id,
                 },
+                payment_method="razorpay",
             )
         return jsonify({"success": True, "message": "Webhook processed"}), 200
     except Exception as e:
@@ -478,7 +479,7 @@ def _resolve_credits_for_inr(db, amount_inr: float) -> float:
     return float(int(amount_inr))
 
 
-def _complete_paid_order(db, order_rec, payment_ref, reason_title, extra_fields=None):
+def _complete_paid_order(db, order_rec, payment_ref, reason_title, extra_fields=None, payment_method=None):
     """Atomically credit candidate/recruiter wallet, update order status, and log transaction.
     Guarantees idempotency via atomic state transition (pending -> paid)."""
     if not order_rec or db is None:
@@ -526,7 +527,21 @@ def _complete_paid_order(db, order_rec, payment_ref, reason_title, extra_fields=
     )
 
     # Insert immutable transaction record in MongoDB ledger
-    tx_id = f"tx-upi-{payment_ref[-12:]}" if len(payment_ref) >= 12 else f"tx-upi-{uuid.uuid4().hex[:10]}"
+    resolved_provider = str(
+        payment_method
+        or (extra_fields or {}).get("gateway")
+        or (extra_fields or {}).get("provider")
+        or (extra_fields or {}).get("payment_method")
+        or order_rec.get("gateway")
+        or order_rec.get("provider")
+        or order_rec.get("payment_method")
+        or ("razorpay" if str(order_id).startswith("PA-RZP-") or str(payment_ref).startswith("pay_") or "razorpay" in str(reason_title or "").lower() else "upi")
+    ).strip().lower()
+    is_razorpay = resolved_provider == "razorpay"
+    tx_prefix = "tx-rzp" if is_razorpay else "tx-upi"
+    tx_title = "Money Added via Razorpay" if is_razorpay else "Money Added via Progeni Atlas UPI"
+
+    tx_id = f"{tx_prefix}-{payment_ref[-12:]}" if len(payment_ref) >= 12 else f"{tx_prefix}-{uuid.uuid4().hex[:10]}"
     db.wallet_transactions.update_one(
         {"id": tx_id},
         {"$set": {
@@ -535,7 +550,7 @@ def _complete_paid_order(db, order_rec, payment_ref, reason_title, extra_fields=
             "txRef": f"TXN-{payment_ref[-12:].upper() if len(payment_ref) >= 12 else payment_ref}",
             "entryType": "recharge_paid",
             "category": "IN",
-            "title": "Money Added via Progeni Atlas UPI",
+            "title": tx_title,
             "amountCredits": amount_credits,
             "amountInr": float(order_rec.get("amount_inr") or amount_credits),
             "paymentId": payment_ref,
@@ -985,6 +1000,7 @@ def verify_wallet_payment():
 
         # Authoritatively verify transaction with payment gateway
         is_gw_paid = False
+        verified_provider = None
 
         # 1. Official Razorpay Signature Verification
         rzp_secret = os.environ.get("RAZORPAY_KEY_SECRET", "").strip()
@@ -993,6 +1009,7 @@ def verify_wallet_payment():
             expected_sig = hmac.new(rzp_secret.encode("utf-8"), msg, hashlib.sha256).hexdigest()
             if hmac.compare_digest(expected_sig, rzp_signature):
                 is_gw_paid = True
+                verified_provider = "razorpay"
                 utr = rzp_payment_id
 
         # 2. Mayank UPI Gateway API Verification (if not already verified via Razorpay)
@@ -1011,12 +1028,16 @@ def verify_wallet_payment():
                     gw_data = gw_check.json().get("data", {})
                     if gw_data.get("status") == "paid":
                         is_gw_paid = True
+                        verified_provider = "upi"
                         utr = gw_data.get("utr") or utr or f"UPI-{uuid.uuid4().hex[:8].upper()}"
             except Exception as gw_err:
                 print(f"[Payment Verification Gateway Check Error]: {gw_err}")
 
         if is_gw_paid:
-            credits_added = _complete_paid_order(db, order_rec, utr, f"Gateway Verified Payment (Ref: {utr})")
+            credits_added = _complete_paid_order(
+                db, order_rec, utr, f"Gateway Verified Payment (Ref: {utr})",
+                payment_method=verified_provider,
+            )
             return jsonify({
                 "success": True,
                 "message": f"Payment verified! {int(credits_added)} credits added to your wallet.",

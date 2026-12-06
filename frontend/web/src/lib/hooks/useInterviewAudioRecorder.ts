@@ -8,9 +8,9 @@ import type { AIState } from '@/components/interview/AIAvatarViewport';
 import type { CaptionEntry } from '@/components/interview/LiveClosedCaptions';
 import type { AnswerFlowState } from '@/app/candidate/interview/[id]/room/page';
 
-// Silence is thinking, not failure. Eight seconds of quiet arms the auto-submit
-// (never below it), and the candidate can always take longer with one click.
-const AUTO_SUBMIT_DELAY_SECONDS = 8;
+// Silence is thinking, not failure. Four seconds of quiet arms the auto-submit,
+// and the candidate can always take longer with one click.
+const AUTO_SUBMIT_DELAY_SECONDS = 4;
 
 export interface UseInterviewAudioRecorderOptions {
   sessionId: string;
@@ -54,6 +54,7 @@ export interface UseInterviewAudioRecorderReturn {
   startSilenceTimer: () => void;
   isThinkingPaused: boolean;
   extendThinkingTime: () => void;
+  micTrackEnded: boolean;
   isRecording: boolean;
   isTranscribing: boolean;
   startRecording: () => Promise<void>;
@@ -141,6 +142,8 @@ export function useInterviewAudioRecorder({
   const [autoSubmitCountdown, setAutoSubmitCountdown] = useState<number | null>(null);
   const [autoSubmitPending, setAutoSubmitPending] = useState<boolean>(false);
   const [isThinkingPaused, setIsThinkingPaused] = useState<boolean>(false);
+  const isThinkingPausedRef = useRef<boolean>(false);
+  const thinkingPauseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const silenceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const silenceIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const silenceTimerVersionRef = useRef<number>(0);
@@ -154,12 +157,19 @@ export function useInterviewAudioRecorder({
       clearTimeout(silenceTimerRef.current);
       silenceTimerRef.current = null;
     }
+    if (thinkingPauseTimerRef.current !== null) {
+      clearTimeout(thinkingPauseTimerRef.current);
+      thinkingPauseTimerRef.current = null;
+    }
     silenceTimerVersionRef.current = 0;
     setAutoSubmitPending(false);
     setAutoSubmitCountdown(null);
+    isThinkingPausedRef.current = true;
     setIsThinkingPaused(true);
     // Give 60 seconds of peaceful thinking time without auto-cutoff
-    setTimeout(() => {
+    thinkingPauseTimerRef.current = setTimeout(() => {
+      thinkingPauseTimerRef.current = null;
+      isThinkingPausedRef.current = false;
       setIsThinkingPaused(false);
     }, 60000);
   }, []);
@@ -184,7 +194,7 @@ export function useInterviewAudioRecorder({
   }, []);
 
   const startSilenceTimer = useCallback(() => {
-    if (isThinkingPaused) return;
+    if (isThinkingPausedRef.current || isThinkingPaused) return;
     if (silenceIntervalRef.current !== null) {
       clearInterval(silenceIntervalRef.current);
       silenceIntervalRef.current = null;
@@ -220,8 +230,9 @@ export function useInterviewAudioRecorder({
       cancelSilenceTimer();
       void onSubmitAnswerRef.current(undefined, 'auto');
     }, AUTO_SUBMIT_DELAY_SECONDS * 1000);
-  }, [cancelSilenceTimer, isAnswerCaptureClosedRef, isSubmittingRef, answerFlowStateRef]);
+  }, [cancelSilenceTimer, isAnswerCaptureClosedRef, isSubmittingRef, answerFlowStateRef, isThinkingPaused]);
 
+  const [micTrackEnded, setMicTrackEnded] = useState<boolean>(false);
   const [isRecording, setIsRecording] = useState<boolean>(false);
   const [isTranscribing, setIsTranscribing] = useState<boolean>(false);
 
@@ -278,6 +289,29 @@ export function useInterviewAudioRecorder({
     }
   }, []);
 
+  // Track microphone liveness so UI never falsely claims "Listening" after OS/hardware disconnect
+  useEffect(() => {
+    const activeStream = recordingStream || stream;
+    if (!activeStream) {
+      setMicTrackEnded(false);
+      return;
+    }
+    const audioTrack = activeStream.getAudioTracks()[0];
+    if (!audioTrack || audioTrack.readyState !== 'live') {
+      setMicTrackEnded(true);
+      return;
+    }
+    setMicTrackEnded(false);
+    const handleEnded = () => {
+      setMicTrackEnded(true);
+      stopVad();
+    };
+    audioTrack.addEventListener('ended', handleEnded);
+    return () => {
+      audioTrack.removeEventListener('ended', handleEnded);
+    };
+  }, [recordingStream, stream, stopVad]);
+
   // Automatic Voice Activity Detection (VAD) loop during listening states
   useEffect(() => {
     const vadAudioStream = recordingStream || stream;
@@ -302,11 +336,13 @@ export function useInterviewAudioRecorder({
 
     const audioTrack = vadAudioStream.getAudioTracks()[0];
     if (!audioTrack || audioTrack.readyState !== 'live') {
+      setMicTrackEnded(true);
       setRecordingStream(null);
       setRecordingTrackEnabled(null);
       stopVad();
       return;
     }
+    setMicTrackEnded(false);
 
     const vad = new SilenceVADDetector({
       rmsSpeechStartThreshold: 0.015,
@@ -487,6 +523,7 @@ export function useInterviewAudioRecorder({
       }
       setRecordingStream(freshStream);
       setRecordingTrackEnabled(true);
+      setMicTrackEnded(false);
       return { stream: freshStream, track };
     } catch (err: unknown) {
       const errObj = err as { name?: string; message?: string };
@@ -660,6 +697,10 @@ export function useInterviewAudioRecorder({
     return () => {
       cancelSilenceTimer();
       stopVad();
+      if (thinkingPauseTimerRef.current !== null) {
+        clearTimeout(thinkingPauseTimerRef.current);
+        thinkingPauseTimerRef.current = null;
+      }
       if (recorderRef.current && recorderRef.current.state !== 'inactive') {
         try {
           recorderRef.current.stop();
@@ -682,6 +723,7 @@ export function useInterviewAudioRecorder({
     startSilenceTimer,
     isThinkingPaused,
     extendThinkingTime,
+    micTrackEnded,
     isRecording,
     isTranscribing,
     startRecording,

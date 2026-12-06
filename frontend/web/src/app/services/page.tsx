@@ -43,6 +43,7 @@ type Service = {
   externalNote?: string;
   publicLinkText?: string;
   publicLinkHref?: string;
+  publicLinkNote?: string;
   metrics: MetricTile[];
 };
 
@@ -128,11 +129,11 @@ const SERVICES: Service[] = [
       'One-click PDF export for hiring committees and executive summaries',
       'Role-based recruiter permissions with shareable, time-boxed links',
     ],
-    linkText: 'Open Recruiter Dossiers',
-    linkHref: '/recruiter/dossiers',
-    externalNote: 'Recruiter sign-in required',
-    publicLinkText: 'See a sample dossier',
-    publicLinkHref: '/portfolio#showcase',
+    linkText: 'See a sample dossier',
+    linkHref: '/portfolio#showcase',
+    publicLinkText: 'For Employers & Recruiters: Dossier Console',
+    publicLinkHref: '/recruiter/dossiers',
+    publicLinkNote: 'Employer / Recruiter sign-in required',
     metrics: [
       { label: 'Read time', value: '< 2 min', emphasis: true },
       { label: 'Format', value: 'PDF · Web' },
@@ -153,11 +154,11 @@ const SERVICES: Service[] = [
       'Automated ATS webhooks triggered on calibrated score thresholds',
       'Audit log for every rubric change — by hiring managers, immutable',
     ],
-    linkText: 'Configure Rubrics (Recruiters)',
-    linkHref: '/recruiter/rubrics',
-    externalNote: 'Recruiter sign-in required',
-    publicLinkText: 'Preview scorecard structure',
-    publicLinkHref: '/portfolio#showcase',
+    linkText: 'Preview scorecard structure',
+    linkHref: '/portfolio#showcase',
+    publicLinkText: 'For Employers & Recruiters: Rubric Configurator',
+    publicLinkHref: '/recruiter/rubrics',
+    publicLinkNote: 'Employer / Recruiter sign-in required',
     metrics: [
       { label: 'Level templates', value: '6 tracks', emphasis: true },
       { label: 'ATS webhooks', value: 'Greenhouse · Lever · Workday' },
@@ -290,6 +291,11 @@ export default function ServicesPage() {
                         {service.publicLinkText}
                       </Link>
                     )}
+                    {service.publicLinkNote && (
+                      <span className="text-[10px] font-mono uppercase tracking-wider text-ink-faint">
+                        {service.publicLinkNote}
+                      </span>
+                    )}
                   </div>
                 </div>
 
@@ -297,7 +303,7 @@ export default function ServicesPage() {
                 <div className={`lg:col-span-5 ${reversed ? 'lg:order-1' : ''}`}>
                   <div className="rounded-2xl border border-line bg-surface-deep p-5 sm:p-6 shadow-inner space-y-3">
                     <div className="flex items-center justify-between border-b border-line pb-3">
-                      <span className="font-mono text-[11px] font-bold text-accent-cyan">MODULE // {service.id.toUpperCase()}</span>
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-accent-cyan">{service.badge}</span>
                       <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-accent-emerald">
                         <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" /> Production
                       </span>

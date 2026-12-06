@@ -30,6 +30,9 @@ blob-report/
 /build
 /dist
 
+# generated vendor bundles (rebuilt by predev/prebuild)
+/public/monaco/
+
 # misc
 .DS_Store
 *.pem

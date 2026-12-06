@@ -675,6 +675,7 @@ def get_candidate_profile():
             "fullName": user.get("full_name") or user.get("name") or "Candidate",
             "full_name": user.get("full_name") or user.get("name") or "Candidate",
             "email": user.get("email") or "",
+            "phone": user.get("phone") or "",
             "course": user.get("course") or "",
             "branch": user.get("branch") or "",
             "academicYear": user.get("academic_year") or user.get("education_status") or "",
@@ -713,22 +714,29 @@ def update_candidate_profile():
         if not user:
             return jsonify({"success": False, "error": "Authentication required to update profile."}), 401
 
+        def _pick(*keys):
+            for key in keys:
+                if key in data and data[key] is not None:
+                    return data[key]
+            return None
+
+        two_factor_raw = _pick("twoFactorEnabled", "two_factor_enabled")
         update_fields = {}
         for k, v in [
-            ("full_name", data.get("fullName")),
-            ("phone", data.get("phone")),
-            ("course", data.get("course")),
-            ("branch", data.get("branch")),
-            ("academic_year", data.get("academicYear")),
-            ("education_status", data.get("educationStatus")),
-            ("years_experience", data.get("yearsExperience")),
-            ("college_name", data.get("collegeName")),
-            ("bio", data.get("bio")),
-            ("github_url", data.get("githubUrl")),
-            ("linkedin_url", data.get("linkedinUrl")),
-            ("portfolio_url", data.get("portfolioUrl")),
-            ("skills_summary", data.get("skillsSummary")),
-            ("two_factor_enabled", bool(data.get("twoFactorEnabled", False))),
+            ("full_name", _pick("fullName", "full_name")),
+            ("phone", _pick("phone")),
+            ("course", _pick("course")),
+            ("branch", _pick("branch")),
+            ("academic_year", _pick("academicYear", "academic_year")),
+            ("education_status", _pick("educationStatus", "education_status")),
+            ("years_experience", _pick("yearsExperience", "years_experience")),
+            ("college_name", _pick("collegeName", "college_name")),
+            ("bio", _pick("bio")),
+            ("github_url", _pick("githubUrl", "github_url")),
+            ("linkedin_url", _pick("linkedinUrl", "linkedin_url")),
+            ("portfolio_url", _pick("portfolioUrl", "portfolio_url")),
+            ("skills_summary", _pick("skillsSummary", "skills_summary")),
+            ("two_factor_enabled", bool(two_factor_raw) if two_factor_raw is not None else None),
         ]:
             if v is not None:
                 update_fields[k] = v
@@ -752,7 +760,7 @@ def update_candidate_profile():
             updated_user = db.users.find_one(user_filter)
             if updated_user:
                 updated_user["id"] = str(updated_user.get("id") or updated_user.get("_id"))
-                if "skillsSummary" in data:
+                if "skillsSummary" in data or "skills_summary" in data:
                     try:
                         db.candidate_drills.delete_many({"candidate_id": updated_user["id"]})
                     except Exception:

@@ -1033,7 +1033,7 @@ def generate_dynamic_scorecard(session_id, session_doc=None, req=None):
     # no recommendation, and no question text masquerading as candidate praise.
     has_data = session_has_scored_answers(session_doc)
     has_no_answer_turns = any(
-        isinstance(h, dict) and (_is_no_answer_text(h.get("answer")) or h.get("unscored"))
+        isinstance(h, dict) and (_is_no_answer_text(h.get("answer")) or bool(h.get("is_timeout")))
         for h in all_history
     )
 
@@ -1044,21 +1044,23 @@ def generate_dynamic_scorecard(session_id, session_doc=None, req=None):
     if session_doc and isinstance(session_doc.get("scorecard"), dict) and not has_no_answer_turns:
         cached_sc = dict(session_doc["scorecard"])
         if cached_sc.get("overall_parameter_scores") and len(cached_sc["overall_parameter_scores"]) >= 3:
-            try:
-                from app.services import llm_service as _llm_filter
-                original_strengths = cached_sc.get("strengths") or []
-                if original_strengths:
-                    cached_sc["strengths"] = _llm_filter.filter_scorecard_strengths(
-                        original_strengths,
-                        transcript=transcript,
-                        evaluations=evaluations,
-                        questions=session_doc.get("questions"),
-                    )
-            except Exception:
-                pass
-            cached_sc["strengths"] = _drop_no_answer_evidence(
-                cached_sc.get("strengths") or [], all_history
-            )
+            if not cached_sc.get("strengths_sanitized"):
+                try:
+                    from app.services import llm_service as _llm_filter
+                    original_strengths = cached_sc.get("strengths") or []
+                    if original_strengths:
+                        cached_sc["strengths"] = _llm_filter.filter_scorecard_strengths(
+                            original_strengths,
+                            transcript=transcript,
+                            evaluations=evaluations,
+                            questions=session_doc.get("questions"),
+                        )
+                except Exception:
+                    pass
+                cached_sc["strengths"] = _drop_no_answer_evidence(
+                    cached_sc.get("strengths") or [], all_history
+                )
+                cached_sc["strengths_sanitized"] = True
             if not has_data:
                 cached_sc["overall_score"] = None
                 for param in cached_sc.get("overall_parameter_scores") or []:
@@ -1082,6 +1084,7 @@ def generate_dynamic_scorecard(session_id, session_doc=None, req=None):
             changed = (
                 cached_sc.get("recommendation") != cached_rec
                 or cached_sc.get("strengths") != (session_doc["scorecard"].get("strengths") or [])
+                or cached_sc.get("strengths_sanitized") != session_doc["scorecard"].get("strengths_sanitized")
                 or cached_sc.get("executive_summary") != session_doc["scorecard"].get("executive_summary")
                 or cached_sc.get("competencies") != (session_doc["scorecard"].get("competencies") or [])
                 or cached_sc.get("overall_score") != session_doc["scorecard"].get("overall_score")
@@ -1353,6 +1356,7 @@ def generate_dynamic_scorecard(session_id, session_doc=None, req=None):
         "recommendation": recommendation,
         "executive_summary": executive_summary,
         "strengths": strengths,
+        "strengths_sanitized": True,
         "concerns": concerns,
         "model_used": scorecard_model_used,
         "generated_at": datetime.now(timezone.utc).isoformat(),
@@ -2880,6 +2884,92 @@ def generate_speech_audio(
             pass
 
 
+def _cache_tts_audio(cache_key: str, audio_bytes: bytes, mimetype: str) -> None:
+    """Store synthesized TTS audio in the bounded in-memory cache."""
+    if len(_TTS_AUDIO_CACHE) > 500:
+        _TTS_AUDIO_CACHE.clear()
+    _TTS_AUDIO_CACHE[cache_key] = (audio_bytes, mimetype)
+
+
+def _generate_gemini_tts(clean_text: str, meter: dict | None = None) -> tuple[bytes, str] | None:
+    """Tier 2 TTS: Gemini 2.5 Flash Studio Neural Voice (Aoede 24kHz WAV)."""
+    gemini_key = os.environ.get("GEMINI_API_KEY", "").strip() or os.environ.get("GEMINI_API", "").strip()
+    if not gemini_key:
+        return None
+    try:
+        import base64
+        import requests
+        import wave
+
+        gem_url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key={gemini_key}"
+        gem_voice = "Aoede"
+        gem_payload = {
+            "contents": [{"parts": [{"text": clean_text[:4096]}]}],
+            "generationConfig": {
+                "responseModalities": ["AUDIO"],
+                "speechConfig": {
+                    "voiceConfig": {
+                        "prebuiltVoiceConfig": {
+                            "voiceName": gem_voice
+                        }
+                    }
+                },
+            },
+        }
+        resp = requests.post(gem_url, json=gem_payload, timeout=7)
+        if resp.status_code == 200:
+            res_data = resp.json()
+            cands = res_data.get("candidates", [])
+            if cands and "content" in cands[0]:
+                parts = cands[0]["content"].get("parts", [])
+                for p in parts:
+                    if "inlineData" in p and "data" in p["inlineData"]:
+                        pcm_raw = base64.b64decode(p["inlineData"]["data"])
+                        if not pcm_raw:
+                            continue
+                        wav_buf = io.BytesIO()
+                        with wave.open(wav_buf, "wb") as wf:
+                            wf.setnchannels(1)
+                            wf.setsampwidth(2)
+                            wf.setframerate(24000)
+                            wf.writeframes(pcm_raw)
+                        wav_bytes = wav_buf.getvalue()
+                        if meter is not None:
+                            meter["provider"] = "gemini"
+                            meter["model"] = "gemini-2.5-flash-preview-tts"
+                        return wav_bytes, "audio/wav"
+    except Exception as gem_err:
+        print(f"[TTS Gemini Fallback] {gem_err} -> Switching to OpenAI TTS")
+    return None
+
+
+def _generate_openai_tts(clean_text: str, meter: dict | None = None) -> tuple[bytes, str] | None:
+    """Tier 3 TTS: OpenAI TTS (audio/mpeg)."""
+    openai_key = os.environ.get("OPENAI_API_KEY", "").strip()
+    if not (openai_key and not openai_key.startswith("sk-proj-your-openai") and len(openai_key) > 20):
+        return None
+    try:
+        from openai import OpenAI
+
+        client = OpenAI(api_key=openai_key)
+        tt_voice = os.environ.get("TTS_VOICE", "nova").strip() or "nova"
+        model = os.environ.get("TTS_MODEL", "tts-1").strip() or "tts-1"
+        response = client.audio.speech.create(
+            model=model,
+            voice=tt_voice,
+            input=clean_text[:4096],
+        )
+        audio_bytes = response.read()
+        if audio_bytes and len(audio_bytes) > 0:
+            if meter is not None:
+                meter["provider"] = "openai"
+                meter["model"] = model
+            return audio_bytes, "audio/mpeg"
+    except Exception as oai_err:
+        print(f"[TTS OpenAI Fallback] {oai_err} -> Switching to Studio Human Fallback")
+    return None
+
+
 def _generate_speech_audio_impl(text: str, voice: str, meter: dict) -> tuple[bytes, str]:
     """
     Generate natural human-like voice audio with multi-tier fallback.
@@ -2919,83 +3009,20 @@ def _generate_speech_audio_impl(text: str, voice: str, meter: dict) -> tuple[byt
             edge_voice = os.environ.get("EDGE_TTS_VOICE", "en-US-AvaNeural")
         audio_bytes = _generate_edge_tts_sync(clean_text[:4096], voice=edge_voice)
         if audio_bytes and len(audio_bytes) > 500:
-            if len(_TTS_AUDIO_CACHE) > 500:
-                _TTS_AUDIO_CACHE.clear()
-            _TTS_AUDIO_CACHE[cache_key] = (audio_bytes, "audio/mpeg")
+            _cache_tts_audio(cache_key, audio_bytes, "audio/mpeg")
             meter["provider"] = "edge-tts"
             meter["model"] = edge_voice
             return audio_bytes, "audio/mpeg"
     except Exception as edge_err:
         print(f"[TTS Azure Neural Fallback] {edge_err} -> Switching to Gemini Studio Neural Voice")
 
-    # Tier 2: Gemini 2.5 Flash Studio Neural Voice (Google DeepMind 24kHz Studio Speech)
-    gemini_key = os.environ.get("GEMINI_API_KEY", "").strip() or os.environ.get("GEMINI_API", "").strip()
-    if gemini_key:
-        try:
-            import requests, base64, wave
-            gem_url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key={gemini_key}"
-            gem_voice = "Aoede"
-            gem_payload = {
-                "contents": [{"parts": [{"text": clean_text[:4096]}]}],
-                "generationConfig": {
-                    "responseModalities": ["AUDIO"],
-                    "speechConfig": {
-                        "voiceConfig": {
-                            "prebuiltVoiceConfig": {
-                                "voiceName": gem_voice
-                            }
-                        }
-                    }
-                }
-            }
-            resp = requests.post(gem_url, json=gem_payload, timeout=7)
-            if resp.status_code == 200:
-                res_data = resp.json()
-                cands = res_data.get("candidates", [])
-                if cands and "content" in cands[0]:
-                    parts = cands[0]["content"].get("parts", [])
-                    for p in parts:
-                        if "inlineData" in p and "data" in p["inlineData"]:
-                            pcm_raw = base64.b64decode(p["inlineData"]["data"])
-                            wav_buf = io.BytesIO()
-                            with wave.open(wav_buf, "wb") as wf:
-                                wf.setnchannels(1)
-                                wf.setsampwidth(2)
-                                wf.setframerate(24000)
-                                wf.writeframes(pcm_raw)
-                            wav_bytes = wav_buf.getvalue()
-                            if len(_TTS_AUDIO_CACHE) > 500:
-                                _TTS_AUDIO_CACHE.clear()
-                            _TTS_AUDIO_CACHE[cache_key] = (wav_bytes, "audio/wav")
-                            meter["provider"] = "gemini"
-                            meter["model"] = "gemini-2.5-flash-preview-tts"
-                            return wav_bytes, "audio/wav"
-        except Exception as gem_err:
-            print(f"[TTS Gemini Fallback] {gem_err} -> Switching to OpenAI TTS")
-
-    # Tier 3: OpenAI TTS (if API key available & valid)
-    openai_key = os.environ.get("OPENAI_API_KEY", "").strip()
-    if openai_key and not openai_key.startswith("sk-proj-your-openai") and len(openai_key) > 20:
-        try:
-            from openai import OpenAI
-            client = OpenAI(api_key=openai_key)
-            tt_voice = os.environ.get("TTS_VOICE", "nova").strip() or "nova"
-            model = os.environ.get("TTS_MODEL", "tts-1").strip() or "tts-1"
-            response = client.audio.speech.create(
-                model=model,
-                voice=tt_voice,
-                input=clean_text[:4096]
-            )
-            audio_bytes = response.read()
-            if audio_bytes and len(audio_bytes) > 500:
-                if len(_TTS_AUDIO_CACHE) > 500:
-                    _TTS_AUDIO_CACHE.clear()
-                _TTS_AUDIO_CACHE[cache_key] = (audio_bytes, "audio/mpeg")
-                meter["provider"] = "openai"
-                meter["model"] = model
-                return audio_bytes, "audio/mpeg"
-        except Exception as oai_err:
-            print(f"[TTS OpenAI Fallback] {oai_err} -> Switching to Studio Human Fallback")
+    # Tier 2 & Tier 3: Gemini 2.5 Flash Studio -> OpenAI TTS
+    for tier_fn in (_generate_gemini_tts, _generate_openai_tts):
+        result = tier_fn(clean_text, meter)
+        if result:
+            fb_bytes, fb_mime = result
+            _cache_tts_audio(cache_key, fb_bytes, fb_mime)
+            return fb_bytes, fb_mime
 
     # Tier 4: intentionally REMOVED. It used to play a canned "thinking—" clip
     # instead of the requested sentence — the candidate would hear filler in
@@ -3011,13 +3038,15 @@ def interview_speak_stream_route(session_id):
     """Streaming TTS: bytes leave the edge-tts websocket to the client as they
     arrive, so first audio byte lands in ~150-400ms instead of after full synthesis.
 
-    Falls back to 503 (retryable) on any producer failure so the client can fall
-    back to the whole-file /speak endpoint. One shadow-metering event emitted.
+    Falls back to Gemini / OpenAI TTS when edge-tts fails or produces 0 bytes,
+    caches synthesized audio in _TTS_AUDIO_CACHE, and returns 503 (retryable)
+    only if all providers fail.
     """
     try:
         import os
         import queue
         import threading
+        import time
 
         data = request.get_json(silent=True) or {}
         text = (data.get("text") or "").strip()
@@ -3044,84 +3073,97 @@ def interview_speak_stream_route(session_id):
 
         sanitized_full = _sanitize_text_for_speech(text)
         sanitized = sanitized_full[:4096]
-
-        import time
-
         started = time.perf_counter()
 
-        # Fast path: the buffered /speak route already caches generated audio in
-        # _TTS_AUDIO_CACHE. The streaming route used to reopen an edge-tts
-        # websocket even for text that was already in RAM, adding 150-400ms of
-        # pure latency to repeated studio lines and replays.
-        cache_key = _tts_cache_key(text, voice)
-        cached = _TTS_AUDIO_CACHE.get(cache_key)
-        if cached:
-            cached_bytes = cached[0] if isinstance(cached, tuple) else cached
-            if isinstance(cached_bytes, (bytes, bytearray)) and cached_bytes:
-                try:
-                    from core.voice_metering import emit_tts_event
-
-                    emit_tts_event(
-                        provider="memory-cache",
-                        model="in-memory",
-                        status="success",
-                        duration_ms=int((time.perf_counter() - started) * 1000),
-                        characters=len(sanitized_full),
-                        session_id=session_id,
-                        organization_id=_tts_org,
-                        user_id=_tts_user,
-                    )
-                except Exception:
-                    pass
-                return Response(bytes(cached_bytes), mimetype="audio/mpeg")
-
-        if voice == "hinglish":
-            edge_voice = os.environ.get("EDGE_TTS_HINGLISH_VOICE", "en-IN-NeerjaNeural")
-        else:
-            edge_voice = os.environ.get("EDGE_TTS_VOICE", "en-US-AvaNeural")
-
-        def generate():
-            import asyncio
-            import edge_tts
-
-            q: "queue.Queue[object]" = queue.Queue(maxsize=512)
-            _DONE = object()
-
-            def producer():
-                async def _collect():
-                    comm = edge_tts.Communicate(sanitized, edge_voice, rate="-2%", pitch="+0Hz")
-                    async for chunk in comm.stream():
-                        if chunk.get("type") == "audio":
-                            q.put(chunk["data"])
-                try:
-                    asyncio.run(asyncio.wait_for(_collect(), timeout=8.0))
-                except Exception as prod_err:
-                    print(f"[TTS stream producer] {prod_err}")
-                finally:
-                    q.put(_DONE)
-
-            threading.Thread(target=producer, daemon=True).start()
-            while True:
-                item = q.get()
-                if item is _DONE:
-                    break
-                yield item
-            # Emit voice_tts metering once the stream completes
+        def _emit_stream_meter(provider: str, model: str, status: str) -> None:
             try:
                 from core.voice_metering import emit_tts_event
 
                 emit_tts_event(
-                    provider="edge-tts",
-                    model=edge_voice,
-                    status="success",
+                    provider=provider,
+                    model=model,
+                    status=status,
                     duration_ms=int((time.perf_counter() - started) * 1000),
-                    characters=len(sanitized),
+                    characters=len(sanitized_full),
                     session_id=session_id,
                     organization_id=_tts_org,
                     user_id=_tts_user,
                 )
             except Exception:
                 pass
+
+        # Fast path: serve buffered or previously streamed audio straight from RAM.
+        cache_key = _tts_cache_key(text, voice)
+        cached = _TTS_AUDIO_CACHE.get(cache_key)
+        if cached:
+            cached_bytes = cached[0] if isinstance(cached, tuple) else cached
+            cached_mime = cached[1] if isinstance(cached, tuple) and len(cached) > 1 else "audio/mpeg"
+            if isinstance(cached_bytes, (bytes, bytearray)) and cached_bytes:
+                _emit_stream_meter("memory-cache", "in-memory", "success")
+                return Response(bytes(cached_bytes), mimetype=cached_mime)
+
+        if voice == "hinglish":
+            edge_voice = os.environ.get("EDGE_TTS_HINGLISH_VOICE", "en-IN-NeerjaNeural")
+        else:
+            edge_voice = os.environ.get("EDGE_TTS_VOICE", "en-US-AvaNeural")
+
+        q: "queue.Queue[object]" = queue.Queue(maxsize=512)
+        _DONE = object()
+        stream_state = {"error": False}
+
+        def producer():
+            async def _collect():
+                import edge_tts
+
+                comm = edge_tts.Communicate(sanitized, edge_voice, rate="-2%", pitch="+0Hz")
+                async for chunk in comm.stream():
+                    if chunk.get("type") == "audio" and chunk.get("data"):
+                        q.put(chunk["data"])
+
+            try:
+                import asyncio
+
+                asyncio.run(asyncio.wait_for(_collect(), timeout=8.0))
+            except Exception as prod_err:
+                stream_state["error"] = True
+                print(f"[TTS stream producer] {prod_err}")
+            finally:
+                q.put(_DONE)
+
+        threading.Thread(target=producer, daemon=True).start()
+        try:
+            first_item = q.get(timeout=10.0)
+        except queue.Empty:
+            first_item = _DONE
+
+        # If edge-tts failed, timed out, or returned 0 bytes, fall back before committing HTTP 200.
+        if first_item is _DONE:
+            meter = {"provider": "none", "model": "no-provider-available"}
+            for tier_fn in (_generate_gemini_tts, _generate_openai_tts):
+                fallback = tier_fn(sanitized, meter)
+                if fallback:
+                    fb_bytes, fb_mime = fallback
+                    _cache_tts_audio(cache_key, fb_bytes, fb_mime)
+                    _emit_stream_meter(meter["provider"], meter["model"], "success")
+                    return Response(fb_bytes, mimetype=fb_mime)
+            _emit_stream_meter("none", "no-provider-available", "error")
+            return jsonify({"error": "TTS stream temporarily unavailable", "retryable": True}), 503
+
+        def generate():
+            collected = bytearray()
+            first_bytes = bytes(first_item)
+            collected.extend(first_bytes)
+            yield first_bytes
+            while True:
+                item = q.get()
+                if item is _DONE:
+                    break
+                chunk_bytes = bytes(item)
+                collected.extend(chunk_bytes)
+                yield chunk_bytes
+            if not stream_state["error"] and len(collected) > 0:
+                _cache_tts_audio(cache_key, bytes(collected), "audio/mpeg")
+            _emit_stream_meter("edge-tts", edge_voice, "success" if collected else "error")
 
         return Response(generate(), mimetype="audio/mpeg")
     except Exception as e:

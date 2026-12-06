@@ -34,6 +34,56 @@ import {
   Code2,
 } from 'lucide-react';
 
+function formatTurnScore(value: number | null | undefined): string {
+  if (value === null || value === undefined) return '—';
+  const num = Number(value);
+  if (!Number.isFinite(num)) return '—';
+  if (num <= 10) {
+    return `${Number.isInteger(num) ? num : num.toFixed(1)}/10`;
+  }
+  return `${Math.round(num)}%`;
+}
+
+function normalizeCompetencyPillars(raw: unknown): Array<{ name: string; score: number }> {
+  if (!raw) return [];
+  const toPercent = (val: unknown): number | null => {
+    const n = Number(val);
+    if (!Number.isFinite(n)) return null;
+    return Math.max(0, Math.min(100, Math.round(n)));
+  };
+
+  if (Array.isArray(raw)) {
+    return raw
+      .map((item) => {
+        if (!item || typeof item !== 'object') return null;
+        const rec = item as Record<string, unknown>;
+        const rawName = String(rec.competency ?? rec.name ?? rec.title ?? rec.label ?? '').trim();
+        const name = rawName.replace(/([a-z])([A-Z])/g, '$1 $2').trim();
+        const score = toPercent(rec.score ?? rec.value);
+        if (!name || score === null) return null;
+        return { name, score };
+      })
+      .filter((entry): entry is { name: string; score: number } => entry !== null);
+  }
+
+  if (typeof raw === 'object') {
+    return Object.entries(raw as Record<string, unknown>)
+      .map(([key, value]) => {
+        const rawScore =
+          typeof value === 'object' && value !== null
+            ? (value as Record<string, unknown>).score ?? (value as Record<string, unknown>).value
+            : value;
+        const score = toPercent(rawScore);
+        const name = key.replace(/([a-z])([A-Z])/g, '$1 $2').trim();
+        if (!name || score === null) return null;
+        return { name, score };
+      })
+      .filter((entry): entry is { name: string; score: number } => entry !== null);
+  }
+
+  return [];
+}
+
 export default function RecruiterRecordingViewPage() {
   const params = useParams();
   const rawId = (params?.id as string) || '';
@@ -825,7 +875,7 @@ export default function RecruiterRecordingViewPage() {
 
                           {turn.scores.relevance != null && (
                             <span className="font-mono text-accent-indigo font-bold text-[11px] hidden sm:inline">
-                              Score: {turn.scores.relevance}%
+                              Score: {formatTurnScore(turn.scores.relevance)}
                             </span>
                           )}
 
@@ -895,15 +945,15 @@ export default function RecruiterRecordingViewPage() {
                             <div className="grid grid-cols-3 gap-2 text-center font-mono">
                               <div className="p-2 rounded bg-surface border border-line">
                                 <span className="text-[10px] text-ink-muted block">Relevance</span>
-                                <span className="text-xs font-bold text-accent-cyan">{turn.scores.relevance ?? '—'}%</span>
+                                <span className="text-xs font-bold text-accent-cyan">{formatTurnScore(turn.scores.relevance)}</span>
                               </div>
                               <div className="p-2 rounded bg-surface border border-line">
                                 <span className="text-[10px] text-ink-muted block">Depth</span>
-                                <span className="text-xs font-bold text-accent-indigo">{turn.scores.depth ?? '—'}%</span>
+                                <span className="text-xs font-bold text-accent-indigo">{formatTurnScore(turn.scores.depth)}</span>
                               </div>
                               <div className="p-2 rounded bg-surface border border-line">
                                 <span className="text-[10px] text-ink-muted block">Correctness</span>
-                                <span className="text-xs font-bold text-accent-emerald">{turn.scores.correctness ?? '—'}%</span>
+                                <span className="text-xs font-bold text-accent-emerald">{formatTurnScore(turn.scores.correctness)}</span>
                               </div>
                             </div>
                           )}
@@ -951,22 +1001,26 @@ export default function RecruiterRecordingViewPage() {
             </div>
 
             {/* Competency Pillars */}
-            {reportData?.competencyPillars && Object.keys(reportData.competencyPillars).length > 0 && (
-              <div className="space-y-3">
-                <span className="text-xs font-bold text-ink block">Competency Pillars</span>
-                {Object.entries(reportData.competencyPillars).map(([name, score]) => (
-                  <div key={name} className="space-y-1 text-xs">
-                    <div className="flex justify-between">
-                      <span className="text-ink capitalize">{name.replace(/([A-Z])/g, ' $1').trim()}</span>
-                      <span className="font-mono font-bold text-accent-cyan">{Math.round(score)}%</span>
+            {(() => {
+              const pillars = normalizeCompetencyPillars(reportData?.competencyPillars);
+              if (pillars.length === 0) return null;
+              return (
+                <div className="space-y-3">
+                  <span className="text-xs font-bold text-ink block">Competency Pillars</span>
+                  {pillars.map(({ name, score }) => (
+                    <div key={name} className="space-y-1 text-xs">
+                      <div className="flex justify-between">
+                        <span className="text-ink capitalize">{name}</span>
+                        <span className="font-mono font-bold text-accent-cyan">{score}%</span>
+                      </div>
+                      <div className="w-full h-2 rounded-full bg-surface-2 overflow-hidden">
+                        <div className="h-full bg-gradient-to-r from-indigo-500 to-cyan-500 rounded-full" style={{ width: `${score}%` }} />
+                      </div>
                     </div>
-                    <div className="w-full h-2 rounded-full bg-surface-2 overflow-hidden">
-                      <div className="h-full bg-gradient-to-r from-indigo-500 to-cyan-500 rounded-full" style={{ width: `${score}%` }} />
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
+                  ))}
+                </div>
+              );
+            })()}
 
             {/* AI Executive Summary */}
             <div className="space-y-2">

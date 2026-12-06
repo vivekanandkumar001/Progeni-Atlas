@@ -79,6 +79,8 @@ export default function RecruiterLiveMonitorPage() {
   const activeVideoTrackRef = useRef<RemoteTrack | null>(null);
   const activeAudioTrackRef = useRef<RemoteTrack | null>(null);
   const monitorContainerRef = useRef<HTMLDivElement>(null);
+  const audioVolumeRef = useRef<number>(audioVolume);
+  const isAudioMutedRef = useRef<boolean>(isAudioMuted);
 
   // 1. Initial Authentication & LiveKit Connection Setup
   useEffect(() => {
@@ -208,8 +210,8 @@ export default function RecruiterLiveMonitorPage() {
               activeAudioTrackRef.current = track;
               if (candidateAudioRef.current) {
                 track.attach(candidateAudioRef.current);
-                candidateAudioRef.current.volume = audioVolume;
-                candidateAudioRef.current.muted = isAudioMuted;
+                candidateAudioRef.current.volume = audioVolumeRef.current;
+                candidateAudioRef.current.muted = isAudioMutedRef.current;
                 setHasCandidateAudio(true);
               }
             }
@@ -251,7 +253,7 @@ export default function RecruiterLiveMonitorPage() {
         roomRef.current = null;
       }
     };
-  }, [sessionId, audioVolume, isAudioMuted]);
+  }, [sessionId]);
 
   // 2. Elapsed Timer
   useEffect(() => {
@@ -311,6 +313,8 @@ export default function RecruiterLiveMonitorPage() {
   }, [hasCandidateVideo]);
 
   useEffect(() => {
+    audioVolumeRef.current = audioVolume;
+    isAudioMutedRef.current = isAudioMuted;
     if (activeAudioTrackRef.current && candidateAudioRef.current) {
       activeAudioTrackRef.current.attach(candidateAudioRef.current);
       candidateAudioRef.current.volume = audioVolume;

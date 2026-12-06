@@ -586,7 +586,7 @@ export default function SuperAdminInterviewsPage() {
                       </div>
                       {supportReason ? (
                         <a
-                          href={`/candidate/interview/${sessionDetail.id}/room`}
+                          href={`/recruiter/interview/${sessionDetail.id}/live`}
                           target="_blank"
                           rel="noreferrer"
                           className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-cyan-500/50 bg-cyan-500/20 px-3 py-1.5 text-xs font-bold text-accent-cyan hover:bg-cyan-500/30"

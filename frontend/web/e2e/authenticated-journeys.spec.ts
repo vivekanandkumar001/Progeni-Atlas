@@ -92,6 +92,14 @@ test.describe('Authenticated Role Journeys, Custom IDE & Forensics', () => {
       });
     });
 
+    await page.route('**/api/billing/razorpay/config*', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ configured: false }),
+      });
+    });
+
     await page.goto('/candidate/wallet?pack=pack_starter_49', { waitUntil: 'domcontentloaded' });
 
     await expect(
@@ -105,8 +113,7 @@ test.describe('Authenticated Role Journeys, Custom IDE & Forensics', () => {
     await expect(page.getByRole('heading', { name: /Credit Statement/i })).toBeVisible();
     await expect(page.getByText('TXN-E2E-001')).toBeVisible();
 
-    // Open Recharge Modal and confirm pack_starter_49 (₹49 / 100 Credits) is preselected
-    await addCreditsButtons.first().click();
+    // Deep-link ?pack=pack_starter_49 auto-opens Recharge Modal with pack_starter_49 (₹49 / 100 Credits) preselected
     await expect(page.getByRole('heading', { name: /Add Interview Credits/i })).toBeVisible();
     await expect(page.getByRole('button', { name: /Pay ₹49\.00 via UPI/i })).toBeVisible();
     await expect(page.getByText(/You will receive\s+100 Credits/i)).toBeVisible();

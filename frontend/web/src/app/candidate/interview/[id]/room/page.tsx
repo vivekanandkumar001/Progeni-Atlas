@@ -229,10 +229,17 @@ function LiveInterviewRoom({ sessionId }: { sessionId: string }) {
     if (answerFlowState === 'ANSWER_ACTIVE') startAnswerAudioCapture();
   }, [answerFlowState, startAnswerAudioCapture]);
 
-  const stopAndTranscribeAnswer = useCallback(async (): Promise<string | null> => {
+  const stopAndTranscribeAnswer = useCallback(async (skipTranscribe = false): Promise<string | null> => {
     const recorder = answerAudioRecorderRef.current;
     if (!recorder) return null;
     answerAudioRecorderRef.current = null;
+    if (skipTranscribe) {
+      answerAudioChunksRef.current = [];
+      if (recorder.state !== 'inactive') {
+        try { recorder.stop(); } catch {}
+      }
+      return null;
+    }
     const mime = answerAudioMimeRef.current;
     const blob = await new Promise<Blob | null>((resolve) => {
       const finish = () => {
@@ -407,7 +414,6 @@ function LiveInterviewRoom({ sessionId }: { sessionId: string }) {
   const {
     playbackState,
     speakQuestion,
-    prefetchAudio,
     playInstantBackchannel,
     playThinkingBridge,
     stopCurrentPlayback,
@@ -722,7 +728,10 @@ function LiveInterviewRoom({ sessionId }: { sessionId: string }) {
           if (isReadyForStart) {
             if (!stream || (mode === 'real' && proctoringUnavailable)) return;
             if (mode === 'real') {
-              if (!liveKitConnected) return;
+              const hasLiveTracks =
+                stream.getVideoTracks().some((t) => t.readyState === 'live') &&
+                stream.getAudioTracks().some((t) => t.readyState === 'live');
+              if (!hasLiveTracks && !liveKitConnected) return;
               const fullscreenSupportedHere =
                 typeof document !== 'undefined' &&
                 typeof (document.documentElement as HTMLElement & { requestFullscreen?: unknown })?.requestFullscreen === 'function';
@@ -817,12 +826,12 @@ function LiveInterviewRoom({ sessionId }: { sessionId: string }) {
     setFlowState('SUBMITTING');
     setAiState('evaluating');
 
-    // Server transcript of the actual audio (bounded wait). Typed answers and
-    // manual edits stay authoritative; voice answers prefer Groq/Whisper.
-    const serverTranscript = await stopAndTranscribeAnswer();
-
     // 3. Acquire canonical transcript safely (avoid stale React state snapshots)
+    // If the candidate typed/edited text (or provided an explicit answerOverride),
+    // skip the up-to-3s /transcribe wait because typed/edited text is authoritative.
     const typedOrEdited = Boolean(answerOverride && answerOverride.trim()) || isUserEditingRef.current;
+    const serverTranscript = await stopAndTranscribeAnswer(typedOrEdited);
+
     const rawText = typedOrEdited
       ? resolveAnswerSubmissionText({
           speechTranscript: transcriptAtSubmit,
@@ -969,7 +978,6 @@ function LiveInterviewRoom({ sessionId }: { sessionId: string }) {
       const singleDialogue = ackText || nextQText;
       if (audioUnlocked && nextQText) {
         const qId = `${sessionId}:turn-${turnIndex}:q:${safeHash(nextQText)}`;
-        void prefetchAudio(nextQText);
         await speakQuestion(nextQText, qId);
       } else if (singleDialogue) {
         const dialogueId = `${sessionId}:turn-${turnIndex}:${safeHash(singleDialogue)}`;
@@ -1088,6 +1096,7 @@ function LiveInterviewRoom({ sessionId }: { sessionId: string }) {
     cancelSilenceTimer,
     isThinkingPaused,
     extendThinkingTime,
+    micTrackEnded,
     isRecording,
     isTranscribing,
     startRecording,
@@ -1440,7 +1449,13 @@ function LiveInterviewRoom({ sessionId }: { sessionId: string }) {
     );
   }
 
-  if (!stream || (sessionMode === 'real' && !liveKitConnected)) {
+  const hasLiveStreamTracks = Boolean(
+    stream &&
+    stream.getVideoTracks().some((t) => t.readyState === 'live') &&
+    stream.getAudioTracks().some((t) => t.readyState === 'live')
+  );
+
+  if (!stream || (sessionMode === 'real' && !hasLiveStreamTracks && !liveKitConnected)) {
     return (
       <MediaPreparingScreen
         bindProctoringVideo={bindProctoringVideo}
@@ -1524,6 +1539,7 @@ function LiveInterviewRoom({ sessionId }: { sessionId: string }) {
         onRetryPreflight={() => void runPreflightAndStart()}
         remainingSeconds={remainingSeconds}
         questionRemainingSeconds={questionRemainingSeconds}
+        liveKitDegraded={sessionMode === 'real' && !liveKitConnected}
       />
 
       {/* MAIN RESPONSIVE WORKSPACE CONTAINER */}
@@ -1658,6 +1674,8 @@ function LiveInterviewRoom({ sessionId }: { sessionId: string }) {
                 practiceFeedback={practiceFeedback}
                 stream={stream}
                 isMuted={isMuted}
+                micTrackEnded={micTrackEnded}
+                onReconnectMic={() => void retryLocal()}
                 answerFlowState={answerFlowState}
                 playbackState={playbackState}
                 canAnswer={canAnswer}

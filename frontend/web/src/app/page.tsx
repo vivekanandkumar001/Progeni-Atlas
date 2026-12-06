@@ -30,7 +30,7 @@ const featureCards = [
   { icon: Video, title: 'Two-Way AI Video Interviews', text: 'A natural candidate ↔ AI interviewer conversation with live voice, video and adaptive follow-up questions.' },
   { icon: BrainCircuit, title: 'Resume + JD + Role Intelligence', text: 'The interview context is built from the candidate resume, job description, target role and skills.' },
   { icon: Code2, title: 'Live Coding & System Design', text: 'Assess coding, architecture and technical reasoning inside a focused interview workspace.' },
-  { icon: ShieldCheck, title: 'AI Proctoring', text: 'Monitor interview integrity signals such as focus changes and unauthorized actions.' },
+  { icon: ShieldCheck, title: 'Session Integrity Signals', text: 'Record disclosed tab-switch, fullscreen, and paste counters without facial tracking.' },
   { icon: BarChart3, title: 'Evidence-Based Scorecards', text: 'Turn answers, coding performance and competency signals into a structured assessment.' },
 ];
 
@@ -69,7 +69,7 @@ const benefits = [
   ['AI-Driven Technical Assessment', 'Evaluate demonstrated skills, not just resume keywords.', BrainCircuit],
   ['Consistent Candidate Evaluation', 'Use structured criteria across interviews and roles.', CheckCircle2],
   ['Real-Time Interviewing', 'Let the AI interviewer listen, ask and adapt naturally.', Mic2],
-  ['Secure AI Proctoring', 'Protect interview integrity throughout the session.', ShieldCheck],
+  ['Session Integrity Signals', 'Record disclosed tab-switch and paste counters without facial tracking.', ShieldCheck],
   ['Automated Scorecards', 'Generate competency breakdowns and evidence for review.', FileText],
   ['Enterprise Governance', 'Centralize organizations, users, interviews and audit visibility.', Building2],
 ];
@@ -104,7 +104,7 @@ const pricing = [
     ],
     popular: false,
     cta: 'Get 50 Credits',
-    href: '/candidate/wallet',
+    href: '/candidate/wallet?pack=pkg-candidate-warmup',
     periodLabel: 'one-time',
   },
   {
@@ -116,11 +116,11 @@ const pricing = [
       '100 AI Credits (200 mins practice)',
       '6-7 Full Technical & Design Rounds',
       'Resume Defense + Custom JD Parsing',
-      'Company Benchmark Scoring (TCS, Google)',
+      'Role & Custom JD Rubric Scoring',
     ],
     popular: true,
-    cta: 'Get 100 Credits (Save 30%)',
-    href: '/candidate/wallet',
+    cta: 'Get 100 Credits',
+    href: '/candidate/wallet?pack=pkg-candidate-placement',
     periodLabel: 'one-time',
   },
   {
@@ -131,15 +131,97 @@ const pricing = [
     items: [
       '200 AI Credits (400 mins practice)',
       '13+ Full Technical, DSA & HR Rounds',
-      'Company-Specific Question Sets',
+      'Role-Specific Question Sets',
       'Priority AI Speech & Audio Latency',
     ],
     popular: false,
     cta: 'Get 200 Credits',
-    href: '/candidate/wallet',
+    href: '/candidate/wallet?pack=pkg-candidate-pro',
     periodLabel: 'one-time',
   },
 ];
+
+const HERO_CODE_SNIPPETS: Record<
+  'python' | 'cpp' | 'ts',
+  {
+    filename: string;
+    runtime: string;
+    stats: string;
+    lines: React.ReactNode[];
+  }
+> = {
+  python: {
+    filename: 'Solution.py',
+    runtime: 'Python 3.12',
+    stats: 'Execution: 14ms · Memory: 28.2MB',
+    lines: [
+      <span key="py-1">
+        <span className="text-inverse-violet">class</span> <span className="text-yellow-300">Solution</span>:
+      </span>,
+      <div key="py-2" className="pl-4">
+        <span className="text-inverse-violet">def</span>{' '}
+        <span className="text-inverse-cyan">maxSlidingWindow</span>(self, nums:{' '}
+        <span className="text-inverse-cyan">list[int]</span>, k:{' '}
+        <span className="text-inverse-cyan">int</span>) -&gt;{' '}
+        <span className="text-inverse-cyan">list[int]</span>:
+      </div>,
+      <div key="py-3" className="pl-4">
+        dq = collections.<span className="text-inverse-cyan">deque</span>(){' '}
+        <span className="text-inverse-ink-faint"># monotonic queue</span>
+        <span className="typing-caret" />
+      </div>,
+      <div key="py-4" className="pl-4">res = []</div>,
+    ],
+  },
+  cpp: {
+    filename: 'Solution.cpp',
+    runtime: 'C++20 (GCC)',
+    stats: 'Execution: 4ms · Memory: 12.6MB',
+    lines: [
+      <span key="cpp-1">
+        <span className="text-inverse-violet">class</span> <span className="text-yellow-300">Solution</span> {'{'}
+      </span>,
+      <div key="cpp-2" className="pl-4">
+        <span className="text-inverse-violet">public</span>:{' '}
+        <span className="text-inverse-cyan">vector&lt;int&gt;</span>{' '}
+        <span className="text-inverse-cyan">maxSlidingWindow</span>(vector&lt;int&gt;&amp; nums,{' '}
+        <span className="text-inverse-violet">int</span> k) {'{'}
+      </div>,
+      <div key="cpp-3" className="pl-4">
+        deque&lt;<span className="text-inverse-violet">int</span>&gt; dq;{' '}
+        <span className="text-inverse-ink-faint">{'// monotonic queue'}</span>
+        <span className="typing-caret" />
+      </div>,
+      <div key="cpp-4" className="pl-4">
+        vector&lt;<span className="text-inverse-violet">int</span>&gt; res;
+      </div>,
+    ],
+  },
+  ts: {
+    filename: 'Solution.ts',
+    runtime: 'TypeScript 5.x',
+    stats: 'Execution: 18ms · Memory: 31.4MB',
+    lines: [
+      <span key="ts-1">
+        <span className="text-inverse-violet">export function</span>{' '}
+        <span className="text-inverse-cyan">maxSlidingWindow</span>(nums:{' '}
+        <span className="text-yellow-300">number[]</span>, k: <span className="text-yellow-300">number</span>):{' '}
+        <span className="text-yellow-300">number[]</span> {'{'}
+      </span>,
+      <div key="ts-2" className="pl-4">
+        <span className="text-inverse-violet">const</span> dq: <span className="text-yellow-300">number[]</span> = [];
+      </div>,
+      <div key="ts-3" className="pl-4">
+        <span className="text-inverse-violet">const</span> res: <span className="text-yellow-300">number[]</span> = [];{' '}
+        <span className="text-inverse-ink-faint">{'// monotonic queue'}</span>
+        <span className="typing-caret" />
+      </div>,
+      <div key="ts-4" className="pl-4">
+        <span className="text-inverse-violet">return</span> res;
+      </div>,
+    ],
+  },
+};
 
 export default function Home() {
   const router = useRouter();
@@ -196,6 +278,8 @@ export default function Home() {
             pkg.popular || nameLower.includes('popular') || nameLower.includes('placement')
           );
 
+          const packRef = String(pkg.id || pkg.package_id || `pack_${priceNum}`);
+
           return {
             name: pkg.name || 'Practice Plan',
             price: priceNum === 0 ? '₹0' : `₹${priceNum.toLocaleString('en-IN')}`,
@@ -216,7 +300,7 @@ export default function Home() {
               : creditsNum > 0
                 ? `Get ${creditsNum.toLocaleString('en-IN')} Credits`
                 : `Buy Pack (₹${priceNum.toLocaleString('en-IN')})`,
-            href: priceNum === 0 ? '/register' : '/candidate/wallet',
+            href: priceNum === 0 ? '/register' : `/candidate/wallet?pack=${encodeURIComponent(packRef)}`,
             periodLabel: priceNum === 0
               ? ''
               : pkg.billing_period === 'monthly'
@@ -329,7 +413,7 @@ export default function Home() {
 
             {/* Checked features list with micro-animations */}
             <div className="mt-8 flex flex-wrap gap-x-5 gap-y-2.5 text-xs text-ink-muted">
-              {['Live DSA Coding', 'Spoken Voice Follow-ups', 'MediaPipe Proctoring', 'Server-Graded Rubrics'].map((item, idx) => (
+              {['Live DSA Coding', 'Spoken Voice Follow-ups', 'Session Integrity Signals', 'Server-Graded Rubrics'].map((item) => (
                 <span key={item} className="inline-flex items-center gap-1.5 font-medium">
                   <CheckCircle2 className="h-4 w-4 text-accent-cyan" />
                   {item}
@@ -357,7 +441,7 @@ export default function Home() {
                   <div>
                     <p className="text-[11px] font-bold uppercase tracking-wider text-accent-cyan">Autonomous Technical Interviews</p>
                     <p className="text-xs font-semibold text-ink">
-                      <strong className="font-extrabold text-sm text-accent-cyan">Real-Time</strong> Voice, Live Code &amp; Proctoring
+                      <strong className="font-extrabold text-sm text-accent-cyan">Real-Time</strong> Voice, Live Code &amp; Integrity Signals
                     </p>
                   </div>
                 </div>
@@ -401,7 +485,7 @@ export default function Home() {
                   <span className="rounded-md border border-cyan-400/30 bg-cyan-500/10 px-2 py-0.5 text-[11px] font-medium text-inverse-cyan">
                     Live DSA & Concurrency Round
                   </span>
-                  <span className="font-mono text-[11px] text-inverse-ink-muted">Python 3.12</span>
+                  <span className="font-mono text-[11px] text-inverse-ink-muted">{HERO_CODE_SNIPPETS[activeCodeTab].runtime}</span>
                 </div>
               </div>
 
@@ -457,7 +541,7 @@ export default function Home() {
                         <span className="text-[9px] font-mono text-inverse-ink-muted">(Live Stream)</span>
                       </div>
 
-                      <div className="flex items-center gap-1.5 rounded-md bg-emerald-500/10 border border-emerald-500/30 px-2 py-0.5 text-[10px] text-inverse-emerald font-medium">
+                      <div className="flex items-center gap-1.5 rounded-md bg-slate-900/90 border border-emerald-400/40 px-2 py-0.5 text-[10px] text-emerald-200 font-medium backdrop-blur-md">
                         <Mic2 className="h-3 w-3" /> Audio Active
                       </div>
                     </div>
@@ -471,24 +555,29 @@ export default function Home() {
                 <div className="flex items-center justify-between pb-2 mb-2 border-b border-inverse-line/80">
                   <div className="flex items-center gap-2">
                     <Terminal className="h-3.5 w-3.5 text-inverse-cyan" />
-                    <span className="text-[11px] font-bold text-inverse-ink-muted">Solution.py</span>
+                    <span className="text-[11px] font-bold text-inverse-ink-muted">
+                      {HERO_CODE_SNIPPETS[activeCodeTab].filename}
+                    </span>
                   </div>
                   <div className="flex gap-1 text-[10px]">
                     <button
+                      type="button"
                       onClick={() => setActiveCodeTab('python')}
-                      className={`px-2 py-0.5 rounded transition ${activeCodeTab === 'python' ? 'bg-cyan-500/20 text-inverse-cyan border border-cyan-500/40' : 'text-inverse-ink-muted hover:text-white'}`}
+                      className={`px-2 py-0.5 rounded transition cursor-pointer ${activeCodeTab === 'python' ? 'bg-cyan-500/20 text-inverse-cyan border border-cyan-500/40' : 'text-inverse-ink-muted hover:text-white'}`}
                     >
                       Python
                     </button>
                     <button
+                      type="button"
                       onClick={() => setActiveCodeTab('cpp')}
-                      className={`px-2 py-0.5 rounded transition ${activeCodeTab === 'cpp' ? 'bg-cyan-500/20 text-inverse-cyan border border-cyan-500/40' : 'text-inverse-ink-muted hover:text-white'}`}
+                      className={`px-2 py-0.5 rounded transition cursor-pointer ${activeCodeTab === 'cpp' ? 'bg-cyan-500/20 text-inverse-cyan border border-cyan-500/40' : 'text-inverse-ink-muted hover:text-white'}`}
                     >
                       C++
                     </button>
                     <button
+                      type="button"
                       onClick={() => setActiveCodeTab('ts')}
-                      className={`px-2 py-0.5 rounded transition ${activeCodeTab === 'ts' ? 'bg-cyan-500/20 text-inverse-cyan border border-cyan-500/40' : 'text-inverse-ink-muted hover:text-white'}`}
+                      className={`px-2 py-0.5 rounded transition cursor-pointer ${activeCodeTab === 'ts' ? 'bg-cyan-500/20 text-inverse-cyan border border-cyan-500/40' : 'text-inverse-ink-muted hover:text-white'}`}
                     >
                       TypeScript
                     </button>
@@ -497,37 +586,36 @@ export default function Home() {
 
                 {/* Code Lines with Syntax Highlighting and Active Line Caret */}
                 <div className="space-y-1 text-inverse-ink-muted leading-relaxed">
-                  <div className="flex gap-3">
-                    <span className="w-4 select-none text-inverse-ink-muted">1</span>
-                    <div>
-                      <span className="text-inverse-violet">class</span> <span className="text-yellow-300">Solution</span>:
-                    </div>
-                  </div>
-                  <div className="flex gap-3">
-                    <span className="w-4 select-none text-inverse-ink-muted">2</span>
-                    <div className="pl-4">
-                      <span className="text-inverse-violet">def</span> <span className="text-inverse-cyan">maxSlidingWindow</span>(self, nums: <span className="text-inverse-cyan">list[int]</span>, k: <span className="text-inverse-cyan">int</span>) -&gt; <span className="text-inverse-cyan">list[int]</span>:
-                    </div>
-                  </div>
-                  <div className="flex gap-3 rounded bg-cyan-500/10 py-0.5 -mx-1 px-1 border-l-2 border-cyan-400">
-                    <span className="w-4 select-none text-inverse-cyan font-bold">3</span>
-                    <div className="pl-4">
-                      dq = collections.<span className="text-inverse-cyan">deque</span>()  <span className="text-inverse-ink-faint"># monotonic queue</span><span className="typing-caret" />
-                    </div>
-                  </div>
-                  <div className="flex gap-3">
-                    <span className="w-4 select-none text-inverse-ink-muted">4</span>
-                    <div className="pl-4">
-                      res = []
-                    </div>
-                  </div>
+                  {HERO_CODE_SNIPPETS[activeCodeTab].lines.map((lineNode, idx) => {
+                    const lineNo = idx + 1;
+                    const isActiveLine = lineNo === 3;
+                    return (
+                      <div
+                        key={`${activeCodeTab}-${lineNo}`}
+                        className={
+                          isActiveLine
+                            ? 'flex gap-3 rounded bg-cyan-500/10 py-0.5 -mx-1 px-1 border-l-2 border-cyan-400'
+                            : 'flex gap-3'
+                        }
+                      >
+                        <span
+                          className={`w-4 select-none ${
+                            isActiveLine ? 'text-inverse-cyan font-bold' : 'text-inverse-ink-muted'
+                          }`}
+                        >
+                          {lineNo}
+                        </span>
+                        <div className="min-w-0 flex-1 overflow-x-auto">{lineNode}</div>
+                      </div>
+                    );
+                  })}
                 </div>
 
                 {/* Real-time Compiler & Execution Badge */}
                 <div className="mt-3 flex items-center justify-between rounded-lg border border-emerald-400/35 bg-slate-900/95 px-3 py-2 text-[11px] text-emerald-200">
                   <span className="inline-flex items-center gap-1.5 font-semibold">
                     <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
-                    Execution: 14ms · Memory: 28.2MB
+                    {HERO_CODE_SNIPPETS[activeCodeTab].stats}
                   </span>
                   <span className="font-mono font-bold text-emerald-200">12/12 Automated Tests Passed</span>
                 </div>
@@ -635,7 +723,7 @@ export default function Home() {
               ['01', 'Resume', 'Candidate experience, skills and background parsed atomically.'],
               ['02', 'JD + Role', 'Hiring requirements and competency expectations.'],
               ['03', 'LLM Engine', 'Builds and adapts the real-time dialogue rubric.'],
-              ['04', 'Candidate ↔ AI', 'Spoken voice, live code and multi-modal proctoring.'],
+              ['04', 'Candidate ↔ AI', 'Spoken voice, live code and disclosed integrity counters.'],
               ['05', 'Scorecard', 'Evidence-based audit dossier and technical grading.'],
             ].map(([number, title, text], idx) => (
               <motion.div
@@ -718,7 +806,7 @@ export default function Home() {
             >
               <span className="text-[11px] font-bold uppercase tracking-wider text-accent-indigo">For Recruiters &amp; Teams</span>
               <h3 className="mt-2 text-xl font-black text-ink">Interview at Scale.</h3>
-              <p className="mt-2 text-sm text-ink-muted">Create job campaigns, bulk invite candidates, inspect proctoring trust scores and verified dossiers.</p>
+              <p className="mt-2 text-sm text-ink-muted">Create job campaigns, bulk invite candidates, inspect session integrity counters and verified dossiers.</p>
               <span className="mt-5 inline-flex items-center gap-2 text-sm font-bold text-accent-indigo">
                 Recruiter Portal </span>
             </Link>

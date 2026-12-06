@@ -14,6 +14,7 @@ export interface InterviewStatusBannerProps {
   onRetryPreflight: () => void;
   remainingSeconds?: number | null;
   questionRemainingSeconds?: number | null;
+  liveKitDegraded?: boolean;
 }
 
 export const InterviewStatusBanner: React.FC<InterviewStatusBannerProps> = ({
@@ -27,8 +28,9 @@ export const InterviewStatusBanner: React.FC<InterviewStatusBannerProps> = ({
   onRetryPreflight,
   remainingSeconds = null,
   questionRemainingSeconds = null,
+  liveKitDegraded = false,
 }) => {
-  if (!proctoringAlertBanner && !apiError && audioUnlocked && remainingSeconds === null && questionRemainingSeconds === null) {
+  if (!proctoringAlertBanner && !apiError && audioUnlocked && remainingSeconds === null && questionRemainingSeconds === null && !liveKitDegraded) {
     return null;
   }
 
@@ -74,6 +76,13 @@ export const InterviewStatusBanner: React.FC<InterviewStatusBannerProps> = ({
             <span className="text-accent-rose flex items-center gap-1.5 font-medium">
               <AlertTriangle className="w-3.5 h-3.5 text-accent-rose shrink-0" aria-hidden="true" />
               {`${String(Math.floor(questionRemainingSeconds / 60)).padStart(2, '0')}:${String(questionRemainingSeconds % 60).padStart(2, '0')}`} question remaining
+            </span>
+          )}
+
+          {liveKitDegraded && (
+            <span className="text-accent-amber flex items-center gap-1.5 font-medium">
+              <AlertTriangle className="w-3.5 h-3.5 text-accent-amber shrink-0" aria-hidden="true" />
+              LiveKit relay reconnecting — local camera &amp; mic active
             </span>
           )}
         </div>

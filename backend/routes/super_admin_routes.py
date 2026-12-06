@@ -980,7 +980,7 @@ def super_admin_data_governance():
                 {"key": "transcripts", "label": "Verbatim LLM Chat Transcripts", "policy": "365 days rolling retention"},
                 {"key": "proctoring", "label": "Biometric & Video Proctoring Flags", "policy": "90 days rolling retention"}
             ],
-            "deletionNote": "Candidate right-to-be-forgotten requests automatically sanitize PII and delete Cloudinary binaries."
+            "deletionNote": "Candidate right-to-be-forgotten requests trigger PII redaction, local recording purge, and an auditable deletion request; external cloud media requires manual/scheduled operator cleanup."
         }), 200
     except Exception as e:
         return jsonify({"success": False, "error": generic_500(e)}), 500

@@ -120,9 +120,11 @@ export default function PricingPage() {
         if (recPkgs.length > 0) {
           const mappedRec: PlanCard[] = recPkgs.map((pkg: any) => {
             const priceNum = Number(pkg.price ?? pkg.monthlyPrice ?? 0);
-            const priceStr = `₹${priceNum.toLocaleString('en-IN')}`;
+            const priceStr = priceNum === 0 ? '₹0' : `₹${priceNum.toLocaleString('en-IN')}`;
             const periodStr =
-              pkg.billing_period === 'monthly'
+              priceNum === 0
+                ? 'Free trial'
+                : pkg.billing_period === 'monthly'
                 ? 'month'
                 : pkg.billing_period === 'yearly'
                 ? 'year'
@@ -146,17 +148,22 @@ export default function PricingPage() {
               String(pkg.name || '').toLowerCase().includes('growth')
             );
 
+            const packRef = String(pkg.id || pkg.package_id || `pack_${priceNum}`);
+
             return {
               name: pkg.name || 'Recruiter Pack',
-              badge: isPopular ? 'GROWTH SCALE' : (pkg.tier === 'enterprise' ? 'ENTERPRISE' : 'FOR TEAMS'),
+              badge: priceNum === 0 ? 'FREE TEAM TRIAL' : isPopular ? 'GROWTH SCALE' : (pkg.tier === 'enterprise' ? 'ENTERPRISE' : 'FOR TEAMS'),
               price: priceStr,
               priceNum,
               credits: creditsStr,
               period: periodStr,
               description: pkg.description || 'Automated AI technical screening for hiring teams.',
               popular: isPopular,
-              buttonText: `Choose Plan (${priceStr})`,
-              buttonHref: '/recruiter/billing',
+              buttonText: priceNum === 0 ? 'Start Free Team Trial' : `Choose Plan (${priceStr})`,
+              buttonHref:
+                priceNum === 0
+                  ? '/register'
+                  : `/recruiter/billing?pack=${encodeURIComponent(packRef)}`,
               features: Array.isArray(pkg.features) && pkg.features.length > 0 ? pkg.features : defaultFeats,
               notIncluded: [],
             };
@@ -185,6 +192,9 @@ export default function PricingPage() {
   const minCandidatePrice = paidPrices.length > 0 ? Math.min(...paidPrices) : null;
   const hasPaidCandidatePack = minCandidatePrice !== null;
   const freePlan = candidatePlans.find((p) => p.priceNum === 0) || null;
+  const recruiterPaidPrices = recruiterPlans.map((p) => p.priceNum).filter((n) => n > 0);
+  const minRecruiterPrice = recruiterPaidPrices.length > 0 ? Math.min(...recruiterPaidPrices) : null;
+  const recruiterFreePlan = recruiterPlans.find((p) => p.priceNum === 0) || null;
   const candidateTabLabel =
     minCandidatePrice !== null
       ? `Candidate Practice Packs · from ₹${minCandidatePrice.toLocaleString('en-IN')}`
@@ -211,22 +221,39 @@ export default function PricingPage() {
         <div className="relative max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 text-center space-y-6">
           <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/5 text-accent-emerald text-xs font-bold uppercase tracking-wider">
             <CreditCard className="w-3.5 h-3.5" />
-            Simple one-time packs. Pay only when you practise.
+            {audience === 'candidate'
+              ? 'Simple one-time packs. Pay only when you practise.'
+              : 'Transparent pay-as-you-go packs for hiring teams.'}
           </div>
 
           <h1 className="text-3xl sm:text-5xl font-black text-ink tracking-tight leading-[1.1]">
-            Pocket-Friendly Practice Packs for{' '}
-            <span className="bg-gradient-to-r from-accent-blue via-accent-cyan to-accent-indigo bg-clip-text text-transparent">
-              Every Candidate
-            </span>
+            {audience === 'candidate' ? (
+              <>
+                Pocket-Friendly Practice Packs for{' '}
+                <span className="bg-gradient-to-r from-accent-blue via-accent-cyan to-accent-indigo bg-clip-text text-transparent">
+                  Every Candidate
+                </span>
+              </>
+            ) : (
+              <>
+                Scalable AI Screening Packs for{' '}
+                <span className="bg-gradient-to-r from-accent-blue via-accent-cyan to-accent-indigo bg-clip-text text-transparent">
+                  Hiring Teams
+                </span>
+              </>
+            )}
           </h1>
 
           <p className="max-w-2xl mx-auto text-sm sm:text-base text-ink-muted">
             {packagesLoading
-              ? 'Loading the latest practice packs…'
+              ? audience === 'candidate'
+                ? 'Loading the latest practice packs…'
+                : 'Loading the latest recruiter packs…'
               : packagesError
               ? 'Pricing is temporarily unavailable. Please try again shortly.'
-              : `Start free${freePlan ? ` with ${freePlan.credits.toLowerCase()}` : ''}. When you're ready to level up, choose simple one-time packs${hasPaidCandidatePack ? ` starting at just ₹${minCandidatePrice?.toLocaleString('en-IN')}` : ''}.`}
+              : audience === 'candidate'
+              ? `Start free${freePlan ? ` with ${freePlan.credits.toLowerCase()}` : ''}. When you're ready to level up, choose simple one-time packs${hasPaidCandidatePack ? ` starting at just ₹${minCandidatePrice?.toLocaleString('en-IN')}` : ''}.`
+              : `Start with ${recruiterFreePlan ? recruiterFreePlan.credits.toLowerCase() : 'free welcome credits'} on signup. Scale with one-time team credit packs${minRecruiterPrice !== null ? ` starting at ₹${minRecruiterPrice.toLocaleString('en-IN')}` : ''}.`}
           </p>
 
           {/* Candidate vs Recruiter Tab Switcher */}
@@ -293,7 +320,7 @@ export default function PricingPage() {
                 } flex flex-col justify-between space-y-6 transition hover:translate-y-[-4px] hover:shadow-lg`}
               >
                 {plan.popular && (
-                  <span className="absolute -top-3 left-1/2 -translate-x-1/2 px-3 py-1 rounded-full bg-blue-600 text-white text-[10px] font-bold uppercase tracking-wider shadow-md">
+                  <span className="absolute -top-3 left-1/2 -translate-x-1/2 px-3 py-1 rounded-full bg-blue-600 text-white text-[10px] font-bold uppercase tracking-wider shadow-md whitespace-nowrap">
                     Most Popular Choice
                   </span>
                 )}
@@ -350,32 +377,65 @@ export default function PricingPage() {
 
           {/* Guarantee / Free Trial Banner */}
           <div className="mt-14 p-6 sm:p-8 rounded-xl border border-cyan-500/30 bg-gradient-to-br from-cyan-500/5 via-surface to-surface-deep shadow-sm flex flex-col md:flex-row items-center justify-between gap-6">
-            <div className="space-y-2 text-center md:text-left">
-              <div className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-accent-cyan">
-                <ShieldCheck className="w-4 h-4 text-accent-cyan" />
-                <span>100% Student Friendly · No Hidden Charges</span>
-              </div>
-              <h2 className="text-xl font-bold text-ink">
-                {packagesLoading
-                  ? 'Loading free trial details…'
-                  : freePlan
-                  ? `Start with ${freePlan.credits} upon Signup`
-                  : 'Start your free trial upon Signup'}
-              </h2>
-              <p className="text-xs sm:text-sm text-ink-muted max-w-xl">
-                {packagesLoading
-                  ? 'Checking the current free trial included with registration.'
-                  : freePlan
-                  ? `New users receive ${freePlan.credits.toLowerCase()} after OTP verification. Practice your first live AI interview without entering any payment card.`
-                  : 'Practice your first live AI interview without entering any payment card.'}
-              </p>
-            </div>
-            <Link
-              href="/register"
-              className="px-6 py-3.5 rounded-xl bg-blue-600 text-white text-xs sm:text-sm font-bold shadow-md hover:bg-blue-700 transition shrink-0 whitespace-nowrap"
-            >
-              Claim Free Trial
-            </Link>
+            {audience === 'candidate' ? (
+              <>
+                <div className="space-y-2 text-center md:text-left">
+                  <div className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-accent-cyan">
+                    <ShieldCheck className="w-4 h-4 text-accent-cyan" />
+                    <span>100% Student Friendly · No Hidden Charges</span>
+                  </div>
+                  <h2 className="text-xl font-bold text-ink">
+                    {packagesLoading
+                      ? 'Loading free trial details…'
+                      : freePlan
+                      ? `Start with ${freePlan.credits} upon Signup`
+                      : 'Start your free trial upon Signup'}
+                  </h2>
+                  <p className="text-xs sm:text-sm text-ink-muted max-w-xl">
+                    {packagesLoading
+                      ? 'Checking the current free trial included with registration.'
+                      : freePlan
+                      ? `New users receive ${freePlan.credits.toLowerCase()} after OTP verification. Practice your first live AI interview without entering any payment card.`
+                      : 'Practice your first live AI interview without entering any payment card.'}
+                  </p>
+                </div>
+                <Link
+                  href="/register"
+                  className="px-6 py-3.5 rounded-xl bg-blue-600 text-white text-xs sm:text-sm font-bold shadow-md hover:bg-blue-700 transition shrink-0 whitespace-nowrap"
+                >
+                  Claim Free Trial
+                </Link>
+              </>
+            ) : (
+              <>
+                <div className="space-y-2 text-center md:text-left">
+                  <div className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-accent-cyan">
+                    <ShieldCheck className="w-4 h-4 text-accent-cyan" />
+                    <span>For Hiring Teams · 0.5 Credits / Min · No Lock-In</span>
+                  </div>
+                  <h2 className="text-xl font-bold text-ink">
+                    {packagesLoading
+                      ? 'Loading team trial details…'
+                      : recruiterFreePlan
+                      ? `Start with ${recruiterFreePlan.credits} for Your Team`
+                      : 'Start Autonomous Screening for Your Team'}
+                  </h2>
+                  <p className="text-xs sm:text-sm text-ink-muted max-w-xl">
+                    {packagesLoading
+                      ? 'Checking the welcome credits included with workspace registration.'
+                      : recruiterFreePlan
+                      ? `New recruiter organizations receive ${recruiterFreePlan.credits.toLowerCase()} on signup to run a live AI technical screening and review automated dossiers before purchasing a team pack.`
+                      : 'Create your organization workspace and test live AI technical screening before purchasing a team pack.'}
+                  </p>
+                </div>
+                <Link
+                  href="/register"
+                  className="px-6 py-3.5 rounded-xl bg-blue-600 text-white text-xs sm:text-sm font-bold shadow-md hover:bg-blue-700 transition shrink-0 whitespace-nowrap"
+                >
+                  Start Free Team Trial
+                </Link>
+              </>
+            )}
           </div>
         </div>
       </section>

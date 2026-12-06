@@ -2801,10 +2801,11 @@ def lever_inbound_webhook():
     try:
         import hmac
         expected = os.environ.get("LEVER_WEBHOOK_SECRET", "").strip()
-        if expected:
-            provided = request.headers.get("X-Webhook-Secret", "") or request.headers.get("X-Lever-Signature", "").strip()
-            if not hmac.compare_digest(provided, expected):
-                return jsonify({"error": "Invalid webhook signature."}), 401
+        if not expected:
+            return jsonify({"error": "Lever webhook verification is not configured"}), 503
+        provided = (request.headers.get("X-Webhook-Secret", "") or request.headers.get("X-Lever-Signature", "")).strip()
+        if not provided or not hmac.compare_digest(provided, expected):
+            return jsonify({"error": "Invalid webhook signature."}), 401
         org_id = os.environ.get("LEVER_ORG_ID", "org-default").strip() or "org-default"
 
         data = request.get_json(silent=True) or {}

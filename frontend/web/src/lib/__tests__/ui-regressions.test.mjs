@@ -57,8 +57,8 @@ test('onboarding copy describes account readiness, not a just-created profile', 
   assert.match(onboarding, /Your account is ready\./);
 });
 
-test('spoken turn skips the second acknowledgement TTS before the next question', () => {
-  assert.match(roomPage, /void prefetchAudio\(nextQText\)/);
+test('spoken turn skips the second acknowledgement TTS and avoids double-TTS prefetch race before the next question', () => {
+  assert.doesNotMatch(roomPage, /prefetchAudio\(nextQText\)/);
   assert.match(roomPage, /await speakQuestion\(nextQText, qId\)/);
   assert.doesNotMatch(roomPage, /await speakQuestion\(ackText, ackId\)/);
 });

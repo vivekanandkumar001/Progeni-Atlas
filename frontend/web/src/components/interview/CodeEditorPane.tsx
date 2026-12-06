@@ -34,23 +34,30 @@ const EditorLoadingState = () => (
   </div>
 );
 
-// Dynamically import Monaco Editor to avoid SSR hydration mismatches
-const MonacoEditor = dynamic(() => import('@monaco-editor/react'), {
-  ssr: false,
-  loading: EditorLoadingState,
-});
+// Dynamically import Monaco Editor to avoid SSR hydration mismatches and load from same-origin /monaco/vs
+const MonacoEditor = dynamic(
+  () =>
+    import('@monaco-editor/react').then((mod) => {
+      mod.loader.config({ paths: { vs: '/monaco/vs' } });
+      return mod;
+    }),
+  {
+    ssr: false,
+    loading: EditorLoadingState,
+  }
+);
 
 export const ALL_JD_LANGUAGES = [
-  { id: 'python', label: 'Python (3.11)', monacoLang: 'python' },
-  { id: 'typescript', label: 'TypeScript (5.0)', monacoLang: 'typescript' },
-  { id: 'javascript', label: 'JavaScript (ESNext)', monacoLang: 'javascript' },
-  { id: 'java', label: 'Java (21)', monacoLang: 'java' },
-  { id: 'cpp', label: 'C++ (20)', monacoLang: 'cpp' },
-  { id: 'c', label: 'C (C17)', monacoLang: 'c' },
-  { id: 'go', label: 'Go (1.22)', monacoLang: 'go' },
-  { id: 'rust', label: 'Rust (2021)', monacoLang: 'rust' },
-  { id: 'csharp', label: 'C# (.NET 8)', monacoLang: 'csharp' },
-  { id: 'sql', label: 'SQL (PostgreSQL/SQLite)', monacoLang: 'sql' },
+  { id: 'python', label: 'Python (3.11)', monacoLang: 'python', disabled: false },
+  { id: 'javascript', label: 'JavaScript (ESNext)', monacoLang: 'javascript', disabled: false },
+  { id: 'typescript', label: 'TypeScript (5.0) (Coming Soon)', monacoLang: 'typescript', disabled: true },
+  { id: 'java', label: 'Java (21) (Coming Soon)', monacoLang: 'java', disabled: true },
+  { id: 'cpp', label: 'C++ (20) (Coming Soon)', monacoLang: 'cpp', disabled: true },
+  { id: 'c', label: 'C (C17) (Coming Soon)', monacoLang: 'c', disabled: true },
+  { id: 'go', label: 'Go (1.22) (Coming Soon)', monacoLang: 'go', disabled: true },
+  { id: 'rust', label: 'Rust (2021) (Coming Soon)', monacoLang: 'rust', disabled: true },
+  { id: 'csharp', label: 'C# (.NET 8) (Coming Soon)', monacoLang: 'csharp', disabled: true },
+  { id: 'sql', label: 'SQL (PostgreSQL/SQLite) (Coming Soon)', monacoLang: 'sql', disabled: true },
 ] as const;
 
 interface CodeEditorPaneProps {
@@ -151,18 +158,19 @@ export const CodeEditorPane: React.FC<CodeEditorPaneProps> = ({
   }, [sessionId]);
 
   useEffect(() => {
-    // If Monaco has not mounted after 3.5s (e.g. slow CDN / network drop), automatically activate native fallback
+    if (monacoMounted || useNativeEditor) return;
+    // If Monaco has not mounted after 3.5s (e.g. slow bundle / network drop), automatically activate native fallback
     const timer = setTimeout(() => {
-      if (!monacoMounted) {
-        setUseNativeEditor(true);
-      }
+      setUseNativeEditor(true);
     }, 3500);
     return () => clearTimeout(timer);
-  }, [monacoMounted]);
+  }, [monacoMounted, useNativeEditor]);
 
   const selectedLangObj = ALL_JD_LANGUAGES.find((l) => l.id === language) || ALL_JD_LANGUAGES[0];
 
   const handleLanguageChange = (lang: string) => {
+    const target = ALL_JD_LANGUAGES.find((l) => l.id === lang);
+    if (!target || target.disabled) return;
     setLanguage(lang);
     setTerminalOutput(null);
     setExecutionStats(null);
@@ -350,7 +358,12 @@ export const CodeEditorPane: React.FC<CodeEditorPaneProps> = ({
             className="px-3 py-1.5 rounded-xl bg-slate-950 border border-slate-600 text-white font-semibold text-xs font-mono cursor-pointer focus:outline-none focus:border-cyan-400 hover:border-slate-500 transition-colors shadow-sm"
           >
             {ALL_JD_LANGUAGES.map((lang) => (
-              <option key={lang.id} value={lang.id} className="bg-slate-900 text-white font-mono">
+              <option
+                key={lang.id}
+                value={lang.id}
+                disabled={lang.disabled}
+                className={`bg-slate-900 font-mono ${lang.disabled ? 'text-slate-500' : 'text-white'}`}
+              >
                 {lang.label}
               </option>
             ))}
@@ -371,7 +384,10 @@ export const CodeEditorPane: React.FC<CodeEditorPaneProps> = ({
           {useNativeEditor && (
             <button
               type="button"
-              onClick={() => setUseNativeEditor(false)}
+              onClick={() => {
+                setMonacoMounted(false);
+                setUseNativeEditor(false);
+              }}
               className="px-2.5 py-1 rounded-xl bg-indigo-500/20 hover:bg-indigo-500/30 border border-indigo-400/40 text-indigo-200 text-[11px] font-mono font-medium transition-colors cursor-pointer flex items-center gap-1"
               title="Click to retry loading Monaco"
             >

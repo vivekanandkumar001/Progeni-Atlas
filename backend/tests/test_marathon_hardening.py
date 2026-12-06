@@ -23,7 +23,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from app.services import code_execution_service, recording_service  # noqa: E402
 from core import security as core_security  # noqa: E402
-from routes import billing_routes, candidate_routes, interview_routes, super_admin_routes  # noqa: E402
+from routes import billing_routes, candidate_routes, interview_routes, recruiter_routes, super_admin_routes  # noqa: E402
 from sandbox import judge0_client  # noqa: E402
 
 
@@ -75,14 +75,26 @@ class _FakeCollection:
         self.docs.append(dict(doc))
         return type("InsertResult", (), {"inserted_id": doc.get("id", "1")})()
 
-    def update_one(self, query, update):
+    def update_one(self, query, update, upsert=False):
         modified = 0
         fields = update.get("$set", {})
+        incs = update.get("$inc", {})
         for d in self.docs:
             if _matches_filter(d, query):
                 d.update(fields)
+                for ik, iv in incs.items():
+                    d[ik] = (d.get(ik) or 0) + iv
                 modified += 1
                 break
+        if modified == 0 and upsert:
+            new_doc = dict(fields)
+            for ik, iv in incs.items():
+                new_doc[ik] = iv
+            if isinstance(query, dict):
+                for qk, qv in query.items():
+                    if not qk.startswith("$") and not isinstance(qv, dict) and qk not in new_doc:
+                        new_doc[qk] = qv
+            self.docs.append(new_doc)
         return type("UpdateResult", (), {"modified_count": modified})()
 
     def update_many(self, query, update):
@@ -108,6 +120,14 @@ class _FakeDB:
         self.resume_vectors = _FakeCollection()
         self.candidate_data_deletion_requests = _FakeCollection()
         self.audit_logs = _FakeCollection()
+        self.candidate_drills = _FakeCollection()
+        self.billing_orders = _FakeCollection()
+        self.wallets = _FakeCollection()
+        self.wallet_transactions = _FakeCollection()
+        self.ats_sync_logs = _FakeCollection()
+        self.ats_integrations = _FakeCollection()
+        self.interview_invitations = _FakeCollection()
+        self.candidate_notifications = _FakeCollection()
 
 
 def _make_test_app():
@@ -661,3 +681,304 @@ def test_ll144_notice_preview_makes_no_false_auditor_claim():
         assert "This notice complies with NYC Local Law 144" not in notice
         assert "must procure and link their own annual independent third-party bias audit summary" in notice
         assert "atlas.progeni.live/ai-transparency" in notice
+
+
+# ===========================================================================
+# 5. P0 Backend Hardening Regression Tests
+# ===========================================================================
+
+def test_scorecard_cache_hit_with_unscored_conversational_turns(monkeypatch):
+    from app.services import llm_service
+
+    monkeypatch.setattr(interview_routes, "get_mongo_db", lambda: None)
+    monkeypatch.setattr(
+        interview_routes,
+        "get_current_candidate",
+        lambda _req: ({"id": "cand-1", "full_name": "Alex"}, None, []),
+    )
+
+    def _boom(*_args, **_kwargs):
+        raise AssertionError("LLM scorer/filter must not run on sanitized cache hit")
+
+    monkeypatch.setattr(llm_service, "generate_scorecard", _boom)
+    monkeypatch.setattr(llm_service, "filter_scorecard_strengths", _boom)
+
+    session_doc = {
+        "id": "sess-cache-conv",
+        "job_title": "Backend Engineer",
+        "history": [
+            {
+                "turn_index": 1,
+                "stage": "warm_open",
+                "question": "Welcome! Ready to get started?",
+                "answer": "Yes, excited to discuss distributed systems today.",
+                "unscored": True,
+                "is_timeout": False,
+                "scores": None,
+            },
+            {
+                "turn_index": 2,
+                "stage": "technical_core",
+                "question": "How do you prevent cache stampedes?",
+                "answer": "I used request coalescing with singleflight and jittered TTLs.",
+                "unscored": False,
+                "scores": {"relevance": 9, "depth": 9, "correctness": 9},
+            },
+            {
+                "turn_index": 3,
+                "stage": "candidate_questions",
+                "question": "Do you have any questions for me?",
+                "answer": "What does the team's deployment cadence look like?",
+                "unscored": True,
+                "is_timeout": False,
+                "scores": None,
+            },
+        ],
+        "scorecard": {
+            "status": "COMPLETED",
+            "overall_score": 90,
+            "recommendation": "STRONG_HIRE",
+            "executive_summary": "Strong systems candidate.",
+            "strengths": ["Implemented singleflight request coalescing with jittered TTLs."],
+            "strengths_sanitized": True,
+            "concerns": [],
+            "competencies": [{"competency": "Caching", "score": 90}],
+            "overall_parameter_scores": [
+                {"name": "Relevance", "score": 9.0, "percentage": 90.0},
+                {"name": "Technical Depth", "score": 9.0, "percentage": 90.0},
+                {"name": "Correctness & Accuracy", "score": 9.0, "percentage": 90.0},
+            ],
+        },
+    }
+
+    scorecard = interview_routes.generate_dynamic_scorecard("sess-cache-conv", session_doc, None)
+    assert scorecard["overall_score"] == 90
+    assert scorecard["recommendation"] == "STRONG_HIRE"
+    assert scorecard["strengths"] == ["Implemented singleflight request coalescing with jittered TTLs."]
+
+
+def test_speak_stream_falls_back_to_gemini_and_populates_cache(monkeypatch):
+    import sys as _sys
+    import types as _types
+
+    app = _make_test_app()
+    db = _FakeDB()
+    db.interview_sessions.insert_one({"id": "sess-tts-1", "candidate_id": "cand-1"})
+    _patch_auth_and_db(
+        monkeypatch,
+        db,
+        {"tok-cand": {"sub": "cand-1", "role": "candidate"}},
+        {"cand-1": {"id": "cand-1", "role": "candidate", "status": "active"}},
+    )
+    monkeypatch.setattr(interview_routes, "get_current_candidate", lambda _req: ({"id": "cand-1"}, None, []))
+    monkeypatch.setattr(interview_routes, "_TTS_AUDIO_CACHE", {})
+
+    class _EmptyCommunicate:
+        def __init__(self, *_a, **_kw):
+            pass
+
+        async def stream(self):
+            if False:
+                yield {}
+
+    fake_edge_mod = _types.SimpleNamespace(Communicate=_EmptyCommunicate)
+    monkeypatch.setitem(_sys.modules, "edge_tts", fake_edge_mod)
+
+    gem_calls = []
+
+    def _fake_gemini(clean_text, meter=None):
+        gem_calls.append(clean_text)
+        if meter is not None:
+            meter["provider"] = "gemini"
+            meter["model"] = "gemini-2.5-flash-preview-tts"
+        return b"RIFF-WAV-AUDIO", "audio/wav"
+
+    monkeypatch.setattr(interview_routes, "_generate_gemini_tts", _fake_gemini)
+    monkeypatch.setattr(interview_routes, "_generate_openai_tts", lambda *_a, **_kw: None)
+
+    client = app.test_client()
+    r1 = client.post(
+        "/api/interview/sess-tts-1/speak/stream",
+        headers={"Authorization": "Bearer tok-cand"},
+        json={"text": "Explain consistent hashing.", "voice": "default"},
+    )
+    assert r1.status_code == 200
+    assert r1.data == b"RIFF-WAV-AUDIO"
+    assert len(gem_calls) == 1
+
+    cache_key = interview_routes._tts_cache_key("Explain consistent hashing.", "default")
+    assert interview_routes._TTS_AUDIO_CACHE[cache_key] == (b"RIFF-WAV-AUDIO", "audio/wav")
+
+    # Second call hits RAM cache directly without calling edge_tts or Gemini again
+    r2 = client.post(
+        "/api/interview/sess-tts-1/speak/stream",
+        headers={"Authorization": "Bearer tok-cand"},
+        json={"text": "Explain consistent hashing.", "voice": "default"},
+    )
+    assert r2.status_code == 200
+    assert r2.data == b"RIFF-WAV-AUDIO"
+    assert len(gem_calls) == 1
+
+
+def test_candidate_profile_put_snake_case_and_get_phone(monkeypatch):
+    app = _make_test_app()
+    db = _FakeDB()
+    user_doc = {
+        "id": "cand-prof-1",
+        "email": "prof@example.com",
+        "full_name": "Old Name",
+        "phone": "",
+        "role": "candidate",
+        "status": "active",
+    }
+    db.users.insert_one(user_doc)
+    _patch_auth_and_db(
+        monkeypatch,
+        db,
+        {"tok-prof": {"sub": "cand-prof-1", "role": "candidate"}},
+        {"cand-prof-1": user_doc},
+    )
+    monkeypatch.setattr(
+        candidate_routes,
+        "get_current_candidate",
+        lambda _req: (db.users.find_one({"id": "cand-prof-1"}), None, []),
+    )
+
+    client = app.test_client()
+    put_resp = client.put(
+        "/api/candidate/profile",
+        headers={"Authorization": "Bearer tok-prof"},
+        json={
+            "full_name": "Priya Sharma",
+            "phone": "+91-9876543210",
+            "academic_year": "Final Year",
+            "college_name": "IIT Bombay",
+            "github_url": "https://github.com/priya",
+            "linkedin_url": "https://linkedin.com/in/priya",
+            "portfolio_url": "https://priya.dev",
+        },
+    )
+    assert put_resp.status_code == 200
+    saved = db.users.find_one({"id": "cand-prof-1"})
+    assert saved["full_name"] == "Priya Sharma"
+    assert saved["phone"] == "+91-9876543210"
+    assert saved["academic_year"] == "Final Year"
+    assert saved["college_name"] == "IIT Bombay"
+    assert saved["github_url"] == "https://github.com/priya"
+    assert saved["linkedin_url"] == "https://linkedin.com/in/priya"
+    assert saved["portfolio_url"] == "https://priya.dev"
+
+    # Refresh auth user lookup with updated doc and verify GET returns phone + updated fields
+    _patch_auth_and_db(
+        monkeypatch,
+        db,
+        {"tok-prof": {"sub": "cand-prof-1", "role": "candidate"}},
+        {"cand-prof-1": saved},
+    )
+    get_resp = client.get(
+        "/api/candidate/profile",
+        headers={"Authorization": "Bearer tok-prof"},
+    )
+    assert get_resp.status_code == 200
+    profile = get_resp.get_json()
+    assert profile["phone"] == "+91-9876543210"
+    assert profile["fullName"] == "Priya Sharma"
+    assert profile["academicYear"] == "Final Year"
+    assert profile["collegeName"] == "IIT Bombay"
+    assert profile["githubUrl"] == "https://github.com/priya"
+    assert profile["linkedinUrl"] == "https://linkedin.com/in/priya"
+    assert profile["portfolioUrl"] == "https://priya.dev"
+
+
+def test_razorpay_503_hides_env_vars_and_completion_labels_razorpay(monkeypatch):
+    app = Flask(__name__)
+    app.register_blueprint(billing_routes.billing_bp)
+
+    db = _FakeDB()
+    user_doc = {"id": "cand-bill-1", "role": "candidate", "email": "bill@example.com", "status": "active"}
+    db.users.insert_one(user_doc)
+    for mod in (core_security, billing_routes):
+        monkeypatch.setattr(mod, "get_mongo_db", lambda: db)
+    monkeypatch.setattr(core_security, "_decode_access_token", lambda tok: {"sub": "cand-bill-1", "role": "candidate"} if tok == "tok-bill" else None)
+    monkeypatch.setattr(core_security, "resolve_user", lambda uid: user_doc if uid == "cand-bill-1" else None)
+    monkeypatch.setattr(billing_routes, "RAZORPAY_KEY_ID", "")
+    monkeypatch.setattr(billing_routes, "RAZORPAY_KEY_SECRET", "")
+
+    client = app.test_client()
+    r = client.post(
+        "/api/billing/wallet/razorpay/order",
+        headers={"Authorization": "Bearer tok-bill"},
+        json={"amount_inr": 100},
+    )
+    assert r.status_code == 503
+    err_msg = r.get_json()["error"]
+    assert "RAZORPAY_KEY_ID" not in err_msg
+    assert "RAZORPAY_KEY_SECRET" not in err_msg
+    assert "Card & NetBanking checkout is temporarily unavailable" in err_msg
+
+    # Razorpay order completion stamps tx-rzp- and "Money Added via Razorpay"
+    db.billing_orders.insert_one({
+        "order_id": "PA-RZP-1234567890",
+        "userId": "cand-bill-1",
+        "gateway": "razorpay",
+        "amount_credits": 100.0,
+        "amount_inr": 100.0,
+        "status": "pending",
+    })
+    credits = billing_routes._complete_paid_order(
+        db,
+        db.billing_orders.find_one({"order_id": "PA-RZP-1234567890"}),
+        "pay_AbCdEf12345678",
+        "Gateway Verified Payment (Ref: pay_AbCdEf12345678)",
+        payment_method="razorpay",
+    )
+    assert credits == 100.0
+    tx = db.wallet_transactions.find_one({"orderId": "PA-RZP-1234567890"})
+    assert tx is not None
+    assert tx["id"].startswith("tx-rzp-")
+    assert tx["title"] == "Money Added via Razorpay"
+
+
+def test_lever_webhook_fails_closed_when_secret_unset_and_governance_note(monkeypatch):
+    app = _make_test_app()
+    app.register_blueprint(recruiter_routes.recruiter_bp)
+
+    db = _FakeDB()
+    sa_doc = {"id": "sa-1", "role": "super_admin", "email": "sa@example.com", "status": "active"}
+    db.users.insert_one(sa_doc)
+    _patch_auth_and_db(
+        monkeypatch,
+        db,
+        {"tok-sa": {"sub": "sa-1", "role": "super_admin"}},
+        {"sa-1": sa_doc},
+    )
+    monkeypatch.setattr(recruiter_routes, "get_mongo_db", lambda: db)
+    monkeypatch.delenv("LEVER_WEBHOOK_SECRET", raising=False)
+
+    client = app.test_client()
+    r_unset = client.post("/api/integrations/lever/webhook", json={"event": "candidate_stage_change"})
+    assert r_unset.status_code == 503
+    assert "not configured" in r_unset.get_json()["error"].lower()
+
+    # Configured secret rejects invalid signature and accepts valid signature
+    monkeypatch.setenv("LEVER_WEBHOOK_SECRET", "lever-secret-123")
+    r_bad = client.post(
+        "/api/integrations/lever/webhook",
+        headers={"X-Webhook-Secret": "wrong-secret"},
+        json={"event": "candidate_stage_change"},
+    )
+    assert r_bad.status_code == 401
+
+    r_ok = client.post(
+        "/api/integrations/lever/webhook",
+        headers={"X-Webhook-Secret": "lever-secret-123"},
+        json={"event": "candidate_stage_change", "candidateName": "Ada"},
+    )
+    assert r_ok.status_code == 200
+
+    # Governance note no longer makes false automatic Cloudinary deletion claim
+    r_gov = client.get("/api/super-admin/data-governance", headers={"Authorization": "Bearer tok-sa"})
+    assert r_gov.status_code == 200
+    note = r_gov.get_json()["deletionNote"]
+    assert "automatically sanitize PII and delete Cloudinary binaries" not in note
+    assert "local recording purge" in note

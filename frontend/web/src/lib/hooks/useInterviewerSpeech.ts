@@ -495,6 +495,7 @@ export function useInterviewerSpeech({
                 onSpeechEnd?.(dialogueId);
               };
               streamAudio.onended = () => {
+                if (ttsAbortRef.current === controller) ttsAbortRef.current = null;
                 if (currentObjectUrlRef.current) {
                   URL.revokeObjectURL(currentObjectUrlRef.current);
                   currentObjectUrlRef.current = null;
@@ -502,6 +503,7 @@ export function useInterviewerSpeech({
                 markStreamCompleted();
               };
               streamAudio.onerror = () => {
+                if (ttsAbortRef.current === controller) ttsAbortRef.current = null;
                 if (currentObjectUrlRef.current) {
                   URL.revokeObjectURL(currentObjectUrlRef.current);
                   currentObjectUrlRef.current = null;
@@ -525,16 +527,24 @@ export function useInterviewerSpeech({
 
               // Pump chunks into the source buffer as they arrive. Start
               // playback right away — the element plays once enough bytes
-              // are buffered (progressive MP3).
+              // are buffered (progressive MP3). Keep ttsAbortRef active
+              // until the reader finishes or aborts so barge-in can cancel
+              // in-flight stream downloads cleanly.
               void (async () => {
                 ms.addEventListener('sourceopen', async () => {
+                  let reader: ReturnType<NonNullable<typeof streamRes.body>['getReader']> | null = null;
+                  const onAbort = () => {
+                    void reader?.cancel().catch(() => {});
+                  };
+                  controller.signal.addEventListener('abort', onAbort, { once: true });
                   try {
                     const sb = ms.addSourceBuffer('audio/mpeg');
-                    const reader = streamRes.body!.getReader();
+                    reader = streamRes.body!.getReader();
                     for (;;) {
+                      if (controller.signal.aborted || ms.readyState !== 'open') break;
                       const { done, value } = await reader.read();
-                      if (done || ms.readyState !== 'open') {
-                        if (ms.readyState === 'open') ms.endOfStream();
+                      if (done || controller.signal.aborted || ms.readyState !== 'open') {
+                        if (!controller.signal.aborted && ms.readyState === 'open') ms.endOfStream();
                         return;
                       }
                       await new Promise<void>((res2) => {
@@ -543,12 +553,16 @@ export function useInterviewerSpeech({
                       });
                     }
                   } catch (pumpErr) {
-                    console.warn('[TTS] streaming pump failed', pumpErr);
+                    if (!controller.signal.aborted) {
+                      console.warn('[TTS] streaming pump failed', pumpErr);
+                    }
+                  } finally {
+                    controller.signal.removeEventListener('abort', onAbort);
+                    if (ttsAbortRef.current === controller) ttsAbortRef.current = null;
                   }
                 }, { once: true });
               })();
 
-              if (ttsAbortRef.current === controller) ttsAbortRef.current = null;
               if (activeDialogueIdRef.current !== dialogueId || controller.signal.aborted) {
                 return;
               }
