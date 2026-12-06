@@ -63,6 +63,7 @@ export function BulkSchedulingModal({
           </div>
           <button
             type="button"
+            aria-label="Close bulk scheduling modal"
             onClick={() => {
               setShowBulkModal(false);
               setBulkStep('upload');
@@ -91,6 +92,7 @@ export function BulkSchedulingModal({
                 )}
               </div>
               <select
+                aria-label="Target job opening or role"
                 value={bulkTargetJobId}
                 onChange={(e) => {
                   const val = e.target.value;

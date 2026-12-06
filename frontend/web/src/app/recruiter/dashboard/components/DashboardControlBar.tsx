@@ -189,7 +189,7 @@ export function DashboardControlBar({
  <button
  type="button"
  onClick={() => setShowCreateJobModal(true)}
- className="px-4 py-2 rounded-xl bg-gradient-to-r from-indigo-500 to-cyan-500 text-white text-xs font-bold shadow-md shadow-indigo-500/20 hover:brightness-110 transition-all flex items-center justify-center gap-1.5 shrink-0 whitespace-nowrap"
+ className="px-4 py-2 rounded-xl bg-gradient-to-r from-indigo-600 to-sky-700 text-white text-xs font-bold shadow-md shadow-indigo-500/20 hover:brightness-110 transition-all flex items-center justify-center gap-1.5 shrink-0 whitespace-nowrap"
  >
  <Plus className="w-4 h-4"/>
  <span>Create New Position</span>
@@ -206,6 +206,7 @@ export function DashboardControlBar({
  <Search className="w-4 h-4 text-ink-muted absolute left-3 top-2.5"/>
  <input
  type="text"
+ aria-label="Search candidates or skills"
  placeholder="Please search candidate or skill..."
  value={searchQuery}
  onChange={(e) => setSearchQuery(e.target.value)}
@@ -214,6 +215,7 @@ export function DashboardControlBar({
  {searchQuery && (
  <button
  type="button"
+ aria-label="Clear search"
  onClick={() => setSearchQuery('')}
  className="absolute right-3 top-2 text-ink-muted hover:text-ink"
  >
@@ -224,6 +226,7 @@ export function DashboardControlBar({
 
  {/* Filter by Recommendation (Shifted to Left alongside Search) */}
  <select
+ aria-label="Filter by recommendation"
  value={selectedRecFilter}
  onChange={(e) => setSelectedRecFilter(e.target.value)}
  className="px-3 py-1.5 rounded-xl bg-inset border border-line text-ink text-xs focus:outline-none focus:border-indigo-500 cursor-pointer"
@@ -238,6 +241,7 @@ export function DashboardControlBar({
 
  {/* Sort Option Selector (Shifted to Left alongside Search) */}
  <select
+ aria-label="Sort student records"
  value={`${sortField}-${sortDirection}`}
  onChange={(e) => {
  const [field, dir] = e.target.value.split('-');

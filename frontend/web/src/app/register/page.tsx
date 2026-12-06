@@ -377,7 +377,7 @@ const FormStepHeader = ({ title, roleLabel, icon: Icon, onBack, isRecruiter = fa
           {roleLabel}
         </span>
       </div>
-      <h2 className="text-lg font-bold text-ink">{title}</h2>
+      <h1 className="text-lg font-bold text-ink">{title}</h1>
     </div>
   );
 };
@@ -893,7 +893,7 @@ export default function RegisterPage() {
                       className="space-y-6"
                     >
                       <div>
-                        <h2 className="text-2xl font-bold text-ink tracking-tight">Choose Your Account Type</h2>
+                        <h1 className="text-2xl font-bold text-ink tracking-tight">Choose Your Account Type</h1>
                         <p className="text-sm text-ink-muted mt-1">Select how you intend to use Progeni Atlas.</p>
                       </div>
 
@@ -906,7 +906,7 @@ export default function RegisterPage() {
                             <div className="w-12 h-12 rounded-xl bg-cyan-500/10 flex items-center justify-center text-accent-cyan mb-4 group-hover:scale-105 transition-transform">
                               <GraduationCap className="w-6 h-6" />
                             </div>
-                            <h3 className="text-lg font-bold text-ink">Candidate / Student</h3>
+                            <h2 className="text-lg font-bold text-ink">Candidate / Student</h2>
                             <p className="text-xs text-ink-muted mt-1.5 leading-relaxed">
                               Take real-time AI video interviews, practice technical rounds, and receive detailed skill scorecards.
                             </p>
@@ -924,7 +924,7 @@ export default function RegisterPage() {
                             <div className="w-12 h-12 rounded-xl bg-indigo-500/10 flex items-center justify-center text-accent-indigo mb-4 group-hover:scale-105 transition-transform">
                               <Building2 className="w-6 h-6" />
                             </div>
-                            <h3 className="text-lg font-bold text-ink">Recruiter / Enterprise</h3>
+                            <h2 className="text-lg font-bold text-ink">Recruiter / Enterprise</h2>
                             <p className="text-xs text-ink-muted mt-1.5 leading-relaxed">
                               Automate technical candidate screenings, customize interview rubrics, and access verified audit dossiers.
                             </p>
@@ -1213,6 +1213,7 @@ export default function RegisterPage() {
                                   </div>
                                   <button
                                     type="button"
+                                    aria-label="Remove uploaded resume"
                                     onClick={removeFile}
                                     className="text-ink-muted hover:text-accent-rose p-1 transition-colors"
                                   >
@@ -1511,9 +1512,9 @@ export default function RegisterPage() {
                   {selectedRole === 'recruiter' ? 'RECRUITER & ENTERPRISE PORTAL' : 'CANDIDATE ONBOARDING'}
                 </span>
 
-                <h1 className="text-3xl sm:text-4xl font-extrabold text-ink tracking-tight leading-tight mt-2">
+                <h2 className="text-3xl sm:text-4xl font-extrabold text-ink tracking-tight leading-tight mt-2">
                   {selectedRole === 'recruiter' ? 'Automate Your Technical Hiring' : 'Start Your AI Technical Interview'}
-                </h1>
+                </h2>
 
                 <p className="text-sm text-ink-muted leading-relaxed font-normal mt-2">
                   {selectedRole === 'recruiter'

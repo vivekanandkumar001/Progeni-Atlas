@@ -18,7 +18,7 @@ export function JobPositionsSection({
             <Briefcase className="w-7 h-7" />
           </div>
           <div className="space-y-1">
-            <h3 className="text-lg font-bold text-ink">No active job openings yet</h3>
+            <h2 className="text-lg font-bold text-ink">No active job openings yet</h2>
             <p className="text-ink-muted text-xs max-w-md mx-auto">
               Create your first job position to configure an autonomous AI evaluation rubric and start screening applicants.
             </p>
@@ -50,7 +50,7 @@ export function JobPositionsSection({
               </span>
             </div>
 
-            <h3 className="text-lg font-bold text-ink">{job.title}</h3>
+            <h2 className="text-lg font-bold text-ink">{job.title}</h2>
 
             <div className="space-y-1.5">
               <p className="text-xs text-ink-muted font-medium">Required Technical Rubrics:</p>

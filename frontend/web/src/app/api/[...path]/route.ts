@@ -6,7 +6,7 @@ export const dynamic = 'force-dynamic';
 function getBackendBase(): string {
   const envUrl = process.env.NEXT_PUBLIC_API_URL?.split(',')[0]?.trim();
   const base = envUrl || (process.env.NODE_ENV === 'production'
-    ? 'https://api.progeni.live'
+    ? 'https://api-atlas.progeni.live'
     : 'http://127.0.0.1:5000');
   return base.replace(/\/+$/, '');
 }

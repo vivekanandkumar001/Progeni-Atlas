@@ -74,6 +74,7 @@ export function SkillsTagsCard({
               <span>{skill}</span>
               <button
                 type="button"
+                aria-label={`Remove ${skill}`}
                 onClick={() => onRemoveSkill(skill)}
                 className="text-accent-cyan hover:text-accent-rose transition-colors cursor-pointer"
               >

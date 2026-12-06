@@ -341,10 +341,11 @@ export default function CareerPage() {
             ) : (
               <form onSubmit={handleApplySubmit} className="space-y-4">
                 <div>
-                  <label className="block text-xs font-bold text-ink-muted  mb-1">
+                  <label htmlFor="career-applicant-name" className="block text-xs font-bold text-ink-muted  mb-1">
                     Full Name *
                   </label>
                   <input
+                    id="career-applicant-name"
                     type="text"
                     required
                     value={applicantName}
@@ -355,10 +356,11 @@ export default function CareerPage() {
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold text-ink-muted  mb-1">
+                  <label htmlFor="career-applicant-email" className="block text-xs font-bold text-ink-muted  mb-1">
                     Email Address *
                   </label>
                   <input
+                    id="career-applicant-email"
                     type="email"
                     required
                     value={applicantEmail}
@@ -369,10 +371,11 @@ export default function CareerPage() {
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold text-ink-muted  mb-1">
+                  <label htmlFor="career-applicant-linkedin" className="block text-xs font-bold text-ink-muted  mb-1">
                     LinkedIn / GitHub / Portfolio URL
                   </label>
                   <input
+                    id="career-applicant-linkedin"
                     type="url"
                     value={applicantLinkedIn}
                     onChange={(e) => setApplicantLinkedIn(e.target.value)}
@@ -382,10 +385,11 @@ export default function CareerPage() {
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold text-ink-muted  mb-1">
+                  <label htmlFor="career-applicant-note" className="block text-xs font-bold text-ink-muted  mb-1">
                     Resume / Brief Note
                   </label>
                   <textarea
+                    id="career-applicant-note"
                     rows={3}
                     value={applicantNote}
                     onChange={(e) => setApplicantNote(e.target.value)}

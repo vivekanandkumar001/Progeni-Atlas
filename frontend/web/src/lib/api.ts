@@ -930,8 +930,11 @@ export function fetchCandidateInvitations(): Promise<InterviewInvitation[] | nul
   return apiJson<InterviewInvitation[]>('/api/candidate/invitations');
 }
 
-export function fetchCandidateNotifications(): Promise<CandidateNotification[] | null> {
-  return apiJson<CandidateNotification[]>('/api/candidate/notifications');
+export async function fetchCandidateNotifications(): Promise<CandidateNotification[] | null> {
+  const data = await apiJson<any>('/api/candidate/notifications');
+  if (Array.isArray(data)) return data;
+  if (data && Array.isArray(data.notifications)) return data.notifications;
+  return null;
 }
 
 export async function markCandidateNotificationsAsRead(notificationIds: string[]): Promise<boolean> {

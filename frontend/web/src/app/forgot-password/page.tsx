@@ -150,12 +150,13 @@ export default function ForgotPasswordPage() {
         {step === 'email' ? (
           <form action="#" method="POST" onSubmit={handleRequestOtp} className="space-y-4" noValidate>
             <div>
-              <label className="inline-flex items-center gap-1.5 text-body text-xs font-medium text-ink mb-1.5">
+              <label htmlFor="forgot-email" className="inline-flex items-center gap-1.5 text-body text-xs font-medium text-ink mb-1.5">
                 <Mail className="w-4 h-4 text-accent-cyan shrink-0" />
                 <span>Work or Academic Email Address</span>
                 <span className="text-accent-rose font-bold">*</span>
               </label>
               <input
+                id="forgot-email"
                 type="email"
                 required
                 placeholder="Please enter your email address"
@@ -210,13 +211,14 @@ export default function ForgotPasswordPage() {
             </div>
 
             <div>
-              <label className="inline-flex items-center gap-1.5 text-body text-xs font-medium text-ink mb-1.5">
+              <label htmlFor="forgot-new-password" className="inline-flex items-center gap-1.5 text-body text-xs font-medium text-ink mb-1.5">
                 <Lock className="w-4 h-4 text-accent-cyan shrink-0" />
                 <span>New Account Password</span>
                 <span className="text-accent-rose font-bold">*</span>
               </label>
               <div className="group relative">
                 <input
+                  id="forgot-new-password"
                   ref={passwordInputRef}
                   type={showPassword ? 'text' : 'password'}
                   required

@@ -28,7 +28,7 @@ const CANONICAL_REDIRECTS = [
   {
     from: '/signup',
     expectedPath: '/register',
-    heading: /Start Your AI Technical Interview/i,
+    heading: /Choose Your Account Type/i,
   },
   {
     from: '/careers',

@@ -269,7 +269,7 @@ export default function LoginPage() {
                       <span className="block text-[11px] font-mono font-bold uppercase tracking-wider text-accent-cyan">
                         Secure Access
                       </span>
-                      <h2 className="text-2xl font-bold text-ink tracking-tight leading-tight">Welcome back</h2>
+                      <h1 className="text-2xl font-bold text-ink tracking-tight leading-tight">Welcome back</h1>
                     </div>
                   </div>
                   <p className="text-sm text-ink-muted leading-relaxed">
@@ -466,12 +466,12 @@ export default function LoginPage() {
                   <span className="text-xs font-mono font-bold text-accent-cyan uppercase tracking-[0.22em] block">
                     Secure Workspace Access
                   </span>
-                  <h1 className="mt-4 text-4xl sm:text-5xl xl:text-[3.4rem] font-black tracking-tight leading-[1.06] text-ink">
+                  <h2 className="mt-4 text-4xl sm:text-5xl xl:text-[3.4rem] font-black tracking-tight leading-[1.06] text-ink">
                     Better interviews.{' '}
-                    <span className="block bg-gradient-to-r from-cyan-500 via-sky-500 to-indigo-600 bg-clip-text text-transparent">
+                    <span className="block bg-gradient-to-r from-accent-cyan via-accent-blue to-accent-indigo bg-clip-text text-transparent">
                       Smarter decisions.
                     </span>
-                  </h1>
+                  </h2>
                   <p className="mt-5 text-base text-ink-muted leading-relaxed max-w-xl">
                     Progeni Atlas helps teams run structured, AI-assisted interviews, evaluate candidate
                     capability, and make confident hiring decisions across every stage.
@@ -506,7 +506,7 @@ export default function LoginPage() {
                     {/* bottom caption bar, part of the player chrome */}
                     <div className="absolute inset-x-0 bottom-0 flex items-center justify-between bg-gradient-to-t from-black/75 via-black/30 to-transparent px-4 pb-3.5 pt-12 text-[11px] font-medium text-white/90">
                       <span>Live AI Technical Interview</span>
-                      <span className="hidden sm:inline text-white/70">Candidate &middot; Round 2</span>
+                      <span className="hidden sm:inline text-white/90">Candidate &middot; Round 2</span>
                     </div>
                   </div>
                 </div>

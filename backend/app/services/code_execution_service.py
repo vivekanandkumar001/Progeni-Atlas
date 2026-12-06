@@ -11,11 +11,39 @@ import ast
 import json
 import time
 import uuid
+import logging
 import tempfile
 import subprocess
 import shutil
 import traceback
 from flask import jsonify
+
+logger = logging.getLogger("progeni_atlas.services.code_execution")
+
+
+def _is_production_env() -> bool:
+    """Return True when running in production environment."""
+    app_env = (os.environ.get("APP_ENV") or os.environ.get("FLASK_ENV") or "development").strip().lower()
+    return app_env in ("production", "prod")
+
+
+def _warn_if_production_judge0_unconfigured() -> None:
+    """Emit a startup/execution warning in production if JUDGE0_URL is missing or placeholder."""
+    if not _is_production_env():
+        return
+    try:
+        from sandbox import judge0_client as j0
+        configured = bool(j0.configured())
+    except Exception:
+        configured = False
+    if not configured:
+        logger.warning(
+            "[CodeExecutionService] JUDGE0_URL is not configured in production; "
+            "code execution will fall back to host_subprocess."
+        )
+
+
+_warn_if_production_judge0_unconfigured()
 
 try:
     import resource as _resource
@@ -277,7 +305,8 @@ def execute_sandbox_code(session_id: str, request_obj, problem_resolver_fn) -> t
         except Exception:
             j0 = None
 
-        if j0 is not None and j0.configured():
+        judge0_active = bool(j0 is not None and j0.configured())
+        if judge0_active:
             lang_id = j0.language_id_for(language)
             if lang_id:
                 if run_mode == "custom":
@@ -305,6 +334,7 @@ def execute_sandbox_code(session_id: str, request_obj, problem_resolver_fn) -> t
                         "totalCount": 1,
                         "status": "Sandbox Unavailable",
                         "sandbox": "judge0",
+                        "sandboxMode": "judge0",
                     }), 200
 
                 elapsed_ms = int((time.perf_counter() - start_time) * 1000)
@@ -356,11 +386,13 @@ def execute_sandbox_code(session_id: str, request_obj, problem_resolver_fn) -> t
                     "totalCount": total_count,
                     "status": status,
                     "sandbox": "judge0",
+                    "sandboxMode": "judge0",
                     "mode": run_mode,
                     "customInput": custom_input if run_mode == "custom" else None,
                 }), 200
 
         # Subprocess execution for development or languages not on Judge0 list
+        _warn_if_production_judge0_unconfigured()
         if language in ("python", "py", "python3"):
             if run_mode == "custom":
                 exec_code = code
@@ -420,6 +452,7 @@ def execute_sandbox_code(session_id: str, request_obj, problem_resolver_fn) -> t
                         "passedCount": passed_count,
                         "totalCount": total_count,
                         "status": status,
+                        "sandboxMode": "host_subprocess",
                         "mode": run_mode,
                         "customInput": custom_input if run_mode == "custom" else None,
                     }), 200
@@ -433,6 +466,7 @@ def execute_sandbox_code(session_id: str, request_obj, problem_resolver_fn) -> t
                         "passedCount": 0,
                         "totalCount": 1,
                         "status": "Time Limit Exceeded",
+                        "sandboxMode": "host_subprocess",
                     }), 200
 
         elif language in ("javascript", "typescript", "js", "ts"):
@@ -446,6 +480,7 @@ def execute_sandbox_code(session_id: str, request_obj, problem_resolver_fn) -> t
                     "passedCount": 0,
                     "totalCount": 0,
                     "status": "Runtime Unavailable",
+                    "sandboxMode": "host_subprocess",
                 }), 200
 
             if run_mode == "custom":
@@ -504,6 +539,7 @@ def execute_sandbox_code(session_id: str, request_obj, problem_resolver_fn) -> t
                         "passedCount": passed_count,
                         "totalCount": total_count,
                         "status": status,
+                        "sandboxMode": "host_subprocess",
                         "mode": run_mode,
                         "customInput": custom_input if run_mode == "custom" else None,
                     }), 200
@@ -517,6 +553,7 @@ def execute_sandbox_code(session_id: str, request_obj, problem_resolver_fn) -> t
                         "passedCount": 0,
                         "totalCount": 1,
                         "status": "Time Limit Exceeded",
+                        "sandboxMode": "host_subprocess",
                     }), 200
 
         elif language in ("cpp", "c++", "c"):
@@ -530,6 +567,7 @@ def execute_sandbox_code(session_id: str, request_obj, problem_resolver_fn) -> t
                     "passedCount": 0,
                     "totalCount": 0,
                     "status": "Compiler Unavailable",
+                    "sandboxMode": "host_subprocess",
                 }), 200
 
             with tempfile.TemporaryDirectory() as tmpdir:
@@ -558,6 +596,7 @@ def execute_sandbox_code(session_id: str, request_obj, problem_resolver_fn) -> t
                             "passedCount": 0,
                             "totalCount": 1,
                             "status": "Compilation Error",
+                            "sandboxMode": "host_subprocess",
                         }), 200
 
                     run_proc = subprocess.run(
@@ -584,6 +623,7 @@ def execute_sandbox_code(session_id: str, request_obj, problem_resolver_fn) -> t
                         "passedCount": 1 if success else 0,
                         "totalCount": 1,
                         "status": cpp_status,
+                        "sandboxMode": "host_subprocess",
                         "mode": run_mode,
                         "customInput": custom_input if run_mode == "custom" else None,
                     }), 200
@@ -597,6 +637,7 @@ def execute_sandbox_code(session_id: str, request_obj, problem_resolver_fn) -> t
                         "passedCount": 0,
                         "totalCount": 1,
                         "status": "Time Limit Exceeded",
+                        "sandboxMode": "host_subprocess",
                     }), 200
 
         elif language in ("java",):
@@ -611,6 +652,7 @@ def execute_sandbox_code(session_id: str, request_obj, problem_resolver_fn) -> t
                     "passedCount": 0,
                     "totalCount": 0,
                     "status": "Compiler Unavailable",
+                    "sandboxMode": "host_subprocess",
                 }), 200
 
             with tempfile.TemporaryDirectory() as tmpdir:
@@ -638,6 +680,7 @@ def execute_sandbox_code(session_id: str, request_obj, problem_resolver_fn) -> t
                             "passedCount": 0,
                             "totalCount": 1,
                             "status": "Compilation Error",
+                            "sandboxMode": "host_subprocess",
                         }), 200
 
                     run_proc = subprocess.run(
@@ -664,6 +707,7 @@ def execute_sandbox_code(session_id: str, request_obj, problem_resolver_fn) -> t
                         "passedCount": 1 if success else 0,
                         "totalCount": 1,
                         "status": java_status,
+                        "sandboxMode": "host_subprocess",
                         "mode": run_mode,
                         "customInput": custom_input if run_mode == "custom" else None,
                     }), 200
@@ -677,6 +721,7 @@ def execute_sandbox_code(session_id: str, request_obj, problem_resolver_fn) -> t
                         "passedCount": 0,
                         "totalCount": 1,
                         "status": "Time Limit Exceeded",
+                        "sandboxMode": "host_subprocess",
                     }), 200
 
         else:
@@ -688,6 +733,7 @@ def execute_sandbox_code(session_id: str, request_obj, problem_resolver_fn) -> t
                 "passedCount": 0,
                 "totalCount": 0,
                 "status": "Unsupported Language",
+                "sandboxMode": "host_subprocess",
             }), 200
 
     except Exception as e:

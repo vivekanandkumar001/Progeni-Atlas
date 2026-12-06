@@ -23,6 +23,7 @@ cryptography>=42.0.0
 PyMuPDF>=1.23.0
 python-docx>=1.1.0
 openpyxl>=3.1.2
+reportlab==5.1.0
 
 # Media, Voice & WebRTC
 edge-tts>=7.0.0
@@ -36,6 +37,7 @@ razorpay>=1.4.1
 
 # HTTP & APIs
 httpx>=0.27.0
+requests==2.32.5
 python-multipart>=0.0.12
 pydantic>=2.10.0
 pydantic-settings>=2.7.0

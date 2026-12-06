@@ -38,7 +38,7 @@ export function CandidateDossiersSection({
         <Users className="w-7 h-7" />
       </div>
       <div className="space-y-1">
-        <h3 className="text-lg font-bold text-ink">No candidates invited yet</h3>
+        <h2 className="text-lg font-bold text-ink">No candidates invited yet</h2>
         <p className="text-ink-muted text-xs max-w-md mx-auto">
           You haven&apos;t invited any candidates for autonomous AI technical screening yet. Click below to schedule and invite your first applicant.
         </p>
@@ -59,7 +59,7 @@ export function CandidateDossiersSection({
   <div className="w-12 h-12 rounded-full bg-surface-2 text-ink-muted flex items-center justify-center mx-auto">
   <Search className="w-6 h-6"/>
   </div>
-  <h3 className="text-base font-bold text-ink">No candidates match your filters</h3>
+  <h2 className="text-base font-bold text-ink">No candidates match your filters</h2>
  <p className="text-ink-muted text-xs max-w-md mx-auto">
  Try clearing your search query or selecting another status / recommendation filter.
  </p>

@@ -39,6 +39,7 @@ export function RescheduleInterviewModal({
           </div>
           <button
             type="button"
+            aria-label="Close reschedule modal"
             onClick={() => setRescheduleCandidate(null)}
             className="p-1.5 rounded-lg text-ink-muted hover:text-ink hover:bg-surface-2 transition-colors cursor-pointer"
           >
@@ -83,12 +84,13 @@ export function RescheduleInterviewModal({
         <form onSubmit={handleConfirmReschedule} className="space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1.5">
-              <label className="text-xs font-medium text-ink flex items-center gap-1.5">
+              <label htmlFor="reschedule-date" className="text-xs font-medium text-ink flex items-center gap-1.5">
                 <Calendar className="w-3.5 h-3.5 text-accent-indigo" />
                 <span>New Date</span>
                 <span className="text-accent-rose">*</span>
               </label>
               <input
+                id="reschedule-date"
                 type="date"
                 required
                 value={rescheduleDate}
@@ -98,12 +100,13 @@ export function RescheduleInterviewModal({
             </div>
 
             <div className="space-y-1.5">
-              <label className="text-xs font-medium text-ink flex items-center gap-1.5">
+              <label htmlFor="reschedule-time" className="text-xs font-medium text-ink flex items-center gap-1.5">
                 <Clock className="w-3.5 h-3.5 text-accent-cyan" />
                 <span>New Time (UTC)</span>
                 <span className="text-accent-rose">*</span>
               </label>
               <input
+                id="reschedule-time"
                 type="time"
                 required
                 value={rescheduleTime}

@@ -31,6 +31,7 @@ export function CreateJobModal({
           </div>
           <button
             type="button"
+            aria-label="Close create job modal"
             onClick={() => setShowCreateJobModal(false)}
             className="text-ink-muted hover:text-ink cursor-pointer"
           >
@@ -130,7 +131,7 @@ export function CreateJobModal({
             <button
               type="submit"
               disabled={creatingJob}
-              className="flex-1 py-2.5 rounded-xl bg-gradient-to-r from-indigo-500 to-cyan-500 hover:from-indigo-400 hover:to-cyan-400 text-white text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer"
+              className="flex-1 py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 to-sky-700 hover:from-indigo-500 hover:to-sky-600 text-white text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer"
             >
               {creatingJob ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}
               <span>{creatingJob ? 'Publishing...' : 'Publish Position'}</span>

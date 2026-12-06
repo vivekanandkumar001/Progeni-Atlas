@@ -332,9 +332,9 @@ export default function RecruiterRecordingViewPage() {
 
   const hasPlayback = recordingData?.status === 'available' && !!recordingData.playbackUrl;
   const isProcessing = recordingData?.status === 'processing';
-  const candidateName = reportData?.candidate.fullName || '—';
-  const roleTitle = reportData?.jobContext.roleTitle || '—';
-  const companyName = reportData?.jobContext.companyName || '—';
+  const candidateName = reportData?.candidate?.fullName || '—';
+  const roleTitle = reportData?.jobContext?.roleTitle || '—';
+  const companyName = reportData?.jobContext?.companyName || '—';
 
   return (
     <div className="min-h-screen bg-canvas text-ink flex flex-col font-sans select-none">
@@ -1024,13 +1024,13 @@ export default function RecruiterRecordingViewPage() {
                 <h3 className="text-sm font-bold text-ink">Integrity & Proctoring Audit</h3>
               </div>
               <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold ${
-                reportData?.proctoringIntegritySummary.flagged
+                reportData?.proctoringIntegritySummary?.flagged
                   ? 'bg-rose-500/10 text-accent-rose border border-rose-500/30'
                   : 'bg-emerald-500/10 text-accent-emerald border border-emerald-500/30'
               }`}>
                 {!reportData?.proctoringIntegritySummary
                   ? '—'
-                  : reportData.proctoringIntegritySummary.flagged
+                  : reportData.proctoringIntegritySummary?.flagged
                   ? 'Flagged for Review'
                   : 'Verified Normal'}
               </span>

@@ -55,6 +55,7 @@ export function HeroBannerSection({
 
           <Link
             href="/recruiter/profile"
+            aria-label="Manage Enterprise Profile & Team Seats"
             className="inline-flex items-center justify-center p-2.5 rounded-lg bg-surface hover:bg-inset text-ink-muted border border-line transition-colors shadow-xs"
             title="Manage Enterprise Profile & Team Seats"
           >

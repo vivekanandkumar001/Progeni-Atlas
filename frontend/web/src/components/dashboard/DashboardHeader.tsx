@@ -60,7 +60,7 @@ export const DashboardHeader: React.FC = () => {
           apiJson<{ success?: boolean; wallet?: { availableCredits?: number; availableCreditsWhole?: number } }>('/api/billing/wallet').catch(() => null),
         ]);
         setProfile(record);
-        setNotifications(items ?? []);
+        setNotifications(Array.isArray(items) ? items : []);
         setNotificationsLoading(false);
         if (walletRes?.success && walletRes.wallet) {
           // Ledger remnants are not spendable credits. Prefer the API's
@@ -105,7 +105,8 @@ export const DashboardHeader: React.FC = () => {
     }
   };
 
-  const unreadCount = (notifications ?? []).filter((item) => !item.is_read).length;
+  const safeNotifications = Array.isArray(notifications) ? notifications : [];
+  const unreadCount = safeNotifications.filter((item) => !item.is_read).length;
   const displayName = profile?.full_name?.trim() || 'Candidate';
   const subtitle = [profile?.course, profile?.academic_year].filter(Boolean).join(' • ') || 'Profile incomplete';
 

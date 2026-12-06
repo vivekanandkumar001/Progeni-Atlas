@@ -1,10 +1,55 @@
 import os
 import re
 import glob
+import tempfile
+import logging
 from flask import Response
 
-RECORDINGS_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "recordings"))
-os.makedirs(RECORDINGS_DIR, exist_ok=True)
+logger = logging.getLogger("progeni_atlas.services.recording")
+
+
+def _ensure_writable_dir(path: str) -> bool:
+    """Verify directory exists and is writable; returns False on read-only/ephemeral hosts."""
+    try:
+        os.makedirs(path, exist_ok=True)
+        probe = os.path.join(path, ".write_test")
+        with open(probe, "w", encoding="utf-8") as f:
+            f.write("ok")
+        if os.path.exists(probe):
+            os.remove(probe)
+        return True
+    except (OSError, PermissionError):
+        return False
+
+
+def _resolve_recordings_dir() -> str:
+    """Resolve recordings directory from RECORDING_DIR env var or core.constants.RECORDING_DIR,
+    falling back to /tmp/progeni_recordings if the preferred directory is not writable."""
+    env_dir = (os.environ.get("RECORDING_DIR") or "").strip()
+    if env_dir:
+        preferred = os.path.abspath(env_dir)
+    else:
+        try:
+            from core.constants import RECORDING_DIR as CONST_RECORDING_DIR
+            preferred = os.path.abspath(CONST_RECORDING_DIR)
+        except Exception:
+            preferred = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "recordings"))
+
+    if _ensure_writable_dir(preferred):
+        return preferred
+
+    fallback = os.path.join(
+        "/tmp" if os.name == "posix" else tempfile.gettempdir(),
+        "progeni_recordings",
+    )
+    try:
+        os.makedirs(fallback, exist_ok=True)
+    except Exception as e:
+        logger.warning("[RecordingService] Could not create fallback recordings dir %s: %s", fallback, e)
+    return os.path.abspath(fallback)
+
+
+RECORDINGS_DIR = _resolve_recordings_dir()
 
 
 def _safe_session_id(session_id: str) -> str:

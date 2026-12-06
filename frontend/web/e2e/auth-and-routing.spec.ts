@@ -22,7 +22,7 @@ test.describe('Role-Based Auth Redirects & Anonymous 404 Routing', () => {
       expect(currentUrl.searchParams.get('next')).toBe(protectedRoute);
 
       await expect(
-        page.getByRole('heading', { level: 1, name: /Better interviews\.\s*Smarter decisions\./i })
+        page.getByRole('heading', { level: 1, name: /Welcome back/i })
       ).toBeVisible();
     });
   }

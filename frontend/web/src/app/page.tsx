@@ -524,12 +524,12 @@ export default function Home() {
                 </div>
 
                 {/* Real-time Compiler & Execution Badge */}
-                <div className="mt-3 flex items-center justify-between rounded-lg border border-emerald-500/25 bg-inverse-emerald/10 px-3 py-2 text-[11px] text-inverse-emerald">
+                <div className="mt-3 flex items-center justify-between rounded-lg border border-emerald-400/35 bg-slate-900/95 px-3 py-2 text-[11px] text-emerald-200">
                   <span className="inline-flex items-center gap-1.5 font-semibold">
                     <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
                     Execution: 14ms · Memory: 28.2MB
                   </span>
-                  <span className="font-mono font-bold text-inverse-emerald">12/12 Automated Tests Passed</span>
+                  <span className="font-mono font-bold text-emerald-200">12/12 Automated Tests Passed</span>
                 </div>
               </div>
             </div>

@@ -31,9 +31,9 @@ export default function AiTransparencyPage() {
       toc={TOC}
     >
       <LegalSection id="notice" title="1. AEDT notice (read this first)">
-        <div className="rounded-2xl border border-amber-600/40 bg-amber-50 p-4 space-y-2 text-[13px] leading-6">
-          <p className="font-bold text-amber-800 uppercase text-[11px] tracking-widest">Candidate notice · NYC Local Law 144 · Illinois AIVIA · EU AI Act</p>
-          <div className="text-ink/90">
+        <div className="rounded-2xl border border-amber-500/40 bg-amber-500/10 p-4 space-y-2 text-[13px] leading-6">
+          <p className="font-bold text-accent-amber uppercase text-[11px] tracking-widest">Candidate notice · NYC Local Law 144 · Illinois AIVIA · EU AI Act</p>
+          <div className="text-ink">
           <p>
             Progeni Atlas may be used by employers as an <strong>automated employment decision tool</strong> that assists
             in technical screening. As required by applicable law, this page tells you:
@@ -114,7 +114,7 @@ export default function AiTransparencyPage() {
 
       <LegalSection id="human-review" title="6. Your right to human review">
         <ol className="list-decimal pl-5 space-y-2">
-          <li><strong>Email</strong> <a href="mailto:privacy@progeni.live" className="text-accent-cyan hover:underline">privacy@progeni.live</a> with subject “Human review request” and your checkpoint ID (visible in the lobby URL before joining, e.g. <code className="text-accent-cyan">1d5e2836…</code>).</li>
+          <li><strong>Email</strong> <a href="mailto:privacy@progeni.live" className="text-accent-cyan underline underline-offset-2 font-medium">privacy@progeni.live</a> with subject “Human review request” and your checkpoint ID (visible in the lobby URL before joining, e.g. <code className="text-accent-cyan">1d5e2836…</code>).</li>
           <li><strong>We attach</strong> your full session artefacts (audio, transcript, scores, proctoring flags) to a review task and a second human evaluator re-scores from scratch.</li>
           <li><strong>You get</strong> — a written verdict within 10 working days: upheld, amended, or voided (credits reversed too if voided for evaluator error).</li>
         </ol>
@@ -168,9 +168,9 @@ export default function AiTransparencyPage() {
 
       <LegalSection id="contact" title="10. Contact">
         <p>
-          <a href="mailto:privacy@progeni.live" className="text-accent-cyan hover:underline">privacy@progeni.live</a> ·
-          <a href="mailto:legal@progeni.live" className="text-accent-cyan hover:underline">legal@progeni.live</a> ·
-          <a href="/contact" className="text-accent-cyan hover:underline">Enterprise enquiries →</a>
+          <a href="mailto:privacy@progeni.live" className="text-accent-cyan underline underline-offset-2 font-medium">privacy@progeni.live</a> ·{' '}
+          <a href="mailto:legal@progeni.live" className="text-accent-cyan underline underline-offset-2 font-medium">legal@progeni.live</a> ·{' '}
+          <a href="/contact" className="text-accent-cyan underline underline-offset-2 font-medium">Enterprise enquiries →</a>
         </p>
       </LegalSection>
     </LegalShell>

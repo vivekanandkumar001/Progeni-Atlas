@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { setupPublicApiRoutes } from './helpers/public-api';
 
 const AXE_SCRIPT_PATH = require.resolve('axe-core/axe.min.js');
@@ -22,14 +22,77 @@ const AUDIT_PAGES = [
   {
     name: 'Home (/)',
     path: '/',
-    readyLocator: (page: import('@playwright/test').Page) =>
+    readyLocator: (page: Page) =>
       page.getByRole('heading', { level: 1, name: /Face your AI interview/i }),
   },
   {
     name: 'Pricing (/pricing)',
     path: '/pricing',
-    readyLocator: (page: import('@playwright/test').Page) =>
+    readyLocator: (page: Page) =>
       page.locator('a[href^="/candidate/wallet?pack="]').first(),
+  },
+  {
+    name: 'Career (/career)',
+    path: '/career',
+    readyLocator: (page: Page) =>
+      page.getByRole('heading', { name: 'No open roles listed' }),
+  },
+  {
+    name: 'Contact (/contact)',
+    path: '/contact',
+    readyLocator: (page: Page) =>
+      page.getByRole('heading', { level: 1, name: /Let's Discuss Your Hiring Goals/i }),
+  },
+  {
+    name: 'AI Transparency (/ai-transparency)',
+    path: '/ai-transparency',
+    readyLocator: (page: Page) =>
+      page.getByRole('heading', { level: 1, name: /How the AI interviewer actually decides/i }),
+  },
+  {
+    name: 'Login (/login)',
+    path: '/login',
+    readyLocator: (page: Page) =>
+      page.getByRole('heading', { level: 1, name: /Welcome back/i }),
+  },
+  {
+    name: 'Register (/register)',
+    path: '/register',
+    readyLocator: (page: Page) =>
+      page.getByRole('heading', { level: 1, name: /Choose Your Account Type/i }),
+  },
+] as const;
+
+const MOBILE_OVERFLOW_PAGES = [
+  {
+    name: 'Home (/)',
+    path: '/',
+    readyLocator: (page: Page) =>
+      page.getByRole('heading', { level: 1, name: /Face your AI interview/i }),
+  },
+  {
+    name: 'Pricing (/pricing)',
+    path: '/pricing',
+    readyLocator: (page: Page) =>
+      page.locator('a[href^="/candidate/wallet?pack="]').first(),
+  },
+  {
+    name: 'Career (/career)',
+    path: '/career',
+    readyLocator: (page: Page) =>
+      page.getByRole('heading', { name: 'No open roles listed' }),
+  },
+  {
+    name: 'Contact (/contact)',
+    path: '/contact',
+    readyLocator: (page: Page) =>
+      page.getByRole('heading', { level: 1, name: /Let's Discuss Your Hiring Goals/i }),
+  },
+  {
+    name: 'AI Transparency (/ai-transparency)',
+    path: '/ai-transparency',
+    readyLocator: (page: Page) =>
+      page.getByRole('heading', { level: 1, name: /How the AI interviewer actually decides/i }),
   },
 ] as const;
 
@@ -40,6 +103,7 @@ test.describe('WCAG 2.1 AA Accessibility Audits (axe-core)', () => {
 
   for (const targetPage of AUDIT_PAGES) {
     test(`${targetPage.name} has 0 critical or serious WCAG 2.1 AA violations`, async ({ page }, testInfo) => {
+      await page.emulateMedia({ reducedMotion: 'reduce' });
       await page.goto(targetPage.path, { waitUntil: 'domcontentloaded' });
       await expect(targetPage.readyLocator(page)).toBeVisible();
 
@@ -89,6 +153,31 @@ test.describe('WCAG 2.1 AA Accessibility Audits (axe-core)', () => {
         blockingViolations,
         `WCAG 2.1 AA critical/serious violations on ${targetPage.path}:\n${formattedViolations.join('\n')}`
       ).toEqual([]);
+    });
+  }
+});
+
+test.describe('390x844 Mobile Viewport Overflow Checks', () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  test.beforeEach(async ({ page }) => {
+    await setupPublicApiRoutes(page);
+  });
+
+  for (const targetPage of MOBILE_OVERFLOW_PAGES) {
+    test(`${targetPage.name} has no horizontal overflow at 390x844`, async ({ page }) => {
+      await page.goto(targetPage.path, { waitUntil: 'domcontentloaded' });
+      await expect(targetPage.readyLocator(page)).toBeVisible();
+
+      const metrics = await page.evaluate(() => ({
+        scrollWidth: document.documentElement.scrollWidth,
+        innerWidth: window.innerWidth,
+      }));
+
+      expect(
+        metrics.scrollWidth,
+        `Horizontal overflow detected on ${targetPage.path}: scrollWidth=${metrics.scrollWidth} > innerWidth=${metrics.innerWidth}`
+      ).toBeLessThanOrEqual(metrics.innerWidth);
     });
   }
 });

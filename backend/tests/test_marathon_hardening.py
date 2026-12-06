@@ -555,3 +555,67 @@ def test_super_admin_bias_audit_four_fifths_and_edge_cases(monkeypatch):
 
     assert by_group["GroupC"]["impactRatio"] == 0.0
     assert by_group["GroupC"]["adverseImpactViolated"] is False
+
+
+# ===========================================================================
+# 4. Round 2 Hardening Tests (RECORDING_DIR Config & sandboxMode)
+# ===========================================================================
+
+def test_recording_dir_resolution_and_ephemeral_fallback(monkeypatch, tmp_path):
+    custom_dir = str(tmp_path / "custom_recs")
+    monkeypatch.setenv("RECORDING_DIR", custom_dir)
+    resolved = recording_service._resolve_recordings_dir()
+    assert resolved == os.path.abspath(custom_dir)
+    assert os.path.isdir(resolved)
+
+    # Unset RECORDING_DIR -> resolves to core.constants.RECORDING_DIR
+    monkeypatch.delenv("RECORDING_DIR", raising=False)
+    from core import constants as core_constants
+    resolved_default = recording_service._resolve_recordings_dir()
+    assert resolved_default == os.path.abspath(core_constants.RECORDING_DIR)
+
+    # Unwritable preferred dir -> falls back to progeni_recordings in temp/ephemeral dir
+    monkeypatch.setenv("RECORDING_DIR", str(tmp_path / "readonly_recs"))
+    monkeypatch.setattr(recording_service, "_ensure_writable_dir", lambda path: False)
+    fallback = recording_service._resolve_recordings_dir()
+    assert fallback.endswith("progeni_recordings")
+
+
+def test_code_execution_sandbox_mode_and_production_warning(monkeypatch, caplog):
+    db = _FakeDB()
+    db.interview_sessions.insert_one({"id": "sess-mode-1", "candidate_id": "cand-1"})
+    monkeypatch.setattr(code_execution_service, "get_mongo_db", lambda: db)
+    monkeypatch.setattr(code_execution_service, "_authenticate_request", lambda: (None, None))
+    monkeypatch.setattr(judge0_client, "BASE_URL", "")
+    monkeypatch.setenv("APP_ENV", "production")
+
+    app = Flask(__name__)
+    with caplog.at_level("WARNING", logger="progeni_atlas.services.code_execution"):
+        with app.test_request_context(json={"code": "print(123)", "language": "python", "mode": "custom"}):
+            from flask import request as flask_req
+            resp, code = code_execution_service.execute_sandbox_code("sess-mode-1", flask_req, lambda *a: {})
+            payload = resp.get_json()
+            assert code == 200
+            assert payload["sandboxMode"] == "host_subprocess"
+    assert any("JUDGE0_URL is not configured in production" in r.message for r in caplog.records)
+
+    # Judge0 active -> sandboxMode == "judge0"
+    monkeypatch.setattr(judge0_client, "BASE_URL", "http://judge0.local")
+    monkeypatch.setattr(
+        judge0_client,
+        "execute",
+        lambda **kwargs: judge0_client.Judge0Result(
+            stdout="123\n",
+            stderr="",
+            status_id=judge0_client.STATUS_ACCEPTED,
+            time_s="0.01",
+            memory_kb=1024,
+            raw={},
+        ),
+    )
+    with app.test_request_context(json={"code": "print(123)", "language": "python", "mode": "custom"}):
+        from flask import request as flask_req
+        resp, code = code_execution_service.execute_sandbox_code("sess-mode-1", flask_req, lambda *a: {})
+        payload = resp.get_json()
+        assert code == 200
+        assert payload["sandboxMode"] == "judge0"
