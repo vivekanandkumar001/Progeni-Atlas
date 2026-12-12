@@ -86,7 +86,9 @@ export default function AgentPracticeRoomPage() {
   // the rollout, go back to the legacy room instead of running the agent.
   useEffect(() => {
     if (!contract || !sessionId) return;
-    if (contract.voice_agent !== true) {
+    // The legacy room is fallback-only; when it is retired the agent room
+    // stays open even if the rollout flag is off (and surfaces its own error).
+    if (contract.voice_agent !== true && contract.legacy_room_enabled !== false) {
       router.replace(`/candidate/interview/${sessionId}/room`);
     }
   }, [contract, router, sessionId]);
@@ -201,12 +203,14 @@ export default function AgentPracticeRoomPage() {
         ) : (
           <button style={primary} onClick={() => void handleStart()}>Start microphone</button>
         )}
-        <button
-          style={{ ...primary, background: '#fff', color: '#101828' }}
-          onClick={() => router.push(`/candidate/interview/${sessionId}/room`)}
-        >
-          Use legacy room
-        </button>
+        {contract?.legacy_room_enabled !== false && (
+          <button
+            style={{ ...primary, background: '#fff', color: '#101828' }}
+            onClick={() => router.push(`/candidate/interview/${sessionId}/room`)}
+          >
+            Use legacy room
+          </button>
+        )}
       </div>
     </main>
   );

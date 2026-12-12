@@ -526,6 +526,18 @@ def _drop_no_answer_evidence(items: list[str], history: list[dict]) -> list[str]
 
 
 
+def legacy_room_enabled() -> bool:
+    """Whether the turn-based room stays available as a fallback.
+
+    The agent room is canonical. Set ``LEGACY_INTERVIEW_ROOM_ENABLED=false``
+    to retire the legacy entry point without deleting its fallback code.
+    """
+    raw = os.environ.get("LEGACY_INTERVIEW_ROOM_ENABLED")
+    if raw is None:
+        return True
+    return raw.strip().lower() not in ("0", "false", "no", "off")
+
+
 def _rollout_bucket(session_id: str) -> int:
     import hashlib
 

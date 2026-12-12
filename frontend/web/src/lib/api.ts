@@ -1119,6 +1119,8 @@ export interface InterviewContract {
   status: string;
   mode: string;
   voice_agent?: boolean;
+  legacy_room_enabled?: boolean;
+  language?: string;
   question_id: string | null;
   question: string | null;
   turn_index: number | null;

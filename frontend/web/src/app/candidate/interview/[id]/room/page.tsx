@@ -695,7 +695,8 @@ function LiveInterviewRoom({ sessionId }: { sessionId: string }) {
         try {
           const state = await getInterviewState(sessionId);
           if (cancelled) return;
-          if ((state as { voice_agent?: boolean }).voice_agent === true) {
+          const roomState = state as { voice_agent?: boolean; legacy_room_enabled?: boolean };
+          if (roomState.voice_agent === true || roomState.legacy_room_enabled === false) {
             router.replace(`/candidate/interview/${sessionId}/room-agent`);
             return;
           }
@@ -1525,6 +1526,9 @@ function LiveInterviewRoom({ sessionId }: { sessionId: string }) {
 
   return (
     <div className="h-dvh w-full overflow-hidden bg-canvas text-ink flex flex-col font-sans selection:bg-cyan-500 selection:text-slate-950">
+      <div className="w-full shrink-0 border-b border-amber-500/30 bg-amber-500/10 px-4 py-1.5 text-center text-[11px] text-amber-700 dark:text-amber-300">
+        Legacy room (fallback). The realtime agent room is the primary interview experience.
+      </div>
       <video ref={bindProctoringVideo} muted playsInline autoPlay className="hidden" aria-hidden="true" />
 
       {/* TOP NAVIGATION & STATUS BAR */}

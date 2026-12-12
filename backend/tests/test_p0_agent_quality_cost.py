@@ -174,6 +174,16 @@ def test_agent_tts_cache_hit_skips_the_provider():
     asyncio.run(run())
 
 
+def test_legacy_room_flag_defaults_on_and_can_be_retired(monkeypatch):
+    monkeypatch.delenv("LEGACY_INTERVIEW_ROOM_ENABLED", raising=False)
+    assert interview_routes.legacy_room_enabled() is True
+    for value in ("false", "0", "no", "off"):
+        monkeypatch.setenv("LEGACY_INTERVIEW_ROOM_ENABLED", value)
+        assert interview_routes.legacy_room_enabled() is False
+    monkeypatch.setenv("LEGACY_INTERVIEW_ROOM_ENABLED", "true")
+    assert interview_routes.legacy_room_enabled() is True
+
+
 def test_practice_rollout_is_deterministic_and_about_ten_percent(monkeypatch):
     monkeypatch.setenv("AGENT_VOICE_LOOP", "true")
     monkeypatch.setenv("AGENT_PRACTICE_ROLLOUT_PERCENT", "10")

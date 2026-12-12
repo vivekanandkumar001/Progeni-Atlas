@@ -76,6 +76,7 @@ from app.interview.session_helpers import (  # noqa: E402,F401
     _drop_no_answer_evidence,
     _rollout_bucket,
     _voice_agent_enabled,
+    legacy_room_enabled,
 )
 
 @interview_bp.route("/api/evaluator/dynamic-parameters", methods=["POST"])
@@ -527,6 +528,7 @@ def build_interview_contract(session_id, session_doc=None, current_turn=1, state
         },
         "proctoring_status": "completed" if is_finished else "active",
         "voice_agent": _voice_agent_enabled(session_id, session_doc, mode),
+        "legacy_room_enabled": legacy_room_enabled(),
         "finished": is_finished,
         "history": (session_doc and session_doc.get("history")) or []
     }
