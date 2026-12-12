@@ -26,6 +26,7 @@ import wave
 from array import array
 from collections import OrderedDict
 from typing import AsyncIterator, Protocol
+from xml.sax.saxutils import escape
 
 import httpx
 
@@ -227,6 +228,70 @@ class EdgeTTSAdapter:
 
     async def stream(self, text: str, *, cancel: asyncio.Event) -> AsyncIterator[bytes]:
         async for pcm in ffmpeg_decode_mp3(self._mp3(text, cancel), cancel=cancel):
+            yield pcm
+
+
+class AzureTTSAdapter:
+    """Official Azure Neural TTS REST adapter (same voices as Edge-TTS).
+
+    Preferred when ``AZURE_SPEECH_KEY`` is configured: a supported endpoint
+    with an SLA instead of the unofficial Edge websocket. Failures fall through
+    to Edge/Gemini via ``FallbackTTSAdapter``.
+    """
+
+    name = "azure"
+    URL_TEMPLATE = "https://{region}.tts.speech.microsoft.com/cognitiveservices/v1"
+    OUTPUT_FORMAT = "audio-16khz-32kbitrate-mono-mp3"
+
+    def __init__(self, api_key: str, region: str, voice: str = "en-US-AvaNeural", *, client=None):
+        if not str(api_key or "").strip():
+            raise ValueError("Azure Speech API key is required")
+        if not str(region or "").strip():
+            raise ValueError("Azure Speech region is required")
+        self._api_key = str(api_key)
+        self._region = str(region)
+        self._default_voice = validate_voice(voice)
+        self._voice = self._default_voice
+        self._client = client
+        self._owns_client = client is None
+
+    def set_language(self, language: str) -> None:
+        voice = EdgeTTSAdapter.LANGUAGE_VOICES.get(str(language or "").strip().lower())
+        self._voice = validate_voice(voice) if voice else self._default_voice
+
+    @staticmethod
+    def _ssml(text: str, voice: str) -> str:
+        parts = voice.split("-")
+        lang = "-".join(parts[:2]) if len(parts) >= 2 else "en-US"
+        return (
+            f"<speak version='1.0' xml:lang='{escape(lang)}'>"
+            f"<voice name='{escape(voice)}'>{escape(str(text)[:4096])}</voice>"
+            "</speak>"
+        )
+
+    async def stream(self, text: str, *, cancel: asyncio.Event) -> AsyncIterator[bytes]:
+        client = self._client or httpx.AsyncClient(timeout=20.0)
+        try:
+            response = await client.post(
+                self.URL_TEMPLATE.format(region=self._region),
+                headers={
+                    "Ocp-Apim-Subscription-Key": self._api_key,
+                    "Content-Type": "application/ssml+xml",
+                    "X-Microsoft-OutputFormat": self.OUTPUT_FORMAT,
+                },
+                content=self._ssml(text, self._voice).encode("utf-8"),
+            )
+            if response.status_code >= 400:
+                raise TTSUnavailable(f"azure tts http {response.status_code}")
+            mp3 = response.content
+        finally:
+            if self._owns_client:
+                await client.aclose()
+
+        async def single() -> AsyncIterator[bytes]:
+            yield mp3
+
+        async for pcm in ffmpeg_decode_mp3(single(), cancel=cancel):
             yield pcm
 
 

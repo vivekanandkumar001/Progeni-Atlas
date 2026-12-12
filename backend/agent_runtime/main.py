@@ -100,6 +100,7 @@ def _build_voice_loop_factory(config: AgentConfig):
         from agent_runtime.resilience import CircuitBreaker
         from agent_runtime.stt import BatchFallbackSTT, DeepgramSTT, STTService
         from agent_runtime.tts import (
+            AzureTTSAdapter,
             CachedTTSAdapter,
             EdgeTTSAdapter,
             FallbackTTSAdapter,
@@ -170,6 +171,21 @@ def _build_voice_loop_factory(config: AgentConfig):
         )
 
         tts_adapters = []
+        # Official Azure endpoint first when configured; Edge stays the free
+        # fallback (and the only option without an Azure key).
+        azure_key = (os.environ.get("AZURE_SPEECH_KEY") or "").strip()
+        azure_region = (os.environ.get("AZURE_SPEECH_REGION") or "").strip()
+        if azure_key and azure_region:
+            try:
+                tts_adapters.append(
+                    AzureTTSAdapter(
+                        azure_key,
+                        azure_region,
+                        (os.environ.get("AZURE_TTS_VOICE") or "en-US-AvaNeural").strip(),
+                    )
+                )
+            except (VoicePolicyError, ValueError):
+                pass
         try:
             tts_adapters.append(
                 EdgeTTSAdapter((os.environ.get("EDGE_TTS_VOICE") or "en-US-AvaNeural").strip())
