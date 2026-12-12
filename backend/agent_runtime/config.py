@@ -74,7 +74,9 @@ def load_config() -> AgentConfig:
         require_mongo=_bool("AGENT_REQUIRE_MONGO", False),
         force_memory=_bool("AGENT_FORCE_MEMORY", False),
         voice_loop=_bool("AGENT_VOICE_LOOP", False),
-        vad_engine=(os.environ.get("AGENT_VAD_ENGINE") or "energy").strip(),
+        # Silero by default (P0); create_vad() falls back to energy with a
+        # warning + metric if the ONNX model is missing.
+        vad_engine=(os.environ.get("AGENT_VAD_ENGINE") or "silero").strip(),
         silero_model_path=(os.environ.get("AGENT_SILERO_MODEL_PATH") or "").strip(),
         max_frame_rate=_int("AGENT_MAX_FRAME_RATE", 100),
         model_policy=(os.environ.get("AGENT_MODEL_POLICY") or "static").strip().lower(),

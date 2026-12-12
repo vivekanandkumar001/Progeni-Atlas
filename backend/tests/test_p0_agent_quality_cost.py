@@ -47,6 +47,15 @@ def test_system_prompt_is_trimmed_but_keeps_every_rule_and_the_schema():
     )
 
 
+def test_agent_vad_engine_defaults_to_silero(monkeypatch):
+    from agent_runtime.config import load_config
+
+    monkeypatch.delenv("AGENT_VAD_ENGINE", raising=False)
+    assert load_config().vad_engine == "silero"
+    monkeypatch.setenv("AGENT_VAD_ENGINE", "energy")
+    assert load_config().vad_engine == "energy"
+
+
 def test_agent_llm_output_cap_is_600_tokens():
     llm = agent_llm.GeminiStreamingLLM("test-key")
     assert llm._max_output_tokens == 600
