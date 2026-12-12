@@ -75,7 +75,7 @@ def test_gemini_codec_setup_audio_and_events():
         assert connection.sent[0]["setup"]["systemInstruction"]["parts"][0]["text"] == "Be brief."
 
         await session.send_audio(b"\x00\x01" * 320)
-        sent_audio = connection.sent[1]["realtimeInput"]["mediaChunks"][0]
+        sent_audio = connection.sent[1]["realtimeInput"]["audio"]
         assert sent_audio["data"] == base64.b64encode(b"\x00\x01" * 320).decode()
         assert sent_audio["mimeType"] == "audio/pcm;rate=16000"
 
@@ -123,6 +123,8 @@ def test_openai_codec_headers_setup_and_events():
 def test_parsers_are_total_and_ignore_unknown_messages():
     assert parse_gemini_message(None) == []
     assert parse_gemini_message({}) == []
+    # setupComplete is an empty object on the wire: key presence, not truthiness.
+    assert parse_gemini_message({"setupComplete": {}}) == [{"type": "setup_complete"}]
     assert parse_gemini_message({"serverContent": {"inputTranscription": {"text": "hi"}}}) == [
         {"type": "transcript", "role": "candidate", "text": "hi"}
     ]
@@ -137,7 +139,7 @@ def test_message_builders_are_pure():
     setup = gemini_setup_message(model="models/gemini-x", voice="Kore")
     assert setup["setup"]["model"] == "models/gemini-x"
     assert setup["setup"]["generationConfig"]["speechConfig"]["voiceConfig"]["prebuiltVoiceConfig"]["voiceName"] == "Kore"
-    assert gemini_audio_message(b"\x00\x00")["realtimeInput"]["mediaChunks"][0]["mimeType"] == "audio/pcm;rate=16000"
+    assert gemini_audio_message(b"\x00\x00")["realtimeInput"]["audio"]["mimeType"] == "audio/pcm;rate=16000"
     update = openai_session_update(instructions="hello")
     assert update["type"] == "session.update"
     assert update["session"]["instructions"] == "hello"

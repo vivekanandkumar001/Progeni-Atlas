@@ -155,21 +155,27 @@ def gemini_setup_message(*, model: str, system_instruction: str | None = None, v
 
 
 def gemini_audio_message(pcm: bytes, *, sample_rate: int = 16_000) -> dict:
+    """Current Live API shape: realtimeInput.audio (not mediaChunks)."""
     return {
         "realtimeInput": {
-            "mediaChunks": [{
+            "audio": {
                 "mimeType": f"audio/pcm;rate={sample_rate}",
                 "data": base64.b64encode(pcm).decode("ascii"),
-            }]
+            }
         }
     }
+
+
+def gemini_text_message(text: str) -> dict:
+    return {"realtimeInput": {"text": str(text)}}
 
 
 def parse_gemini_message(payload: dict) -> list[dict]:
     if not isinstance(payload, dict):
         return []
     events: list[dict] = []
-    if payload.get("setupComplete"):
+    # setupComplete is an empty object `{}` on the wire, so test for the key.
+    if "setupComplete" in payload:
         events.append({"type": "setup_complete"})
     server = payload.get("serverContent") or {}
     if not isinstance(server, dict):
@@ -250,7 +256,7 @@ class GeminiLiveCodec:
         "google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent"
     )
 
-    def __init__(self, *, model: str = "gemini-2.0-flash-live-001", voice: str = "Aoede") -> None:
+    def __init__(self, *, model: str = "gemini-4-live", voice: str = "Aoede") -> None:
         self.model = model
         self.voice = voice
 
