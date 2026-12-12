@@ -52,6 +52,22 @@ def _resolve_recordings_dir() -> str:
 RECORDINGS_DIR = _resolve_recordings_dir()
 
 
+def _storage_key(clean_id: str) -> str:
+    return f"recordings/{clean_id}.webm"
+
+
+def _object_store():
+    """S3-compatible store when configured; None keeps the local-disk path."""
+    try:
+        from app.services.object_store import S3ObjectStore, store_from_env
+
+        store = store_from_env()
+        return store if isinstance(store, S3ObjectStore) else None
+    except Exception as exc:  # missing boto3/credentials must not break recording
+        logger.warning("[RecordingService] Object storage unavailable: %s", exc)
+        return None
+
+
 def _safe_session_id(session_id: str) -> str:
     """Sanitize session_id to prevent path traversal."""
     if session_id is None:
@@ -129,6 +145,22 @@ def finalize_recording(session_id: str, duration_seconds: float = 0.0, question_
     file_size = os.path.getsize(final_path)
     playback_url = f"/api/interview/{clean_id}/recording/stream"
 
+    # Durable copy when S3-compatible storage is configured. The local file
+    # stays the assembly buffer; reads fall back to the store if it is gone.
+    storage_fields: dict = {}
+    store = _object_store()
+    if store is not None:
+        try:
+            with open(final_path, "rb") as handle:
+                store.put(_storage_key(clean_id), handle.read(), "video/webm")
+            storage_fields = {
+                "recording_storage": "s3",
+                "recording_storage_key": _storage_key(clean_id),
+            }
+            playback_url = store.url(_storage_key(clean_id)) or playback_url
+        except Exception as exc:
+            logger.warning("[RecordingService] Object storage upload failed: %s", exc)
+
     # Persist in MongoDB
     try:
         from core.db import get_mongo_db
@@ -140,6 +172,7 @@ def finalize_recording(session_id: str, duration_seconds: float = 0.0, question_
                 "recording_status": "available",
                 "recording_file_size": file_size,
                 "recording_mime_type": "video/webm",
+                **storage_fields,
             }
             if duration_seconds > 0:
                 update_data["duration_seconds"] = duration_seconds
@@ -159,7 +192,8 @@ def finalize_recording(session_id: str, duration_seconds: float = 0.0, question_
         "playbackUrl": playback_url,
         "fileSizeBytes": file_size,
         "durationSeconds": duration_seconds,
-        "status": "available"
+        "status": "available",
+        "storage": storage_fields.get("recording_storage", "local"),
     }
 
 
@@ -178,10 +212,47 @@ def get_recording_path(session_id: str) -> str | None:
     return None
 
 
+def _bytes_response(data: bytes, mime_type: str, range_header: str | None) -> Response:
+    """Range-capable response over an in-memory object (S3 fallback path)."""
+    file_size = len(data)
+    if not range_header:
+        resp = Response(data, status=200, mimetype=mime_type)
+        resp.headers["Content-Length"] = str(file_size)
+        resp.headers["Accept-Ranges"] = "bytes"
+        resp.headers["Cache-Control"] = "private, max-age=3600"
+        return resp
+
+    range_match = re.search(r"bytes=(\d+)-(\d*)", range_header)
+    if not range_match:
+        resp = Response("Invalid range request", status=416)
+        resp.headers["Content-Range"] = f"bytes */{file_size}"
+        return resp
+
+    start = int(range_match.group(1))
+    end = int(range_match.group(2)) if range_match.group(2) else file_size - 1
+    if start >= file_size or end >= file_size or start > end:
+        resp = Response(status=416)
+        resp.headers["Content-Range"] = f"bytes */{file_size}"
+        return resp
+
+    payload = data[start:end + 1]
+    resp = Response(payload, status=206, mimetype=mime_type)
+    resp.headers["Content-Range"] = f"bytes {start}-{end}/{file_size}"
+    resp.headers["Content-Length"] = str(len(payload))
+    resp.headers["Accept-Ranges"] = "bytes"
+    resp.headers["Cache-Control"] = "private, max-age=3600"
+    return resp
+
+
 def stream_recording_response(session_id: str, range_header: str | None = None) -> Response:
     """Range-request capable streaming response for video scrubber scrubbing."""
     file_path = get_recording_path(session_id)
     if not file_path or not os.path.exists(file_path):
+        clean_id = _safe_session_id(session_id)
+        store = _object_store()
+        data = store.get(_storage_key(clean_id)) if store is not None and clean_id else None
+        if data is not None:
+            return _bytes_response(data, "video/webm", range_header)
         return Response('{"error": "Recording file not found on server"}', status=404, mimetype="application/json")
 
     file_size = os.path.getsize(file_path)
@@ -268,6 +339,14 @@ def purge_session_recording(session_id: str) -> dict:
             os.rmdir(parts_dir)
         except Exception:
             pass
+
+    store = _object_store()
+    if store is not None:
+        try:
+            if store.delete(_storage_key(clean_id)):
+                deleted_count += 1
+        except Exception as e:
+            logger.warning("[RecordingService] Error removing stored recording: %s", e)
 
     return {"success": True, "purged": True, "deleted_files": deleted_count}
 
