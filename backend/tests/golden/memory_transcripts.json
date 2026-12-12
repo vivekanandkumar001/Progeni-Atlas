@@ -1,0 +1,155 @@
+[
+  {
+    "id": "memory-backend-cache-01",
+    "role": "Backend Engineer",
+    "focus_concepts": ["stampede", "single-flight", "Redis"],
+    "turns": [
+      {
+        "question": "How did you design the caching layer for the pricing service?",
+        "answer": "Redis with a token-bucket style TTL, keyed by product and region. Writes invalidate the key.",
+        "missing_concepts": ["stampede protection"],
+        "red_flags": [],
+        "scores": {"relevance": 8, "depth": 6, "correctness": 7}
+      },
+      {
+        "question": "What happens when a hot key expires under load?",
+        "answer": "Many requests miss at once and hit the database. I saw a latency spike in staging.",
+        "missing_concepts": ["single-flight lock"],
+        "red_flags": ["identified stampede but no mitigation"],
+        "scores": {"relevance": 8, "depth": 5, "correctness": 6}
+      },
+      {
+        "question": "How would you fix that stampede?",
+        "answer": "I would add a per-key lock and serve stale while one request rebuilds.",
+        "missing_concepts": ["lock failure fallback"],
+        "red_flags": [],
+        "scores": {"relevance": 8, "depth": 7, "correctness": 8}
+      },
+      {
+        "question": "What did you measure after the fix?",
+        "answer": "p99 database calls dropped from 900 to 120 per minute; hit rate stayed flat.",
+        "missing_concepts": [],
+        "red_flags": [],
+        "scores": {"relevance": 8, "depth": 7, "correctness": 8}
+      },
+      {
+        "question": "How do you invalidate on deploy?",
+        "answer": "We version the key prefix and let old keys expire.",
+        "missing_concepts": ["dual-write window"],
+        "red_flags": [],
+        "scores": {"relevance": 7, "depth": 6, "correctness": 7}
+      },
+      {
+        "question": "What is still risky about this design?",
+        "answer": "If Redis is down we fail open and the database takes the load.",
+        "missing_concepts": ["circuit breaker"],
+        "red_flags": ["fail-open not bounded"],
+        "scores": {"relevance": 7, "depth": 6, "correctness": 6}
+      }
+    ],
+    "final_question": "You mentioned versioning the cache keys. How would you roll that out safely now?",
+    "final_answer": "I would dual-write the new prefix and shift reads gradually. I think it will be fine if we watch the dashboard."
+  },
+  {
+    "id": "memory-frontend-state-01",
+    "role": "Frontend Engineer",
+    "focus_concepts": ["stale closure", "ref vs state", "effect cleanup"],
+    "turns": [
+      {
+        "question": "You had a stale-state bug in the dashboard. What was the root cause?",
+        "answer": "An effect captured an old value in a closure and never re-ran.",
+        "missing_concepts": ["dependency array"],
+        "red_flags": [],
+        "scores": {"relevance": 8, "depth": 7, "correctness": 8}
+      },
+      {
+        "question": "Why did a ref seem like the fix?",
+        "answer": "A ref always reads the latest value, so the timer callback stopped seeing the old state.",
+        "missing_concepts": ["ref does not trigger render"],
+        "red_flags": [],
+        "scores": {"relevance": 8, "depth": 6, "correctness": 7}
+      },
+      {
+        "question": "What was wrong with that fix?",
+        "answer": "The UI did not re-render when the ref changed, so the badge stayed stale.",
+        "missing_concepts": ["mirror ref into state"],
+        "red_flags": [],
+        "scores": {"relevance": 8, "depth": 7, "correctness": 8}
+      },
+      {
+        "question": "How did you finally structure it?",
+        "answer": "State is the source of truth; the ref only holds the interval id and is cleared in cleanup.",
+        "missing_concepts": [],
+        "red_flags": [],
+        "scores": {"relevance": 8, "depth": 8, "correctness": 8}
+      },
+      {
+        "question": "Did you add a regression test?",
+        "answer": "Yes, a Playwright test that toggles the filter twice and checks the badge.",
+        "missing_concepts": [],
+        "red_flags": [],
+        "scores": {"relevance": 7, "depth": 6, "correctness": 7}
+      },
+      {
+        "question": "What would you watch for in code review?",
+        "answer": "Effects without cleanup and refs that hide render-critical data.",
+        "missing_concepts": ["exhaustive deps lint"],
+        "red_flags": [],
+        "scores": {"relevance": 7, "depth": 6, "correctness": 7}
+      }
+    ],
+    "final_question": "A new memory leak report came in for that dashboard. Where do you look first?",
+    "final_answer": "I would check the interval first. Probably the ref is not getting cleared somewhere."
+  },
+  {
+    "id": "memory-data-pipeline-01",
+    "role": "Data Engineer",
+    "focus_concepts": ["idempotency", "watermark", "late data"],
+    "turns": [
+      {
+        "question": "How did you make the daily pipeline idempotent?",
+        "answer": "Partition replace keyed by date plus a run id, with a dedupe window on the natural key.",
+        "missing_concepts": ["exactly-once caveat"],
+        "red_flags": [],
+        "scores": {"relevance": 8, "depth": 7, "correctness": 8}
+      },
+      {
+        "question": "How do you know a retry did not double count?",
+        "answer": "Row counts and checksums per partition compared against the previous run.",
+        "missing_concepts": [],
+        "red_flags": [],
+        "scores": {"relevance": 8, "depth": 7, "correctness": 8}
+      },
+      {
+        "question": "What about late arriving events?",
+        "answer": "We use a watermark with a small allowed lateness and reprocess the affected partition.",
+        "missing_concepts": ["event time vs processing time"],
+        "red_flags": [],
+        "scores": {"relevance": 8, "depth": 6, "correctness": 7}
+      },
+      {
+        "question": "What broke the first time?",
+        "answer": "A backfill wrote into the current partition because we used processing time.",
+        "missing_concepts": ["partition by event date"],
+        "red_flags": ["same bug can recur"],
+        "scores": {"relevance": 8, "depth": 6, "correctness": 6}
+      },
+      {
+        "question": "How did you fix the backfill?",
+        "answer": "Backfills go to a shadow namespace and swap atomically after validation.",
+        "missing_concepts": [],
+        "red_flags": [],
+        "scores": {"relevance": 8, "depth": 7, "correctness": 8}
+      },
+      {
+        "question": "What monitoring did you add?",
+        "answer": "Lag on the source, row-count bands, and a freshness alert per partition.",
+        "missing_concepts": ["data quality assertions"],
+        "red_flags": [],
+        "scores": {"relevance": 7, "depth": 6, "correctness": 7}
+      }
+    ],
+    "final_question": "Next quarter we may replay six months of events. What is your plan?",
+    "final_answer": "I would replay into a new namespace and swap it when the numbers look fine."
+  }
+]
