@@ -36,6 +36,7 @@ class ScoreTurnArgs(BaseModel):
     missing_concepts: list[str] = Field(default_factory=list)
     red_flags: list[str] = Field(default_factory=list)
     decision: str = "PASS"
+    interviewer_line: str = ""
 
 
 class NextQuestionArgs(BaseModel):
@@ -130,6 +131,8 @@ class ToolDispatcher:
         try:
             detail = await handler(args)
             result = ToolResult(ok=True, name=name, detail=detail or {})
+        except ToolError as exc:
+            result = ToolResult(ok=False, name=name, error=f"{exc.code}: {exc.message}")
         except Exception as exc:  # a tool failure must never kill the turn
             result = ToolResult(ok=False, name=name, error=str(exc))
         if idempotency_key:
@@ -158,6 +161,7 @@ def decide_tool_calls(
             "missing_concepts": assessment.get("missing_concepts") or [],
             "red_flags": assessment.get("red_flags") or [],
             "decision": assessment.get("decision") or "PASS",
+            "interviewer_line": assessment.get("interviewer_line") or "",
         },
     )]
     follow_up = assessment.get("follow_up")

@@ -204,13 +204,28 @@ def _build_voice_loop_factory(config: AgentConfig):
         if not tts_adapters:
             tts_adapters.append(EdgeTTSAdapter("en-US-AvaNeural"))
 
-        return VoiceLoop(
+        # Real deployments must commit turns through the Flask internal API.
+        # Without a service token the loop stays tool-less (local demo mode)
+        # instead of silently never persisting an interview.
+        tool_handlers = None
+        tools = None
+        if (os.environ.get("AGENT_SERVICE_TOKEN") or "").strip():
+            from agent_runtime.agent_tools import AgentToolHandlers
+
+            tool_handlers = AgentToolHandlers(session_id)
+            tools = tool_handlers.dispatcher()
+
+        loop = VoiceLoop(
             vad=vad,
             stt_service=stt_service,
             llm=llm,
             tts=CachedTTSAdapter(FallbackTTSAdapter(tts_adapters)),
+            tools=tools,
             session_budget_inr=config.session_budget_inr,
         )
+        if tool_handlers is not None:
+            tool_handlers.attach(loop)
+        return loop
 
     return factory
 
