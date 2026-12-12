@@ -21,6 +21,23 @@ QUIET = (b"\x00\x00" * 320)
 PASS_JSON = '{"interviewer_line": "Got it.", "decision": "PASS", "relevance": 7, "depth": 6, "correctness": 7}'
 
 
+def test_gemini_usage_metadata_is_parsed_when_present():
+    from agent_runtime.llm import parse_usage_metadata
+
+    payload = {"usageMetadata": {
+        "promptTokenCount": 1200,
+        "candidatesTokenCount": 340,
+        "cachedContentTokenCount": 800,
+    }}
+    assert parse_usage_metadata(payload) == {
+        "input_tokens": 1200,
+        "output_tokens": 340,
+        "cached_tokens": 800,
+    }
+    assert parse_usage_metadata({}) is None
+    assert parse_usage_metadata({"usageMetadata": "nope"}) is None
+
+
 def test_bucket_is_deterministic_and_salted():
     assert bucket("session-1") == bucket("session-1")
     assert 0 <= bucket("session-1") < 100

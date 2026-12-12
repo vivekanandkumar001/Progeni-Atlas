@@ -23,6 +23,9 @@ CHARS_PER_TOKEN = 4
 class UsageMeter:
     llm_input_chars: int = 0
     llm_output_chars: int = 0
+    # Provider-reported tokens override the char estimate when available.
+    llm_input_tokens_actual: int | None = None
+    llm_output_tokens_actual: int | None = None
     stt_audio_ms: int = 0
     tts_chars: int = 0
     tts_paid_chars: int = 0
@@ -32,6 +35,24 @@ class UsageMeter:
     def add_llm(self, *, input_chars: int = 0, output_chars: int = 0) -> None:
         self.llm_input_chars += max(0, int(input_chars))
         self.llm_output_chars += max(0, int(output_chars))
+
+    def set_llm_tokens(self, input_tokens: int, output_tokens: int) -> None:
+        """Use provider-reported usage instead of the character estimate."""
+        self.llm_input_tokens_actual = max(0, int(input_tokens))
+        self.llm_output_tokens_actual = max(0, int(output_tokens))
+
+    def _llm_tokens(self) -> tuple[float, float, bool]:
+        if self.llm_input_tokens_actual is not None and self.llm_output_tokens_actual is not None:
+            return (
+                float(self.llm_input_tokens_actual),
+                float(self.llm_output_tokens_actual),
+                True,
+            )
+        return (
+            self.llm_input_chars / CHARS_PER_TOKEN,
+            self.llm_output_chars / CHARS_PER_TOKEN,
+            False,
+        )
 
     def add_stt(self, audio_ms: int, provider: str | None = None) -> None:
         self.stt_audio_ms += max(0, int(audio_ms))
@@ -47,8 +68,7 @@ class UsageMeter:
             self.tts_paid_chars += count
 
     def llm_cost_inr(self) -> float:
-        input_tokens = self.llm_input_chars / CHARS_PER_TOKEN
-        output_tokens = self.llm_output_chars / CHARS_PER_TOKEN
+        input_tokens, output_tokens, _ = self._llm_tokens()
         usd = (
             input_tokens / 1_000_000 * LLM_INPUT_USD_PER_1M
             + output_tokens / 1_000_000 * LLM_OUTPUT_USD_PER_1M
@@ -67,11 +87,15 @@ class UsageMeter:
         return self.llm_cost_inr() + self.stt_cost_inr() + self.tts_cost_inr()
 
     def snapshot(self) -> dict:
+        input_tokens, output_tokens, reported = self._llm_tokens()
         return {
             "llm_input_chars": self.llm_input_chars,
             "llm_output_chars": self.llm_output_chars,
             "llm_input_tokens_est": round(self.llm_input_chars / CHARS_PER_TOKEN),
             "llm_output_tokens_est": round(self.llm_output_chars / CHARS_PER_TOKEN),
+            "llm_input_tokens": round(input_tokens),
+            "llm_output_tokens": round(output_tokens),
+            "llm_token_source": "provider" if reported else "estimated",
             "stt_audio_ms": self.stt_audio_ms,
             "tts_chars": self.tts_chars,
             "tts_paid_chars": self.tts_paid_chars,

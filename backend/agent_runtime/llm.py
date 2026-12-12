@@ -36,6 +36,20 @@ def parse_sse_events(lines: Iterable[str]) -> Iterator[dict]:
             yield payload
 
 
+def parse_usage_metadata(payload: dict) -> dict | None:
+    """Provider-reported token usage from one Gemini SSE chunk, if present."""
+    if not isinstance(payload, dict):
+        return None
+    usage = payload.get("usageMetadata")
+    if not isinstance(usage, dict):
+        return None
+    return {
+        "input_tokens": int(usage.get("promptTokenCount") or 0),
+        "output_tokens": int(usage.get("candidatesTokenCount") or 0),
+        "cached_tokens": int(usage.get("cachedContentTokenCount") or 0),
+    }
+
+
 def extract_gemini_text(payload: dict) -> str:
     """Concatenate text parts of one Gemini response chunk."""
     candidates = payload.get("candidates") or []
@@ -64,6 +78,7 @@ class GeminiStreamingLLM:
         self._owns_client = client is None
         self._client = client or httpx.AsyncClient(timeout=timeout)
         self._max_output_tokens = max_output_tokens
+        self.last_usage: dict | None = None
 
     def _url(self) -> str:
         # Key stays in the URL for Gemini's API; never logged by this module.
@@ -82,12 +97,16 @@ class GeminiStreamingLLM:
         }
 
     async def stream(self, system: str, user: str) -> AsyncIterator[str]:
+        self.last_usage = None
         async with self._client.stream(
             "POST", self._url(), json=self._body(system, user, self._max_output_tokens)
         ) as response:
             response.raise_for_status()
             async for line in response.aiter_lines():
                 for payload in parse_sse_events([line]):
+                    usage = parse_usage_metadata(payload)
+                    if usage is not None:
+                        self.last_usage = usage
                     text = extract_gemini_text(payload)
                     if text:
                         yield text

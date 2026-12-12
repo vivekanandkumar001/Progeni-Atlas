@@ -112,6 +112,21 @@ def test_usage_meter_prices_are_component_wise():
     assert edge.tts_cost_inr() == 0.0
 
 
+def test_usage_meter_prefers_provider_reported_tokens():
+    meter = UsageMeter()
+    meter.add_llm(input_chars=4000, output_chars=400)
+    meter.set_llm_tokens(1000, 100)
+    snap = meter.snapshot()
+    assert snap["llm_token_source"] == "provider"
+    assert snap["llm_input_tokens"] == 1000
+    assert snap["llm_output_tokens"] == 100
+    assert abs(snap["llm_inr"] - 0.0509) < 0.001
+
+    estimated = UsageMeter()
+    estimated.add_llm(input_chars=4000, output_chars=400)
+    assert estimated.snapshot()["llm_token_source"] == "estimated"
+
+
 def test_turn_metrics_carry_usage_and_cost():
     async def run():
         llm = FakeLLM()
@@ -136,6 +151,29 @@ def test_turn_metrics_carry_usage_and_cost():
         assert metrics["cost_inr"] == usage["cost_inr"]
         assert "session_cost_inr" in metrics
         assert metrics["budget_exhausted"] is False
+
+    asyncio.run(run())
+
+
+def test_turn_uses_provider_tokens_when_every_call_reports_them():
+    class UsageLLM(FakeLLM):
+        last_usage = {"input_tokens": 200, "output_tokens": 50}
+
+    async def run():
+        ts = [0]
+        loop = VoiceLoop(
+            vad=EnergyVad(),
+            stt_service=_stt_service(),
+            llm=UsageLLM(),
+            tts=FakeTTS(),
+            clock=lambda: ts[0],
+        )
+        events = await _run_turn(loop, ts)
+        await loop.aclose()
+        metrics = [e for e in events if e.get("type") == "turn_complete"][0]["metrics"]
+        assert metrics["usage"]["llm_token_source"] == "provider"
+        assert metrics["usage"]["llm_input_tokens"] == 200
+        assert metrics["usage"]["llm_output_tokens"] == 50
 
     asyncio.run(run())
 

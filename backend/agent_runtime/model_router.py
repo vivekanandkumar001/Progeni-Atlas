@@ -90,6 +90,7 @@ class RoutingLLM:
         self._session_id = session_id
         self._signals: dict = {}
         self.last_decision: RoutingDecision | None = None
+        self.last_usage: dict | None = None
 
     def set_turn_context(self, signals: dict | None) -> None:
         self._signals = dict(signals or {})
@@ -100,10 +101,15 @@ class RoutingLLM:
         return self._models.get(decision.model) or next(iter(self._models.values()))
 
     async def stream(self, system: str, user: str) -> AsyncIterator[str]:
+        self.last_usage = None
         model = self._pick()
         async for chunk in model.stream(system, user):
             yield chunk
+        self.last_usage = getattr(model, "last_usage", None)
 
     async def complete(self, system: str, user: str) -> str:
+        self.last_usage = None
         model = self._pick()
-        return await model.complete(system, user)
+        result = await model.complete(system, user)
+        self.last_usage = getattr(model, "last_usage", None)
+        return result

@@ -79,6 +79,11 @@ class VoiceLoop:
         self._second_pass_used = 0
         self._usage = UsageMeter()
         self._stt_provider = ""
+        # Provider-token accounting for the current turn.
+        self._llm_calls = 0
+        self._provider_llm_calls = 0
+        self._provider_input_tokens = 0
+        self._provider_output_tokens = 0
         self._routing_model = ""
         self._routing_arm = ""
         # Cost guardrail: once the session budget is spent, stop escalating and
@@ -132,6 +137,10 @@ class VoiceLoop:
             setter(self._language)
         self._spoken_line = ""
         self._generated_line = ""
+        self._llm_calls = 0
+        self._provider_llm_calls = 0
+        self._provider_input_tokens = 0
+        self._provider_output_tokens = 0
         self._preroll.clear()
         self._deadline_reported = False
         self._question_deadline_at = now + self._question_deadline_ms
@@ -236,6 +245,11 @@ class VoiceLoop:
             elif action is TurnAction.TURN_COMPLETE:
                 self._remember_turn()
                 summary = dict(event.detail.get("metrics") or {})
+                if self._llm_calls and self._provider_llm_calls == self._llm_calls:
+                    # Every call reported provider usage: replace the estimate.
+                    self._usage.set_llm_tokens(
+                        self._provider_input_tokens, self._provider_output_tokens
+                    )
                 usage = self._usage.snapshot()
                 summary["usage"] = usage
                 summary["cost_inr"] = usage["cost_inr"]
@@ -357,6 +371,7 @@ class VoiceLoop:
             buffer = ""
             heard = ""
             first_token = True
+            self._llm_calls += 1
             async for delta in self._llm.stream(system, user):
                 if turn_id != self._turn.turn_id or self._cancel_tts.is_set():
                     return
@@ -373,6 +388,7 @@ class VoiceLoop:
                     heard = line
                     for chunk in chunker.push(new_text):
                         await self._speak(chunk, turn_id)
+            self._capture_provider_usage()
             tail = chunker.flush()
             if tail:
                 await self._speak(tail, turn_id)
@@ -407,6 +423,14 @@ class VoiceLoop:
                 METRICS.inc("agent_budget_exhausted")
             except Exception:
                 pass
+
+    def _capture_provider_usage(self) -> None:
+        usage = getattr(self._llm, "last_usage", None)
+        if not isinstance(usage, dict):
+            return
+        self._provider_llm_calls += 1
+        self._provider_input_tokens += int(usage.get("input_tokens") or 0)
+        self._provider_output_tokens += int(usage.get("output_tokens") or 0)
 
     def on_playback_ack(self, ack_seq: int, last_sent_seq: int) -> None:
         """Client told us what it actually played; feed the turn metrics."""
@@ -524,11 +548,13 @@ class VoiceLoop:
             f"First assessment: {json.dumps(first or {})}"
         )
         buffer = ""
+        self._llm_calls += 1
         try:
             async for delta in self._llm.stream(system, user):
                 if turn_id != self._turn.turn_id or self._cancel_tts.is_set():
                     return None
                 buffer += delta
+            self._capture_provider_usage()
         except Exception:
             if metrics is not None:
                 metrics.count("second_pass_failed")
