@@ -112,11 +112,7 @@ def test_usage_meter_prices_are_component_wise():
     assert edge.tts_cost_inr() == 0.0
 
 
-def test_usage_meter_prices_premium_tts_at_its_real_rate():
-    premium = UsageMeter()
-    premium.add_tts(1000, provider="elevenlabs")
-    assert abs(premium.tts_cost_inr() - 13.875) < 0.01  # 10x the neural tier
-
+def test_usage_meter_prices_tts_by_provider():
     neural = UsageMeter()
     neural.add_tts(1000, provider="azure")
     assert abs(neural.tts_cost_inr() - 1.48) < 0.01
@@ -124,6 +120,28 @@ def test_usage_meter_prices_premium_tts_at_its_real_rate():
     free = UsageMeter()
     free.add_tts(1000, provider="edge")
     assert free.tts_cost_inr() == 0.0
+
+
+def test_fallback_tts_can_drop_paid_tiers_on_budget():
+    from agent_runtime import tts as agent_tts
+
+    class NamedTTS:
+        def __init__(self, name):
+            self.name = name
+
+        async def stream(self, text, *, cancel):
+            yield self.name.encode()
+
+    async def collect(adapter):
+        return b"".join([chunk async for chunk in adapter.stream("hi", cancel=asyncio.Event())])
+
+    async def run():
+        adapter = agent_tts.FallbackTTSAdapter([NamedTTS("azure"), NamedTTS("edge")])
+        assert await collect(adapter) == b"azure"
+        adapter.prefer_free()
+        assert await collect(adapter) == b"edge"
+
+    asyncio.run(run())
 
 
 def test_budget_exhaustion_forces_free_tts():

@@ -13,10 +13,8 @@ from dataclasses import dataclass
 USD_TO_INR = 92.5
 LLM_INPUT_USD_PER_1M = 0.30
 LLM_OUTPUT_USD_PER_1M = 2.50
-# Per-character list prices. ElevenLabs is ~10x the neural-voice tier, which
-# is why it must never sit on the default ₹5 path.
+# Per-character list prices for the paid TTS tiers.
 TTS_USD_PER_CHAR = {
-    "elevenlabs": 0.00015,
     "azure": 0.000016,
     "gemini": 0.000016,
     "openai": 0.000015,
