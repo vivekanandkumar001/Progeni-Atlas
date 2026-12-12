@@ -13,7 +13,15 @@ from dataclasses import dataclass
 USD_TO_INR = 92.5
 LLM_INPUT_USD_PER_1M = 0.30
 LLM_OUTPUT_USD_PER_1M = 2.50
-TTS_PAID_USD_PER_CHAR = 0.000016
+# Per-character list prices. ElevenLabs is ~10x the neural-voice tier, which
+# is why it must never sit on the default ₹5 path.
+TTS_USD_PER_CHAR = {
+    "elevenlabs": 0.00015,
+    "azure": 0.000016,
+    "gemini": 0.000016,
+    "openai": 0.000015,
+}
+DEFAULT_TTS_USD_PER_CHAR = 0.000016
 STT_USD_PER_MIN = {"deepgram": 0.0048, "batch": 0.00067, "groq": 0.00067}
 DEFAULT_STT_USD_PER_MIN = 0.00067
 CHARS_PER_TOKEN = 4
@@ -81,7 +89,10 @@ class UsageMeter:
         return minutes * rate * USD_TO_INR
 
     def tts_cost_inr(self) -> float:
-        return self.tts_paid_chars * TTS_PAID_USD_PER_CHAR * USD_TO_INR
+        rate = TTS_USD_PER_CHAR.get(
+            str(self.tts_provider or "").lower(), DEFAULT_TTS_USD_PER_CHAR
+        )
+        return self.tts_paid_chars * rate * USD_TO_INR
 
     def cost_inr(self) -> float:
         return self.llm_cost_inr() + self.stt_cost_inr() + self.tts_cost_inr()

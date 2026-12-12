@@ -469,6 +469,11 @@ class CachedTTSAdapter:
         if callable(setter):
             setter(language)
 
+    def prefer_free(self) -> None:
+        setter = getattr(self._inner, "prefer_free", None)
+        if callable(setter):
+            setter()
+
     async def _put(self, key: str, pcm: bytes) -> None:
         if not pcm or len(pcm) > self._max_bytes:
             return
@@ -514,6 +519,12 @@ class FallbackTTSAdapter:
         self._adapters = adapters
         self._breakers = breakers or [CircuitBreaker(f"tts:{a.name}") for a in adapters]
         self.last_provider: str | None = None
+        self._free_only = False
+
+    def prefer_free(self) -> None:
+        """Budget exhausted: drop paid tiers when a free Edge tier exists."""
+        if any("edge" in str(a.name).lower() for a in self._adapters):
+            self._free_only = True
 
     def set_language(self, language: str) -> None:
         for adapter in self._adapters:
@@ -528,6 +539,8 @@ class FallbackTTSAdapter:
         for adapter, breaker in zip(self._adapters, self._breakers):
             if cancel.is_set():
                 return
+            if self._free_only and "edge" not in str(adapter.name).lower():
+                continue
             if not breaker.allow():
                 METRICS.inc("circuit_rejections", name=str(adapter.name))
                 errors.append(f"{adapter.name}: circuit open")

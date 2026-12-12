@@ -417,6 +417,10 @@ class VoiceLoop:
         self._session_cost_inr += max(0.0, float(cost or 0))
         if not self._budget_exhausted and self._session_cost_inr >= self._budget_inr:
             self._budget_exhausted = True
+            # Stop paying for premium TTS once the session budget is spent.
+            prefer_free = getattr(self._tts, "prefer_free", None)
+            if callable(prefer_free):
+                prefer_free()
             try:
                 from agent_runtime.telemetry import METRICS
 

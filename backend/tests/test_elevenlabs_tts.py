@@ -57,6 +57,26 @@ def test_elevenlabs_http_error_raises():
     asyncio.run(run())
 
 
+def test_fallback_chain_can_drop_paid_tiers_on_budget():
+    class NamedTTS:
+        def __init__(self, name):
+            self.name = name
+
+        async def stream(self, text, *, cancel):
+            yield self.name.encode()
+
+    async def collect(adapter):
+        return b"".join([chunk async for chunk in adapter.stream("hi", cancel=asyncio.Event())])
+
+    async def run():
+        adapter = agent_tts.FallbackTTSAdapter([NamedTTS("elevenlabs"), NamedTTS("edge")])
+        assert await collect(adapter) == b"elevenlabs"
+        adapter.prefer_free()
+        assert await collect(adapter) == b"edge"
+
+    asyncio.run(run())
+
+
 def test_elevenlabs_cancel_stops_output_and_config_is_required():
     client = FakeClient(FakeResponse(content=b"\x00\x01" * 400))
 

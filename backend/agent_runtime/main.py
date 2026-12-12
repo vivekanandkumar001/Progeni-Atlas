@@ -174,9 +174,12 @@ def _build_voice_loop_factory(config: AgentConfig):
         tts_adapters = []
         # Premium natural voice first when configured, then the official Azure
         # endpoint, then the free Edge path.
+        eleven_enabled = (os.environ.get("ELEVENLABS_ENABLED") or "").strip().lower() in (
+            "1", "true", "yes", "on",
+        )
         eleven_key = (os.environ.get("ELEVENLABS_API_KEY") or "").strip()
         eleven_voice = (os.environ.get("ELEVENLABS_VOICE_ID") or "").strip()
-        if eleven_key and eleven_voice:
+        if eleven_enabled and eleven_key and eleven_voice:
             try:
                 tts_adapters.append(
                     ElevenLabsTTSAdapter(

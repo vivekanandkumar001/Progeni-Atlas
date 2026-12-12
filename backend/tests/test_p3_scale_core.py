@@ -112,6 +112,45 @@ def test_usage_meter_prices_are_component_wise():
     assert edge.tts_cost_inr() == 0.0
 
 
+def test_usage_meter_prices_premium_tts_at_its_real_rate():
+    premium = UsageMeter()
+    premium.add_tts(1000, provider="elevenlabs")
+    assert abs(premium.tts_cost_inr() - 13.875) < 0.01  # 10x the neural tier
+
+    neural = UsageMeter()
+    neural.add_tts(1000, provider="azure")
+    assert abs(neural.tts_cost_inr() - 1.48) < 0.01
+
+    free = UsageMeter()
+    free.add_tts(1000, provider="edge")
+    assert free.tts_cost_inr() == 0.0
+
+
+def test_budget_exhaustion_forces_free_tts():
+    class BudgetTTS(FakeTTS):
+        def __init__(self):
+            self.free_only = False
+
+        def prefer_free(self):
+            self.free_only = True
+
+    async def run():
+        tts = BudgetTTS()
+        loop = VoiceLoop(
+            vad=EnergyVad(),
+            stt_service=_stt_service(),
+            llm=FakeLLM(),
+            tts=tts,
+            session_budget_inr=0.01,
+        )
+        loop._accumulate_cost(0.02)
+        assert loop._budget_exhausted is True
+        assert tts.free_only is True
+        await loop.aclose()
+
+    asyncio.run(run())
+
+
 def test_usage_meter_prefers_provider_reported_tokens():
     meter = UsageMeter()
     meter.add_llm(input_chars=4000, output_chars=400)
