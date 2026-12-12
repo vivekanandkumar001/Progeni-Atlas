@@ -359,8 +359,8 @@ def get_session_questions_data(session_id, req=None):
                     "stages": [q["stage"] for q in questions]
                 }}
             )
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("get_session_questions_data: update_one failed: %s", exc)
 
     return questions
 
@@ -544,8 +544,8 @@ def generate_dynamic_scorecard(session_id, session_doc=None, req=None):
             organization_id=(session_doc or {}).get("org_id") or (session_doc or {}).get("organization_id"),
             user_id=(session_doc or {}).get("candidate_id"),
         )
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.warning("generate_dynamic_scorecard: set_session_context failed: %s", exc)
 
     all_history = (session_doc and session_doc.get("history")) or []
     # Timeouts / no-answer placeholders are absence of evidence, not a 1/10
@@ -619,8 +619,8 @@ def generate_dynamic_scorecard(session_id, session_doc=None, req=None):
                             evaluations=evaluations,
                             questions=session_doc.get("questions"),
                         )
-                except Exception:
-                    pass
+                except Exception as exc:
+                    logger.warning("generate_dynamic_scorecard: filter_scorecard_strengths failed: %s", exc)
                 cached_sc["strengths"] = _drop_no_answer_evidence(
                     cached_sc.get("strengths") or [], all_history
                 )
@@ -1642,8 +1642,8 @@ def interview_answer_route(session_id):
                 organization_id=(session_doc or {}).get("org_id") or (session_doc or {}).get("organization_id"),
                 user_id=(session_doc or {}).get("candidate_id"),
             )
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("interview_answer_route: set_session_context failed: %s", exc)
 
         questions = get_session_questions_data(session_id, request)
         if not questions:
@@ -2113,8 +2113,8 @@ def interview_answer_route(session_id):
                                 "turn_index": idx,
                                 "stage": next_q["stage"],
                             }
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.debug("interview_answer_route: replan refresh failed: %s", exc)
 
         # When finished, dynamically synthesize and cache the scorecard
         scorecard_ms = 0
@@ -2311,8 +2311,8 @@ def interview_finish_route(session_id):
                         {"$or": [{"session_id": session_id}, {"sessionId": session_id}]},
                         {"$set": {"status": "COMPLETED", "updated_at": now_iso}}
                     )
-                except Exception:
-                    pass
+                except Exception as exc:
+                    logger.warning("interview_finish_route: update_many failed: %s", exc)
 
             session_doc = db.interview_sessions.find_one({"$or": [{"id": session_id}, {"_id": session_id}, {"session_id": session_id}]})
             scored_answers = session_has_scored_answers(session_doc)
@@ -2337,8 +2337,8 @@ def interview_finish_route(session_id):
                             cand_name = str(inv_doc.get("candidate_name") or cand_name)
                         if job_title == "Technical Assessment":
                             job_title = inv_doc.get("job_title") or job_title
-                except Exception:
-                    pass
+                except Exception as exc:
+                    logger.warning("interview_finish_route: invitation lookup failed: %s", exc)
 
             if scored_answers and not zero_turns:
                 notif_doc = dict(session_doc or {})
@@ -2435,8 +2435,8 @@ def interview_finish_route(session_id):
                     }
                     db.recruiter_notifications.insert_one(rec_notif)
                     db.notifications.insert_one(rec_notif)
-                except Exception:
-                    pass
+                except Exception as exc:
+                    logger.warning("interview_finish_route: insert_one failed: %s", exc)
 
         contract = build_interview_contract(session_id, session_doc, 4, "COMPLETED")
         return jsonify({
@@ -2612,8 +2612,8 @@ def generate_speech_audio(
                 organization_id=organization_id,
                 user_id=user_id,
             )
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("generate_speech_audio: emit_tts_event failed: %s", exc)
 
 
 def _tts_cache_get(cache_key: str):
@@ -2828,8 +2828,8 @@ def interview_speak_stream_route(session_id):
                 if _doc:
                     _tts_org = _doc.get("org_id") or _doc.get("organization_id")
                     _tts_user = _doc.get("candidate_id")
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("interview_speak_stream_route: find_one failed: %s", exc)
 
         sanitized_full = _sanitize_text_for_speech(text)
         sanitized = sanitized_full[:4096]
@@ -2849,8 +2849,8 @@ def interview_speak_stream_route(session_id):
                     organization_id=_tts_org,
                     user_id=_tts_user,
                 )
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.debug("_emit_stream_meter: emit_tts_event failed: %s", exc)
 
         # Fast path: serve buffered or previously streamed audio straight from RAM.
         cache_key = _tts_cache_key(text, voice)
@@ -2954,8 +2954,8 @@ def interview_speak_route(session_id):
                 if _tts_doc:
                     _tts_org = _tts_doc.get("org_id") or _tts_doc.get("organization_id")
                     _tts_user = _tts_doc.get("candidate_id")
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("interview_speak_route: find_one failed: %s", exc)
 
         audio_bytes, mimetype = generate_speech_audio(
             text,
@@ -3046,8 +3046,8 @@ Return ONLY a valid JSON object in this exact schema:
                         organization_id=_wb_doc.get("org_id") or _wb_doc.get("organization_id"),
                         user_id=_wb_doc.get("candidate_id"),
                     )
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.debug("interview_whiteboard_critique: set_session_context failed: %s", exc)
 
             system_msg = (
                 f"You are {INTERVIEWER_NAME}, {INTERVIEWER_TITLE}. "
@@ -3143,8 +3143,8 @@ def interview_transcribe_route(session_id):
                 if _stt_doc:
                     _stt_org = _stt_doc.get("org_id") or _stt_doc.get("organization_id")
                     _stt_user = _stt_doc.get("candidate_id")
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("interview_transcribe_route: find_one failed: %s", exc)
 
         _stt_started = time.perf_counter()
         transcript_text, stt_provider = transcribe_file(
@@ -3160,8 +3160,8 @@ def interview_transcribe_route(session_id):
         try:
             if os.path.exists(temp_path):
                 os.remove(temp_path)
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("interview_transcribe_route: exists failed: %s", exc)
 
         if transcript_text:
             return jsonify({"transcript": transcript_text, "success": True, "stt_provider": stt_provider, "duration_ms": _stt_duration_ms}), 200
@@ -3335,8 +3335,8 @@ def interview_recording(session_id):
             )
             if sess:
                 whiteboard_snapshot = sess.get("whiteboard_snapshot")
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.warning("interview_recording: find_one failed: %s", exc)
     from app.services import recording_service
 
     playback_url = (sess or {}).get("playback_url") or (sess or {}).get("recording_url")
@@ -3516,8 +3516,8 @@ Respond ONLY with JSON:
                         {"$or": [{"id": session_id}, {"session_id": session_id}]},
                         {"$set": {"activeProblem": prob}}
                     )
-                except Exception:
-                    pass
+                except Exception as exc:
+                    logger.warning("get_or_generate_session_coding_problem: update_one failed: %s", exc)
             return prob
     except Exception as llm_err:
         print(f"[Dynamic Problem LLM Warning] {llm_err} - Falling back to stack-tailored problem engine")
@@ -3591,8 +3591,8 @@ Respond ONLY with JSON:
                 {"$or": [{"id": session_id}, {"session_id": session_id}]},
                 {"$set": {"activeProblem": prob}}
             )
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning("get_or_generate_session_coding_problem: update_one failed: %s", exc)
 
     return prob
 
@@ -3804,8 +3804,8 @@ def get_candidate_evaluation_report(session_id):
                 } for h in session_history],
                 questions=(session_doc or {}).get("questions"),
             )
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("get_candidate_evaluation_report: filter_scorecard_strengths failed: %s", exc)
         sc_concerns = [str(s) for s in (sc_doc.get("concerns") or []) if str(s).strip()]
         sc_summary = str(sc_doc.get("executive_summary") or "").strip()
         sc_competencies = sc_doc.get("competencies") if isinstance(sc_doc.get("competencies"), list) else []
@@ -3953,8 +3953,8 @@ def export_report_pdf(session_id):
                         paste_events += 1
                     elif et in ("window_blur", "fullscreen_exit"):
                         focus_events += 1
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("export_report_pdf: find failed: %s", exc)
         proc_summary = f"Tab switches: {tab_switches} &bull; Paste events: {paste_events} &bull; Focus events: {focus_events} &bull; AI makes no integrity judgment — a human reviews these raw counts."
 
         if request.args.get("format") == "json":

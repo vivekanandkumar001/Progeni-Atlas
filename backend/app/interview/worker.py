@@ -12,10 +12,13 @@ Job doc::
 """
 from __future__ import annotations
 
+import logging
 import time
 from datetime import datetime, timezone
 
 COLLECTION = "scorecard_jobs"
+
+logger = logging.getLogger("progeni_atlas.scorecard_worker")
 
 
 def ensure_indexes(db) -> None:
@@ -24,8 +27,8 @@ def ensure_indexes(db) -> None:
         db[COLLECTION].create_index(
             [("status", 1), ("created_at", 1)], name="status_created"
         )
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.warning("ensure_indexes: create_index failed: %s", exc)
 
 
 def _now() -> str:

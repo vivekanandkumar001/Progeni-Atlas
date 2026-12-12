@@ -15,6 +15,7 @@ Endpoints (all require ``X-Agent-Service-Token`` matching
 from __future__ import annotations
 
 import hmac
+import logging
 import os
 from datetime import datetime, timezone
 from functools import wraps
@@ -31,6 +32,8 @@ from app.interview.routes import (
 )
 
 agent_bp = Blueprint("agent_bp", __name__)
+
+logger = logging.getLogger("progeni_atlas.agent_routes")
 
 DISCLOSED_COUNTER_EVENTS = (
     "tab_switch",
@@ -229,8 +232,8 @@ def agent_commit_turn(session_id):
                     from app.interview.core.arc import adjust_difficulty
 
                     difficulty_level = adjust_difficulty(difficulty_level, scores)
-                except Exception:
-                    pass
+                except Exception as exc:
+                    logger.debug("agent_commit_turn: adjust_difficulty failed: %s", exc)
             update_fields.update({
                 "pending_probe": None,
                 "probe_counts": probe_counts,
@@ -267,8 +270,8 @@ def agent_commit_turn(session_id):
                 from app.interview.core.replan import replan_session
 
                 replan_session(db, session_id)
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.debug("agent_commit_turn: replan_session failed: %s", exc)
 
         contract = build_interview_contract(
             session_id,
