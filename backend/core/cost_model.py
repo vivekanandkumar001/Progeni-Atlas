@@ -26,15 +26,16 @@ from dotenv import load_dotenv
 
 logger = logging.getLogger("progeni_atlas.cost_model")
 
-USD_TO_INR = 83.0
+# Dec-2026 reference rate (was pinned at 83.0, which understated INR cost ~10%).
+USD_TO_INR = 92.5
 
 # --------------------------------------------------------------------------- infra seed
 
 INFRA_SEEDS: list[dict[str, Any]] = [
     # ---- LLM & AI ----
     {"id": "llm-gemini", "label": "Google Gemini (primary LLM)", "provider": "google", "category": "llm",
-     "unit": "per 1M tokens", "unit_cost_usd": 0.075, "monthly_qty": 0.0,
-     "note": "Flash-tier list price. Pro-tier priced separately in rate card.", "config": True},
+     "unit": "per 1M tokens", "unit_cost_usd": 0.30, "monthly_qty": 0.0,
+     "note": "Gemini Flash input list price ($0.30 in / $2.50 out per 1M, Dec 2026).", "config": True},
     {"id": "llm-openai", "label": "OpenAI GPT-4o family", "provider": "openai", "category": "llm",
      "unit": "per 1M tokens", "unit_cost_usd": 0.15, "monthly_qty": 0.0,
      "note": "gpt-4o-mini. See rate card for per-model prices.", "config": True},
@@ -46,9 +47,9 @@ INFRA_SEEDS: list[dict[str, Any]] = [
      "note": "Self-hosted; infra cost counted below (CPU/GPU).", "config": False},
 
     # ---- Voice (STT / TTS) ----
-    {"id": "voice-stt-whisper", "label": "Speech-to-Text (Whisper-compatible)", "provider": "openai", "category": "voice",
-     "unit": "per minute audio", "unit_cost_usd": 0.006, "monthly_qty": 0.0,
-     "note": "whisper-1 list price.", "config": True},
+    {"id": "voice-stt-whisper", "label": "Speech-to-Text (Whisper-compatible)", "provider": "groq", "category": "voice",
+     "unit": "per minute audio", "unit_cost_usd": 0.00067, "monthly_qty": 0.0,
+     "note": "Groq whisper-large-v3-turbo $0.04/hr (primary); OpenAI whisper-1 fallback is $0.006/min.", "config": True},
     {"id": "voice-tts-openai", "label": "Text-to-Speech (OpenAI tts-1)", "provider": "openai", "category": "voice",
      "unit": "per 1K characters", "unit_cost_usd": 0.015, "monthly_qty": 0.0,
      "note": "tts-1 standard quality.", "config": True},
@@ -58,12 +59,12 @@ INFRA_SEEDS: list[dict[str, Any]] = [
 
     # ---- WebRTC / media ----
     {"id": "livekit-cloud", "label": "LiveKit Cloud (agent + SFU minutes)", "provider": "livekit", "category": "media",
-     "unit": "per agent-minute", "unit_cost_usd": 0.008, "monthly_qty": 0.0,
-     "note": "Approx. agent + relay minutes. Verify against LiveKit invoice.", "config": True},
+     "unit": "per agent-minute", "unit_cost_usd": 0.01, "monthly_qty": 0.0,
+     "note": "Agent session $0.01/min + WebRTC $0.0005/min (LiveKit, Dec 2026).", "config": True},
 
     # ---- Data & infra ----
     {"id": "mongo-atlas", "label": "MongoDB Atlas (cluster)", "provider": "mongodb", "category": "data",
-     "unit": "per month", "unit_cost_usd": 57.0, "monthly_qty": 1.0,
+     "unit": "per month", "unit_cost_usd": 56.94, "monthly_qty": 1.0,
      "note": "M10 dedicated. M0 free tier = ₹0. Pick tier in Atlas console.", "config": True},
     {"id": "qdrant-cloud", "label": "Qdrant Cloud (vector DB)", "provider": "qdrant", "category": "data",
      "unit": "per month", "unit_cost_usd": 25.0, "monthly_qty": 1.0,

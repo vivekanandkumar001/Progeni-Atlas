@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
-import { useMediaSource } from '@/lib/media/MediaSourceProvider';
+import { useMediaSource } from '@/lib/interview/media/MediaSourceProvider';
 import { apiFetch, fetchCandidateProfile, isValidSessionId } from '@/lib/api';
 import { formatCredits, formatRatePerMinute } from '@/lib/billing';
 import {

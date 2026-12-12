@@ -22,7 +22,7 @@ from core.context import get_current_candidate
 from core.constants import BASE_DIR, UPLOAD_DIR, TECH_SKILLS_TAXONOMY
 from core.wallet import get_demo_quota, get_user_wallet_balance
 from core.scoring_contract import resolve_recommendation
-from routes.interview_routes import derive_job_context, session_has_scored_answers
+from app.interview.routes import derive_job_context, session_has_scored_answers
 import json
 from bson import ObjectId
 
@@ -1357,6 +1357,41 @@ def get_candidate_interviews():
         return jsonify({"error": "An unexpected error occurred"}), 500
 
 
+@candidate_bp.route("/api/candidate/competencies", methods=["GET"])
+@require_auth
+def get_candidate_competencies():
+    """Canonical competency profile aggregated from completed interview scorecards."""
+    try:
+        user = getattr(g, "user", None)
+        if not user:
+            return jsonify({"success": False, "error": "Authentication required"}), 401
+        user_id = str(user.get("id") or user.get("_id") or "")
+        user_email = (user.get("email") or "").strip().lower()
+
+        db = get_mongo_db()
+        if db is None:
+            return jsonify({"success": False, "error": "Database unavailable"}), 503
+
+        query: dict = {"status": {"$in": ["completed", "COMPLETED"]}}
+        owners = [{"candidate_id": user_id}] if user_id else []
+        if user_email:
+            owners.append({"candidate_email": user_email})
+        if owners:
+            query["$or"] = owners
+        sessions = list(
+            db.interview_sessions.find(query, {"_id": 0, "scorecard": 1, "created_at": 1})
+            .sort("created_at", -1)
+            .limit(20)
+        )
+
+        from app.interview.core.competencies import aggregate_competencies
+        profile = aggregate_competencies([session.get("scorecard") for session in sessions])
+        return jsonify({"success": True, **profile}), 200
+    except Exception as e:
+        traceback.print_exc()
+        return jsonify({"success": False, "error": generic_500(e)}), 500
+
+
 @candidate_bp.route("/api/candidate/skills", methods=["GET"])
 @candidate_bp.route("/api/candidate/skill-insights", methods=["GET"])
 @require_auth
@@ -1414,9 +1449,25 @@ def get_candidate_skill_insights():
                     }
                 competency_map[c_name]["scores"].append(float(c_score))
 
-        # Build dynamic competencies list
-        competencies = []
+        # Build dynamic competencies list (normalized to the canonical taxonomy
+        # so rubric keys, LLM topic names and stage labels share one bucket).
+        from app.interview.core.competencies import normalize_competency
+
+        grouped_competencies: dict = {}
         for c_name, data in competency_map.items():
+            normalized = normalize_competency(c_name)
+            entry = grouped_competencies.setdefault(normalized["id"], {
+                "name": normalized["label"],
+                "scores": [],
+                "evidence": data.get("evidence", ""),
+                "sources": data.get("sources", ["interview"]),
+            })
+            entry["scores"].extend(data["scores"])
+            if not entry["evidence"] and data.get("evidence"):
+                entry["evidence"] = data["evidence"]
+
+        competencies = []
+        for c_id, data in grouped_competencies.items():
             avg_c = round(sum(data["scores"]) / len(data["scores"]))
             lvl = (
                 "Master" if avg_c >= 90
@@ -1426,7 +1477,8 @@ def get_candidate_skill_insights():
                 else "Needs Growth"
             )
             competencies.append({
-                "name": c_name,
+                "id": c_id,
+                "name": data["name"],
                 "score": avg_c,
                 "benchmark": 80,
                 "level": lvl,
@@ -2567,6 +2619,11 @@ def candidate_privacy_purge_data():
         )
         deleted_proctoring = db.proctoring_events.delete_many(proctoring_query).deleted_count
         deleted_resume = db.resume_vectors.delete_many({"candidate_id": uid}).deleted_count
+        try:
+            from core import vector_index
+            vector_index.delete_resume_vectors(uid)
+        except Exception:
+            pass
         redacted_sessions = db.interview_sessions.update_many(
             query,
             {"$set": {
@@ -2590,6 +2647,40 @@ def candidate_privacy_purge_data():
 
         import datetime as _dt
         now_iso = _dt.datetime.now(_dt.timezone.utc).isoformat()
+
+        # Aptitude assessment data: redact identity + clear answers/telemetry,
+        # delete exposure-ledger rows and funnel events (DPDP / GDPR erasure).
+        aptitude_query = {"candidateId": uid}
+        if email:
+            aptitude_query = {"$or": [{"candidateId": uid}, {"candidateEmail": email}]}
+        try:
+            redacted_aptitude = db.aptitude_sessions.update_many(
+                aptitude_query,
+                {"$set": {
+                    "candidateName": "[deleted-on-request]",
+                    "candidateEmail": "[deleted-on-request]",
+                    "answers": {},
+                    "terminatedReason": None,
+                    "telemetry": {
+                        "tabSwitchCount": 0,
+                        "fullscreenExitCount": 0,
+                        "devtoolsOpenedCount": 0,
+                        "copyPasteAttempts": 0,
+                        "unfocusedSeconds": 0,
+                        "violations": [],
+                    },
+                    "erasedAt": now_iso,
+                }},
+            ).modified_count
+            db.aptitude_sessions.update_many(
+                {**aptitude_query, "scorecard": {"$ne": None}},
+                {"$set": {"scorecard.review": []}},
+            )
+            deleted_aptitude_usage = db.aptitude_question_usage.delete_many({"userId": uid}).deleted_count
+            deleted_aptitude_events = db.aptitude_events.delete_many({"candidateId": uid}).deleted_count
+        except Exception:
+            redacted_aptitude = deleted_aptitude_usage = deleted_aptitude_events = 0
+
         db.candidate_data_deletion_requests.insert_one({
             "id": f"ddr-instant-{ObjectId()}",
             "user_id": uid,
@@ -2602,6 +2693,9 @@ def candidate_privacy_purge_data():
                 "resume_vectors": deleted_resume,
                 "recordings_purged": purged_videos,
                 "sessions_redacted": redacted_sessions,
+                "aptitude_sessions_redacted": redacted_aptitude,
+                "aptitude_usage_rows_deleted": deleted_aptitude_usage,
+                "aptitude_events_deleted": deleted_aptitude_events,
             },
             "created_at": now_iso,
             "updated_at": now_iso,
@@ -2609,12 +2703,15 @@ def candidate_privacy_purge_data():
 
         return jsonify({
             "success": True,
-            "message": "All interview recordings, facial biometrics, and session logs have been permanently erased.",
+            "message": "All interview recordings, facial biometrics, aptitude attempt data and session logs have been permanently erased or anonymized.",
             "report": {
                 "proctoring_events_deleted": deleted_proctoring,
                 "resume_embeddings_deleted": deleted_resume,
                 "video_recordings_deleted": purged_videos,
                 "sessions_redacted": redacted_sessions,
+                "aptitude_sessions_redacted": redacted_aptitude,
+                "aptitude_usage_rows_deleted": deleted_aptitude_usage,
+                "aptitude_events_deleted": deleted_aptitude_events,
             }
         }), 200
     except Exception as e:

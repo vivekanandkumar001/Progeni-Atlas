@@ -6,13 +6,16 @@ Pipeline:
                    settings.OPENROUTER_EMBEDDING_MODEL — same paid key already
                    used for LLM calls; no new provider, no new infra bill)
                 ─▶ vectors stored in MongoDB collection `resume_vectors`
-                   (self-contained: no Qdrant, no extra services to keep alive)
-                ─▶ recruiter query ─▶ embed query ─▶ cosine rank (pure python)
+                   (durable source of truth: deletion / retention / audit)
+                ─▶ ANN copy indexed in Qdrant (core.vector_index) for fast search
+                ─▶ recruiter query ─▶ embed query ─▶ Qdrant ANN search
+                   (falls back to Mongo cosine scan when Qdrant is unavailable)
                 ─▶ joined candidate/resume details returned (no raw file URLs;
                    downloads stay behind the existing authenticated /uploads gate)
 
 Design rules:
-  * Zero new required dependencies (httpx + pymongo already in requirements).
+  * Zero new required dependencies (httpx + pymongo + qdrant-client already
+    in requirements).
   * Every public function degrades gracefully: on any failure the endpoint
     falls back to keyword regex search and always returns something useful.
   * Embeddings cost real money — we embed once per resume *content hash*, and
@@ -30,6 +33,7 @@ from datetime import datetime, timezone
 import httpx
 
 from app.config import settings
+from core import vector_index
 from core.db import get_mongo_db
 
 _EMBED_DIM_CACHE: dict[str, int] = {}
@@ -152,6 +156,16 @@ def embed_resume_doc(doc: dict) -> bool:
             {"candidate_id": candidate_id, "resume_id": {"$ne": resume_id}},
             {"$set": {"is_active": False}},
         )
+        # ANN index (best-effort; Mongo above stays the source of truth).
+        vector_index.upsert_resume(
+            candidate_id=candidate_id,
+            resume_id=resume_id,
+            vector=vec,
+            skills=list(doc.get("extracted_skills") or [])[:40],
+            file_name=doc.get("file_name"),
+            candidate_email=str(doc.get("candidate_email") or "").lower().strip(),
+            updated_at=datetime.now(timezone.utc).isoformat(),
+        )
         return True
     except Exception as e:  # embedding must never break uploads
         print(f"[SemanticSearch] resume embed skipped: {e}")
@@ -208,6 +222,25 @@ def semantic_resume_search(query: str, *, limit: int = 10, skills: list[str] | N
     # ---- semantic path -----------------------------------------------------
     try:
         qvec = embed_texts([query[:4000]])[0]
+
+        # ANN index first (Qdrant). Payloads carry the same fields _hydrate needs.
+        try:
+            hits = vector_index.search_resume_vectors(qvec, limit=max(limit * 4, 20))
+            filtered = []
+            for h in hits:
+                have = {str(s).lower() for s in (h.get("skills") or [])}
+                if skills_norm and not all(any(sk in hv for hv in have) for sk in skills_norm):
+                    continue
+                filtered.append(h)
+            if filtered:
+                top_hits = filtered[:limit]
+                return _hydrate(
+                    db, top_hits, [float(h.get("score") or 0.0) for h in top_hits]
+                )
+        except Exception as ann_err:
+            print(f"[SemanticSearch] ANN path skipped: {ann_err}")
+
+        # Fallback: brute-force over the Mongo source of truth.
         docs = list(
             db.resume_vectors.find(
                 {"is_active": True},

@@ -1,17 +1,19 @@
 import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
 
+const TITLE = 'AI Interview & Assessment Platform';
+const DESCRIPTION =
+  'One link runs the AI video interview, browser coding and system design, with timed aptitude tests and practice drills alongside it. Disclosed integrity counters, rubric scoring and PDF or ATS export.';
+
 export const metadata: Metadata = {
-  title: 'Services & Technical Tracks',
-  description:
-    'AI-led interviews, automated multi-language coding evaluations, disclosed interaction counters, and calibrated recruiter dossiers.',
+  title: TITLE,
+  description: DESCRIPTION,
   alternates: {
     canonical: 'https://atlas.progeni.live/services',
   },
   openGraph: {
-    title: 'Services & Technical Tracks',
-    description:
-      'AI-led interviews, automated multi-language coding evaluations, disclosed interaction counters, and calibrated recruiter dossiers.',
+    title: TITLE,
+    description: DESCRIPTION,
     url: 'https://atlas.progeni.live/services',
   },
 };

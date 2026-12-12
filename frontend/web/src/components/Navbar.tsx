@@ -10,7 +10,7 @@ import {
   Briefcase,
   Building2,
   Sparkles,
-  Users,
+  Layers,
   FileCheck,
   ShieldCheck,
   Award,
@@ -107,7 +107,7 @@ export const Navbar: React.FC = () => {
     <>
       {/* Sticky public navigation: brand, primary destinations, theme toggle and account actions. */}
       <header className="sticky top-0 z-50 w-full border-b border-line bg-surface/95 backdrop-blur-md shadow-xs transition-colors">
-        <div className="max-w-7xl xl:max-w-screen-2xl mx-auto px-4 sm:px-6 lg:px-8 2xl:px-10">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="flex items-center justify-between h-16 sm:h-18">
             
             {/* ================= LEFT SECTION: BRAND LOGO ================= */}
@@ -184,7 +184,7 @@ export const Navbar: React.FC = () => {
                         onClick={() => setActiveDropdown(null)}
                         className="flex items-start gap-3 p-2.5 rounded-xl hover:bg-inset  transition-colors group"
                       >
-                        <Users className="w-4 h-4 text-accent-blue mt-0.5" />
+                        <Layers className="w-4 h-4 text-accent-blue mt-0.5" />
                         <div>
                           <p className="text-xs font-bold text-ink  group-hover:text-accent-blue whitespace-nowrap">
                             Engineering Pillars

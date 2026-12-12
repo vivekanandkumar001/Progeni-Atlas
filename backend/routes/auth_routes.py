@@ -532,8 +532,35 @@ def oauth_google():
 
         data = request.get_json(silent=True, force=True) or {}
         credential = data.get("credential") or data.get("token") or data.get("id_token")
+        code = str(data.get("code") or "").strip()
+        redirect_uri = str(data.get("redirect_uri") or "").strip()
         requested_role = data.get("role", "candidate").strip().lower()
         role = requested_role if requested_role in ("candidate", "recruiter") else "candidate"
+
+        # Authorization-code flow: the browser sends the one-time code and the
+        # client secret stays on the server. The resulting ID token is then
+        # verified below exactly like a direct credential.
+        if code and not credential:
+            client_id = (os.environ.get("GOOGLE_CLIENT_ID") or "").strip()
+            client_secret = (os.environ.get("GOOGLE_CLIENT_SECRET") or "").strip()
+            if not client_id or not client_secret:
+                return jsonify({"error": "Google OAuth is not configured on the server (missing GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET)."}), 503
+            with httpx.Client(timeout=10.0) as client:
+                token_res = client.post(
+                    "https://oauth2.googleapis.com/token",
+                    data={
+                        "code": code,
+                        "client_id": client_id,
+                        "client_secret": client_secret,
+                        "redirect_uri": redirect_uri,
+                        "grant_type": "authorization_code",
+                    },
+                )
+            if token_res.status_code != 200:
+                return jsonify({"error": "Failed to exchange Google authorization code."}), 400
+            credential = (token_res.json() or {}).get("id_token")
+            if not credential:
+                return jsonify({"error": "Google did not return an identity token."}), 400
 
         if not credential:
             return jsonify({"error": "Google credential token is required."}), 400
@@ -548,10 +575,14 @@ def oauth_google():
             print(f"[OAuth Google] Net verify error: {net_err}")
 
         if not user_info:
-            try:
-                user_info = jwt.decode(credential, options={"verify_signature": False})
-            except Exception:
-                return jsonify({"error": "Invalid or expired Google authorization token."}), 401
+            return jsonify({"error": "Invalid or expired Google authorization token."}), 401
+
+        # A token minted for another application must never sign a user in here.
+        expected_aud = (os.environ.get("GOOGLE_CLIENT_ID") or "").strip()
+        if expected_aud and str(user_info.get("aud") or "") != expected_aud:
+            return jsonify({"error": "Google token was issued for a different application."}), 401
+        if str(user_info.get("email_verified", "true")).lower() == "false":
+            return jsonify({"error": "Your Google email address is not verified."}), 401
 
         email = str(user_info.get("email") or "").strip().lower()
         if not email:
@@ -609,6 +640,7 @@ def oauth_github():
         data = request.get_json(silent=True, force=True) or {}
         code = data.get("code")
         access_token = data.get("accessToken") or data.get("access_token")
+        redirect_uri = str(data.get("redirect_uri") or "").strip()
         requested_role = data.get("role", "candidate").strip().lower()
         role = requested_role if requested_role in ("candidate", "recruiter") else "candidate"
 
@@ -618,11 +650,15 @@ def oauth_github():
         if code and not access_token:
             if not client_id or not client_secret:
                 return jsonify({"error": "GitHub OAuth is not configured on the server (missing GITHUB_CLIENT_ID)."}), 503
+            exchange_payload = {"client_id": client_id, "client_secret": client_secret, "code": code}
+            # GitHub requires redirect_uri to match the authorize request when it was supplied there.
+            if redirect_uri:
+                exchange_payload["redirect_uri"] = redirect_uri
             with httpx.Client(timeout=10.0) as client:
                 res = client.post(
                     "https://github.com/login/oauth/access_token",
                     headers={"Accept": "application/json"},
-                    data={"client_id": client_id, "client_secret": client_secret, "code": code}
+                    data=exchange_payload
                 )
                 if res.status_code != 200:
                     return jsonify({"error": "Failed to exchange GitHub authorization code."}), 400

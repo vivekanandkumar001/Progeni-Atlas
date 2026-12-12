@@ -955,6 +955,30 @@ export function fetchSessionScorecard(sessionId: string | null | undefined): Pro
   return apiJson<SessionScorecard>(`/api/v1/interview-sessions/${sessionId}/scorecard`);
 }
 
+export interface CompetencyScore {
+  id: string;
+  label: string;
+  score: number;
+  sessions: number;
+  benchmark: number;
+  evidence?: string;
+  rawNames?: string[];
+}
+
+export interface CompetencyProfile {
+  competencies: CompetencyScore[];
+  scoredSessions: number;
+  totalSessions: number;
+  strongest: CompetencyScore | null;
+  weakest: CompetencyScore | null;
+  taxonomy?: Array<{ id: string; label: string; benchmark: number }>;
+}
+
+/** Canonical competency profile aggregated server-side from interview scorecards. */
+export function fetchCompetencyProfile(): Promise<CompetencyProfile | null> {
+  return apiJson<CompetencyProfile>('/api/candidate/competencies');
+}
+
 export function fetchSession(sessionId: string | null | undefined): Promise<InterviewSession | null> {
   if (!sessionId) return Promise.resolve(null);
   return apiJson<InterviewSession>(`/api/v1/interview-sessions/${sessionId}`);
@@ -1094,6 +1118,7 @@ export interface InterviewContract {
   state: string;
   status: string;
   mode: string;
+  voice_agent?: boolean;
   question_id: string | null;
   question: string | null;
   turn_index: number | null;
@@ -1145,6 +1170,12 @@ export interface AnswerTurnResult extends InterviewContract {
     turn_index: number;
     stage: string;
   } | null;
+  server_timings?: {
+    assess_ms?: number;
+    bridge_ms?: number;
+    scorecard_ms?: number;
+    total_ms?: number;
+  };
 }
 
 export interface InterviewStateResult extends InterviewContract {
@@ -1253,6 +1284,7 @@ export async function answerInterviewQuestion(
   code?: string,
   codeLanguage?: string,
   telemetry?: any,
+  clientEvents?: any[],
 ): Promise<AnswerTurnResult> {
   const res = await apiFetch(`/api/interview/${sessionId}/answer`, {
     method: 'POST',
@@ -1263,6 +1295,7 @@ export async function answerInterviewQuestion(
       ...(code ? { code } : {}),
       ...(codeLanguage ? { code_language: codeLanguage } : {}),
       ...(telemetry ? { telemetry } : {}),
+      ...(clientEvents && clientEvents.length ? { client_events: clientEvents } : {}),
     }),
   });
   if (!res.ok) {
@@ -1641,7 +1674,10 @@ export async function markRecruiterNotificationsAsRead(notificationIds: string[]
 export interface AptitudeTemplateSection {
   name: string;
   questionCount: number;
-  timeMinutes: number;
+  /** Preferred per-section guidance; the assessment itself uses one overall timer. */
+  suggestedMinutes?: number;
+  /** Legacy field retained for backward compatibility. */
+  timeMinutes?: number;
 }
 
 export interface AptitudeTemplate {
@@ -1654,6 +1690,10 @@ export interface AptitudeTemplate {
   sections: AptitudeTemplateSection[];
   negativeMarking: boolean;
   proctoringStrictness: string;
+  /** Server-enforced integrity thresholds before a session auto-terminates. */
+  violationLimits?: { tabSwitch: number; fullscreenExit: number; devtools: number };
+  /** `overall` means a single timer covers the whole assessment. */
+  timeEnforcement?: 'overall' | 'sectional';
 }
 
 export interface AptitudeQuestionPublic {
@@ -1677,7 +1717,10 @@ export interface AptitudeAnswerRecord {
 export interface AptitudeSessionData {
   sessionId: string;
   template: AptitudeTemplate;
+  templateId?: string;
   templateTitle?: string;
+  /** Server-enforced integrity thresholds for this session (also mirrored on `template`). */
+  violationLimits?: { tabSwitch: number; fullscreenExit: number; devtools: number };
   questions: AptitudeQuestionPublic[];
   durationSeconds: number;
   startedAt: string;
@@ -1685,12 +1728,14 @@ export interface AptitudeSessionData {
   remainingSeconds?: number;
   answers?: Record<string, AptitudeAnswerRecord>;
   status?: string;
+  terminatedReason?: string | null;
   telemetry?: {
     tabSwitchCount: number;
     fullscreenExitCount: number;
     devtoolsOpenedCount: number;
     copyPasteAttempts: number;
     unfocusedSeconds?: number;
+    violations?: unknown[];
   };
 }
 
@@ -1707,6 +1752,8 @@ export interface AptitudeReviewItem {
   isAttempted: boolean;
   timeSpentSeconds: number;
   explanation: string;
+  shortSolution?: string;
+  detailedSolution?: string;
   formula?: string;
 }
 
@@ -1731,6 +1778,11 @@ export interface AptitudeScorecard {
   deltaVsPrevious?: number | null;
   percentileBasis?: 'norm_pool' | 'insufficient_pool';
   normPoolSize?: number;
+  normPoolMin?: number;
+  cutoffScore?: number;
+  meetsCutoff?: boolean;
+  negativeMarking?: boolean;
+  penaltyPoints?: number;
   review: AptitudeReviewItem[];
   generatedAt: string;
 }
@@ -1752,7 +1804,8 @@ export interface AptitudeAttemptHistory {
   templateTitle: string;
   startedAt: string;
   status: string;
-  score: number;
+  /** `null` for terminated attempts — no score was produced. */
+  score: number | null;
   accuracy: number;
   percentile: number | null;
   percentileBasis?: 'norm_pool' | 'insufficient_pool';
@@ -1761,6 +1814,31 @@ export interface AptitudeAttemptHistory {
   integrityVerdict?: 'clean' | 'review' | 'flagged';
   speedIndex: string;
   deltaVsPrevious?: number | null;
+  terminatedReason?: string | null;
+  dataQuality?: { status: string; notice?: string } | null;
+}
+
+export interface AptitudeActiveAttempt {
+  sessionId: string;
+  templateTitle: string;
+  startedAt: string;
+  expiresAt: string;
+  remainingSeconds: number;
+  answered: number;
+  totalQuestions: number;
+}
+
+export interface AptitudeViolationResult {
+  ok?: boolean;
+  totalTabSwitches?: number;
+  totalFullscreenExits?: number;
+  totalDevtools?: number;
+  totalCopyPaste?: number;
+  limits?: { tabSwitch: number; fullscreenExit: number; devtools: number };
+  remaining?: { tabSwitch: number; fullscreenExit: number; devtools: number };
+  isTerminated?: boolean;
+  status?: string;
+  error?: string;
 }
 
 export async function fetchAptitudeTemplates(): Promise<AptitudeTemplate[] | null> {
@@ -1770,16 +1848,29 @@ export async function fetchAptitudeTemplates(): Promise<AptitudeTemplate[] | nul
 }
 
 export async function startAptitudeSession(templateId: string): Promise<AptitudeSessionData | null> {
+  let res: Response;
   try {
-    const res = await apiFetch('/api/aptitude/sessions/start', {
+    res = await apiFetch('/api/aptitude/sessions/start', {
       method: 'POST',
       body: JSON.stringify({ templateId }),
     });
-    if (!res.ok) return null;
-    return await res.json();
   } catch {
     return null;
   }
+  if (!res.ok) {
+    const errData = await res.json().catch(() => ({} as Record<string, unknown>));
+    const failure = new Error(
+      typeof errData.error === 'string'
+        ? errData.error
+        : typeof errData.detail === 'string'
+          ? errData.detail
+          : `Server returned HTTP ${res.status}`,
+    ) as Error & { code?: string; activeSessionId?: string };
+    if (typeof errData.code === 'string') failure.code = errData.code;
+    if (typeof errData.activeSessionId === 'string') failure.activeSessionId = errData.activeSessionId;
+    throw failure;
+  }
+  return await res.json();
 }
 
 export async function fetchAptitudeSession(sessionId: string): Promise<AptitudeSessionData | null> {
@@ -1821,17 +1912,28 @@ export async function logAptitudeViolation(
   sessionId: string,
   type: 'TAB_SWITCH' | 'FULLSCREEN_EXIT' | 'DEVTOOLS_OPENED' | 'COPY_PASTE',
   details?: string
-): Promise<{ totalTabSwitches?: number; isTerminated?: boolean }> {
-  if (!sessionId) return {};
+): Promise<AptitudeViolationResult> {
+  if (!sessionId) return { ok: false, error: 'Missing session id.' };
   try {
     const res = await apiFetch(`/api/aptitude/sessions/${sessionId}/violation`, {
       method: 'POST',
       body: JSON.stringify({ type, details: details || '' }),
     });
-    if (!res.ok) return {};
-    return await res.json();
+    if (!res.ok) {
+      const errData = await res.json().catch(() => ({} as Record<string, unknown>));
+      return {
+        ok: false,
+        error: typeof errData.error === 'string'
+          ? errData.error
+          : typeof errData.detail === 'string'
+            ? errData.detail
+            : `Server returned HTTP ${res.status}`,
+      };
+    }
+    const data = await res.json();
+    return { ok: true, ...data };
   } catch {
-    return {};
+    return { ok: false, error: 'Could not reach the server.' };
   }
 }
 
@@ -1863,11 +1965,40 @@ export async function logAptitudeEvent(name: 'report_view' | 'retake_click' | 's
 
 export async function fetchAptitudeReport(sessionId: string): Promise<AptitudeReportResponse | null> {
   if (!sessionId) return null;
-  return apiJson<AptitudeReportResponse>(`/api/aptitude/sessions/${sessionId}/report`);
+  const res = await apiFetch(`/api/aptitude/sessions/${sessionId}/report`);
+  if (!res.ok) {
+    const errData = await res.json().catch(() => ({} as Record<string, unknown>));
+    const failure = new Error(
+      typeof errData.error === 'string'
+        ? errData.error
+        : typeof errData.detail === 'string'
+          ? errData.detail
+          : `Report request failed (HTTP ${res.status})`,
+    ) as Error & { code?: string; status?: number };
+    if (typeof errData.code === 'string') failure.code = errData.code;
+    failure.status = res.status;
+    throw failure;
+  }
+  return await res.json();
 }
 
 export async function fetchCandidateAptitudeHistory(): Promise<AptitudeAttemptHistory[] | null> {
   const data = await apiJson<{ attempts?: AptitudeAttemptHistory[] }>('/api/candidate/aptitude/history');
   if (!data) return null;
   return Array.isArray(data.attempts) ? data.attempts : [];
+}
+
+export async function fetchCandidateAptitudeOverview(): Promise<{
+  attempts: AptitudeAttemptHistory[];
+  activeAttempts: AptitudeActiveAttempt[];
+} | null> {
+  const data = await apiJson<{
+    attempts?: AptitudeAttemptHistory[];
+    activeAttempts?: AptitudeActiveAttempt[];
+  }>('/api/candidate/aptitude/history');
+  if (!data) return null;
+  return {
+    attempts: Array.isArray(data.attempts) ? data.attempts : [],
+    activeAttempts: Array.isArray(data.activeAttempts) ? data.activeAttempts : [],
+  };
 }

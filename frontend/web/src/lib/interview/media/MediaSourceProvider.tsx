@@ -21,7 +21,7 @@ import {
   requestMediaSeparately,
   type DeviceProbeResult,
   type MediaErrorKind,
-} from './deviceProbe';
+} from '@/lib/media/deviceProbe';
 import { apiFetch, isValidSessionId } from '@/lib/api';
 import FRONTEND_CONFIG from '@/lib/config';
 

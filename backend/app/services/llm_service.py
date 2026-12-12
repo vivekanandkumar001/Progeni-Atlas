@@ -499,22 +499,7 @@ def _chat(
             logger.warning("Skipping Gemini: %s", skip_reason)
             errors.append(f"Gemini skipped: {skip_reason}")
 
-    # 2. Secondary: OpenAI
-    provider_ok, skip_reason = _provider_open("openai", deadline)
-    if provider_ok:
-        try:
-            return _timed(
-                "openai",
-                settings.LLM_MODEL,
-                lambda: _call_openai(system, user, max_tokens=max_tokens, temperature=temperature),
-            )
-        except _LLMFallbackTrigger as openai_err:
-            errors.append(f"OpenAI: {openai_err}")
-    else:
-        logger.warning("Skipping OpenAI: %s", skip_reason)
-        errors.append(f"OpenAI skipped: {skip_reason}")
-
-    # 3. Tertiary: OpenRouter
+    # 2. Secondary: OpenRouter (healthy OpenAI-compatible gateway)
     provider_ok, skip_reason = _provider_open("openrouter", deadline)
     if provider_ok:
         try:
@@ -528,6 +513,21 @@ def _chat(
     else:
         logger.warning("Skipping OpenRouter: %s", skip_reason)
         errors.append(f"OpenRouter skipped: {skip_reason}")
+
+    # 3. Tertiary: OpenAI (direct)
+    provider_ok, skip_reason = _provider_open("openai", deadline)
+    if provider_ok:
+        try:
+            return _timed(
+                "openai",
+                settings.LLM_MODEL,
+                lambda: _call_openai(system, user, max_tokens=max_tokens, temperature=temperature),
+            )
+        except _LLMFallbackTrigger as openai_err:
+            errors.append(f"OpenAI: {openai_err}")
+    else:
+        logger.warning("Skipping OpenAI: %s", skip_reason)
+        errors.append(f"OpenAI skipped: {skip_reason}")
 
     # 4. Final: Ollama (self-hosted, last-resort)
     provider_ok, skip_reason = _provider_open("ollama", deadline)

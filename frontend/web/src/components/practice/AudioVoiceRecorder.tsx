@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import { Mic, MicOff, Volume2, Sparkles, MessageSquare, Code2, AlertCircle } from 'lucide-react';
-import { useWebSpeechRecognition } from '@/lib/hooks/useWebSpeechRecognition';
+import { useWebSpeechRecognition } from '@/lib/interview/hooks/useWebSpeechRecognition';
 
 interface AudioVoiceRecorderProps {
   isRecording: boolean;

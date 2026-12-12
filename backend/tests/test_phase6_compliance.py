@@ -103,6 +103,8 @@ class FakeDB:
         self.interview_sessions = FakeCollection()
         self.proctoring_events = FakeCollection()
         self.resume_vectors = FakeCollection()
+        self.interview_agent_events = FakeCollection()
+        self.interview_agent_sessions = FakeCollection()
 
 
 def test_chain_append_sequence():
@@ -177,3 +179,20 @@ def test_run_retention_dry_run_never_deletes():
     assert report["dry_run"] is True
     assert any(a["policy"] == "proctoring" for a in report["actions"])
     assert any(a["policy"] == "pii_redaction" for a in report["actions"])
+
+
+def test_run_retention_covers_agent_runtime_event_log():
+    db = FakeDB()
+    db.interview_agent_events.docs = [{"ts": 1.0}]
+    db.interview_agent_sessions.docs = [{"updated_at": 1.0}]
+
+    dry = run_retention(db, dry_run=True)
+    action = [a for a in dry["actions"] if a["policy"] == "agent_runtime_events"][0]
+    assert action["candidates"] == 2 and action["deleted"] == 0
+    assert len(db.interview_agent_events.docs) == 1
+
+    applied = run_retention(db, dry_run=False)
+    action = [a for a in applied["actions"] if a["policy"] == "agent_runtime_events"][0]
+    assert action["deleted"] == 2
+    assert db.interview_agent_events.docs == []
+    assert db.interview_agent_sessions.docs == []

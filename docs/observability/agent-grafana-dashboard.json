@@ -1,0 +1,139 @@
+{
+  "title": "Progeni Agent Runtime",
+  "uid": "progeni-agent-runtime",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "30s",
+  "tags": ["progeni", "agent", "voice"],
+  "time": { "from": "now-6h", "to": "now" },
+  "timezone": "browser",
+  "templating": {
+    "list": [
+      {
+        "name": "DS_PROMETHEUS",
+        "label": "Prometheus",
+        "type": "datasource",
+        "query": "prometheus",
+        "current": {},
+        "hide": 0
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "Voice-to-voice latency (client-confirmed)",
+      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 0 },
+      "fieldConfig": { "defaults": { "unit": "ms", "custom": { "lineWidth": 2 } }, "overrides": [] },
+      "targets": [
+        { "refId": "A", "expr": "histogram_quantile(0.5, sum by (le) (rate(progeni_agent_voice_to_voice_ms_bucket[5m])))", "legendFormat": "p50" },
+        { "refId": "B", "expr": "histogram_quantile(0.95, sum by (le) (rate(progeni_agent_voice_to_voice_ms_bucket[5m])))", "legendFormat": "p95" }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "Stage p95: E2E / LLM TTFT / TTS TTFB",
+      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 0 },
+      "fieldConfig": { "defaults": { "unit": "ms" }, "overrides": [] },
+      "targets": [
+        { "refId": "A", "expr": "histogram_quantile(0.95, sum by (le) (rate(progeni_agent_e2e_ms_bucket[5m])))", "legendFormat": "e2e p95" },
+        { "refId": "B", "expr": "histogram_quantile(0.95, sum by (le) (rate(progeni_agent_llm_ttft_ms_bucket[5m])))", "legendFormat": "LLM TTFT p95" },
+        { "refId": "C", "expr": "histogram_quantile(0.95, sum by (le) (rate(progeni_agent_tts_ttfb_ms_bucket[5m])))", "legendFormat": "TTS TTFB p95" }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Active agent connections",
+      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+      "gridPos": { "h": 5, "w": 6, "x": 0, "y": 8 },
+      "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] },
+      "targets": [
+        { "refId": "A", "expr": "sum(progeni_agent_active_connections)", "legendFormat": "connections" }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Cost per turn p95",
+      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+      "gridPos": { "h": 5, "w": 6, "x": 6, "y": 8 },
+      "fieldConfig": { "defaults": { "unit": "currencyINR" }, "overrides": [] },
+      "targets": [
+        { "refId": "A", "expr": "histogram_quantile(0.95, sum by (le) (rate(progeni_agent_cost_inr_bucket[15m])))", "legendFormat": "p95" }
+      ]
+    },
+    {
+      "id": 5,
+      "type": "stat",
+      "title": "Budget exhausted (1h)",
+      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+      "gridPos": { "h": 5, "w": 6, "x": 12, "y": 8 },
+      "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] },
+      "targets": [
+        { "refId": "A", "expr": "increase(progeni_agent_budget_exhausted[1h])", "legendFormat": "sessions" }
+      ]
+    },
+    {
+      "id": 6,
+      "type": "stat",
+      "title": "Circuit breakers opened (15m)",
+      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+      "gridPos": { "h": 5, "w": 6, "x": 18, "y": 8 },
+      "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] },
+      "targets": [
+        { "refId": "A", "expr": "increase(progeni_circuit_opened[15m])", "legendFormat": "opened" }
+      ]
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "Cost rate (INR / minute)",
+      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+      "gridPos": { "h": 7, "w": 12, "x": 0, "y": 13 },
+      "fieldConfig": { "defaults": { "unit": "currencyINR" }, "overrides": [] },
+      "targets": [
+        { "refId": "A", "expr": "sum(rate(progeni_agent_cost_inr_sum[5m])) * 60", "legendFormat": "INR/min" }
+      ]
+    },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "Provider health: STT switches / TTS failures / fallbacks",
+      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+      "gridPos": { "h": 7, "w": 12, "x": 12, "y": 13 },
+      "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] },
+      "targets": [
+        { "refId": "A", "expr": "sum(rate(progeni_stt_provider_switches[5m]))", "legendFormat": "STT switches" },
+        { "refId": "B", "expr": "sum(rate(progeni_tts_provider_failures[5m]))", "legendFormat": "TTS failures" },
+        { "refId": "C", "expr": "sum(rate(progeni_tts_fallbacks[5m]))", "legendFormat": "TTS fallbacks" }
+      ]
+    },
+    {
+      "id": 9,
+      "type": "timeseries",
+      "title": "Resume outcomes",
+      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+      "gridPos": { "h": 7, "w": 12, "x": 0, "y": 20 },
+      "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] },
+      "targets": [
+        { "refId": "A", "expr": "sum by (result) (rate(progeni_agent_resume[5m]))", "legendFormat": "{{result}}" }
+      ]
+    },
+    {
+      "id": 10,
+      "type": "timeseries",
+      "title": "VAD engine in use",
+      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+      "gridPos": { "h": 7, "w": 12, "x": 12, "y": 20 },
+      "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] },
+      "targets": [
+        { "refId": "A", "expr": "sum by (engine, silero) (progeni_agent_vad_active)", "legendFormat": "{{engine}} silero={{silero}}" }
+      ]
+    }
+  ]
+}

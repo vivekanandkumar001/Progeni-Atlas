@@ -12,7 +12,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from flask import Flask  # noqa: E402
 from app.services import llm_service  # noqa: E402
 from core import scoring_contract  # noqa: E402
-from routes import interview_routes  # noqa: E402
+from app.interview import routes as interview_routes  # noqa: E402
 
 
 # ---------------------------------------------------------------- recommendation thresholds

@@ -97,7 +97,7 @@ def test_language_id_for():
 
 
 def test_marked_source_helper():
-    from routes import interview_routes
+    from app.interview import routes as interview_routes
 
     problem = {"testHarness": {"python": "assert solve(1) == 2\nprint('PASSED')", "javascript": "console.log('PASSED')"}}
     exec_code, marker = interview_routes._build_marked_exec_code("def solve(x):\n    return x + 1", problem, "python")
@@ -107,7 +107,7 @@ def test_marked_source_helper():
 
 
 def test_marked_source_skips_harness_when_absent():
-    from routes import interview_routes
+    from app.interview import routes as interview_routes
 
     problem = {"testHarness": {}}
     exec_code, marker = interview_routes._build_marked_exec_code("def solve(x):\n    return x", problem, "python")

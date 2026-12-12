@@ -11,16 +11,9 @@ import {
   CheckCircle2,
   Clock,
   Building2,
-  RefreshCw,
   AlertCircle,
-  ExternalLink,
   Brain,
-  ShieldCheck,
-  Zap,
-  Target,
-  BarChart3,
-  X,
-  Layers
+  X
 } from 'lucide-react';
 import { DashboardHeader } from '@/components/dashboard/DashboardHeader';
 import { DemoBadge } from '@/components/common/DemoBadge';
@@ -150,113 +143,73 @@ function CandidateReportsContent() {
 
   return (
     <div className="min-h-screen bg-canvas text-ink flex flex-col font-sans relative overflow-x-clip selection:bg-cyan-500/30 selection:text-accent-cyan">
-      {/* Background ambient lighting */}
-      <div className="fixed top-0 left-1/4 w-96 h-96 bg-accent-cyan/10 rounded-full blur-3xl pointer-events-none -z-10" />
-      <div className="fixed top-1/3 right-1/4 w-[28rem] h-[28rem] bg-indigo-500/10 rounded-full blur-3xl pointer-events-none -z-10" />
-
       {/* Modern Dashboard Header */}
       <DashboardHeader />
 
       {/* Main Content */}
       <main className="flex-1 w-full max-w-7xl xl:max-w-screen-2xl mx-auto px-4 sm:px-6 lg:px-8 2xl:px-10 py-8 space-y-8">
 
-        {/* Page Hero & Overview */}
-        <section className="flex flex-col md:flex-row md:items-center justify-between gap-6 pb-6 border-b border-line">
-          <div>
-            <div className="flex items-center gap-2 mb-2">
-              <span className="px-2.5 py-0.5 rounded-full text-xs font-bold uppercase tracking-wider bg-accent-cyan/10 text-accent-cyan border border-accent-cyan/20">
-                Verified Dossiers &amp; Analytics
-              </span>
-            </div>
-            <h1 className="text-2xl sm:text-3xl font-extrabold text-ink tracking-tight flex items-center gap-3">
-              <FileText className="w-7 h-7 text-accent-cyan" />
-              <span>Assessment &amp; Practice Reports</span>
-            </h1>
-            <p className="mt-1 text-sm text-ink-muted max-w-2xl">
-              Access your official AI technical screening dossiers, interactive practice drill feedback,
-              and cognitive aptitude evaluation scorecards.
+        {/* Page header + compact metrics */}
+        <section className="flex flex-col justify-between gap-4 border-b border-line pb-5 md:flex-row md:items-end">
+          <div className="min-w-0">
+            <h1 className="text-2xl font-bold tracking-tight text-ink sm:text-3xl">Reports</h1>
+            <p className="mt-1 max-w-2xl text-sm text-ink-muted">
+              Interview dossiers, practice drill feedback and aptitude scorecards in one place.
             </p>
           </div>
-
-          {/* Quick Metrics Cards */}
-          <div className="flex items-center gap-3 shrink-0 flex-wrap">
-            <div className="px-4 py-3 rounded-2xl bg-surface border border-line shadow-xs flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-accent-cyan/10 flex items-center justify-center text-accent-cyan">
-                <BarChart3 className="w-5 h-5" />
-              </div>
-              <div>
-                <p className="text-[11px] font-semibold text-ink-muted uppercase">Total Reports</p>
-                {loading ? <Skeleton className="h-6 w-12 mt-1" /> : <p className="text-lg font-bold text-ink">{totalReportsCount}</p>}
-              </div>
+          <div className="flex shrink-0 items-center gap-4 text-xs">
+            <div>
+              <p className="text-[10px] font-semibold uppercase tracking-wider text-ink-faint">Total reports</p>
+              {loading ? <Skeleton className="mt-1 h-5 w-10" /> : <p className="text-lg font-bold tabular-nums text-ink">{totalReportsCount}</p>}
             </div>
-
-            <div className="px-4 py-3 rounded-2xl bg-surface border border-line shadow-xs flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-emerald-500/10 flex items-center justify-center text-accent-emerald">
-                <Target className="w-5 h-5" />
-              </div>
-              <div>
-                <p className="text-[11px] font-semibold text-ink-muted uppercase">Avg Evaluation</p>
-                {loading ? (
-                  <Skeleton className="h-6 w-14 mt-1" />
-                ) : (
-                  <p className="text-lg font-bold text-ink">
-                    {avgInterviewScore !== null ? `${avgInterviewScore}%` : 'N/A'}
-                  </p>
-                )}
-              </div>
+            <div className="h-8 w-px bg-line" />
+            <div>
+              <p className="text-[10px] font-semibold uppercase tracking-wider text-ink-faint">Avg evaluation</p>
+              {loading ? (
+                <Skeleton className="mt-1 h-5 w-10" />
+              ) : (
+                <p className="text-lg font-bold tabular-nums text-ink">{avgInterviewScore !== null ? `${avgInterviewScore}%` : 'N/A'}</p>
+              )}
             </div>
           </div>
         </section>
 
-        {/* Tab Navigation Segmented Bar */}
-        <div className="flex items-center justify-between flex-wrap gap-4">
-          <div className="flex items-center p-1 rounded-2xl bg-surface-2 border border-line shadow-xs">
-            <button
-              type="button"
-              onClick={() => setActiveTab('interviews')}
-              className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                activeTab === 'interviews'
-                  ? 'bg-surface text-accent-cyan shadow-sm border border-line'
-                  : 'text-ink-muted hover:text-ink'
-              }`}
-            >
-              <Video className="w-4 h-4" />
-              <span>Interview Reports ({loading ? '—' : completedInterviews.length})</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveTab('practice')}
-              className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                activeTab === 'practice'
-                  ? 'bg-surface text-accent-cyan shadow-sm border border-line'
-                  : 'text-ink-muted hover:text-ink'
-              }`}
-            >
-              <Sparkles className="w-4 h-4" />
-              <span>Practice Reports ({loading ? '—' : drillAttempts.length + practiceInterviews.length})</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveTab('aptitude')}
-              className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                activeTab === 'aptitude'
-                  ? 'bg-surface text-accent-cyan shadow-sm border border-line'
-                  : 'text-ink-muted hover:text-ink'
-              }`}
-            >
-              <Award className="w-4 h-4" />
-              <span>Aptitude Reports ({loading ? '—' : uniqueAptitudeAttempts.length})</span>
-            </button>
+        {/* Tab navigation: underline pattern, no card container */}
+        <div className="flex flex-col justify-between gap-3 border-b border-line sm:flex-row sm:items-center">
+          <div
+            className="flex gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+            role="tablist"
+            aria-label="Report types"
+          >
+            {([
+              { id: 'interviews' as const, label: 'Interview', icon: Video, count: completedInterviews.length },
+              { id: 'practice' as const, label: 'Practice', icon: Sparkles, count: drillAttempts.length + practiceInterviews.length },
+              { id: 'aptitude' as const, label: 'Aptitude', icon: Award, count: uniqueAptitudeAttempts.length },
+            ]).map(({ id, label, icon: Icon, count }) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setActiveTab(id)}
+                role="tab"
+                aria-selected={activeTab === id}
+                className={`relative flex shrink-0 cursor-pointer items-center gap-1.5 px-3.5 py-2.5 text-xs font-bold transition-colors ${
+                  activeTab === id ? 'text-accent-cyan' : 'text-ink-muted hover:text-ink'
+                }`}
+              >
+                <Icon className="h-3.5 w-3.5" />
+                <span>{label}</span>
+                <span className="tabular-nums text-ink-faint">({loading ? '—' : count})</span>
+                {activeTab === id && <span className="absolute inset-x-2 bottom-0 h-0.5 rounded-full bg-accent-cyan" />}
+              </button>
+            ))}
           </div>
 
           <Link
             href="/candidate/practice"
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-gradient-to-r from-cyan-500 to-indigo-600 hover:from-cyan-400 hover:to-indigo-500 text-white font-bold text-xs shadow-md shadow-cyan-500/20 transition-all cursor-pointer"
+            className="mb-2 inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-accent-cyan px-4 py-2 text-xs font-bold text-white transition-colors hover:bg-accent-cyan/90"
           >
-            <Sparkles className="w-3.5 h-3.5" />
-            <span>Start Practice Interview</span>
+            <Sparkles className="h-3.5 w-3.5" />
+            <span>Start practice interview</span>
           </Link>
         </div>
 
@@ -282,20 +235,20 @@ function CandidateReportsContent() {
                 <div className="flex items-center justify-center gap-3 pt-2">
                   <Link
                     href="/candidate/practice"
-                    className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-gradient-to-r from-cyan-500 to-indigo-600 hover:from-cyan-400 hover:to-indigo-500 text-white font-bold text-xs transition"
+                    className="inline-flex items-center gap-2 rounded-xl bg-accent-cyan px-5 py-2.5 text-xs font-bold text-white transition-colors hover:bg-accent-cyan/90"
                   >
-                    <span>Start Practice Interview</span>
-                    </Link>
+                    <span>Start practice interview</span>
+                  </Link>
                   <Link
                     href="/candidate/interviews"
-                    className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl border border-line bg-surface hover:bg-surface-2 text-ink text-xs font-semibold transition"
+                    className="inline-flex items-center gap-2 rounded-xl border border-line bg-surface px-5 py-2.5 text-xs font-semibold text-ink transition hover:bg-surface-2"
                   >
-                    <span>View Scheduled Interviews</span>
+                    <span>View scheduled interviews</span>
                   </Link>
                 </div>
               </div>
             ) : (
-              <div className="grid grid-cols-1 gap-4">
+              <div className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-surface">
                 {completedInterviews.map((session) => {
                   const hasScore = typeof session.total_score === 'number';
                   const reportUrl = session.reportUrl || `/candidate/interview/${session.id}/report`;
@@ -304,7 +257,7 @@ function CandidateReportsContent() {
                   return (
                     <div
                       key={session.id}
-                      className="rounded-2xl bg-surface border border-line p-6 hover:border-accent-cyan/40 transition-all shadow-xs flex flex-col md:flex-row items-start md:items-center justify-between gap-6"
+                      className="flex flex-col items-start justify-between gap-6 p-5 transition-colors hover:bg-surface-2/60 md:flex-row md:items-center"
                     >
                       <div className="flex items-start gap-4">
                         <div className="w-14 h-14 rounded-2xl bg-accent-cyan/10 border border-accent-cyan/20 flex flex-col items-center justify-center font-mono font-extrabold text-accent-cyan shrink-0">
@@ -346,10 +299,10 @@ function CandidateReportsContent() {
                       <div className="flex items-center gap-3 w-full md:w-auto justify-end">
                         <Link
                           href={reportUrl}
-                          className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-gradient-to-r from-cyan-500 to-indigo-600 hover:from-cyan-400 hover:to-indigo-500 text-white font-bold text-xs shadow-md shadow-cyan-500/20 transition-all"
+                          className="inline-flex items-center gap-2 rounded-xl border border-line bg-surface-2 px-4 py-2 text-xs font-semibold text-ink transition-colors hover:bg-surface-3"
                         >
-                          <FileText className="w-4 h-4" />
-                          <span>View Full Dossier</span>
+                          <FileText className="h-3.5 w-3.5" />
+                          <span>View dossier</span>
                         </Link>
                       </div>
                     </div>
@@ -406,7 +359,7 @@ function CandidateReportsContent() {
                 <div className="pt-2">
                   <Link
                     href="/candidate/practice"
-                    className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl bg-gradient-to-r from-cyan-500 to-indigo-600 hover:from-cyan-400 hover:to-indigo-500 text-white font-bold text-xs shadow-md transition"
+                    className="inline-flex items-center gap-2 rounded-xl bg-accent-cyan px-6 py-2.5 text-xs font-bold text-white transition-colors hover:bg-accent-cyan/90"
                   >
                     <Sparkles className="w-4 h-4" />
                     <span>Start Practice Interview</span>

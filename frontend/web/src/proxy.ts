@@ -257,8 +257,11 @@ export async function proxy(request: NextRequest) {
     }
   }
 
-  // Super admin restrictions: never present recruiter or candidate personal dashboards.
-  if (role === 'super_admin' && (isCandidateRoute || isRecruiterRoute)) {
+  // Super admin restrictions: never present recruiter or candidate personal
+  // dashboards. Read-only aptitude reports are exempt so admins can review a
+  // completed attempt (the report API already authorizes admins).
+  const isAptitudeReport = /^\/candidate\/aptitude\/test\/[^/]+\/report\/?$/.test(pathname);
+  if (role === 'super_admin' && (isCandidateRoute || isRecruiterRoute) && !isAptitudeReport) {
     if (pathname !== '/super-admin') {
       const redirectRes = NextResponse.redirect(new URL('/super-admin', request.url));
       for (const c of newSetCookies) redirectRes.headers.append('set-cookie', c);

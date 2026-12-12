@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { resolveAnswerSubmissionText, SpeechTranscriptAccumulator } from '../hooks/speechTranscript';
+import { resolveAnswerSubmissionText, SpeechTranscriptAccumulator } from '../interview/hooks/speechTranscript';
 
 const result = (text, isFinal = false) => ({ isFinal, 0: { transcript: text } });
 

@@ -6,36 +6,34 @@ import { Navbar } from '@/components/Navbar';
 import { Footer } from '@/components/Footer';
 import { FaqSection } from '@/components/FaqSection';
 import {
-  Video,
-  Code2,
-  ShieldCheck,
-  FileText,
-  Sliders,
-  Sparkles,
-  CheckCircle2,
-  PlayCircle,
-  Rocket,
-  Gauge,
-  Languages,
-  Timer,
-  Layers,
-  Lock,
-  MonitorCheck,
-  Eye,
-  FileCheck2,
-  Share2,
-  Wand2,
-  Webhook,
   ArrowRight,
+  ArrowUpRight,
+  Brain,
+  Building2,
+  Check,
+  FileSpreadsheet,
+  FileText,
+  Terminal,
+  UserCheck,
+  Users,
+  Video,
+  Webhook,
 } from 'lucide-react';
+import {
+  AptitudeVisual,
+  CodingVisual,
+  DossierVisual,
+  HeroPreview,
+  IntegrityVisual,
+  InterviewVisual,
+  PracticeVisual,
+  RubricVisual,
+} from '@/components/services/ServiceVisuals';
 
-type MetricTile = { label: string; value: string; emphasis?: boolean };
 type Service = {
   id: string;
-  icon: React.ElementType;
-  badge: string;
+  short: string;
   title: string;
-  tagline: string;
   description: string;
   features: string[];
   linkText: string;
@@ -44,362 +42,550 @@ type Service = {
   publicLinkText?: string;
   publicLinkHref?: string;
   publicLinkNote?: string;
-  metrics: MetricTile[];
 };
 
 const SERVICES: Service[] = [
   {
     id: 'interviewer',
-    icon: Video,
-    badge: 'FLAGSHIP AI SERVICE',
-    title: 'Two-Way Autonomous Video & Voice Interviewer',
-    tagline: 'A human-grade interviewer — available 24/7, at any scale.',
+    short: 'Interview',
+    title: 'Two-way AI video interview',
     description:
-      'A natural candidate ↔ AI interviewer conversation with sub-300ms vocal response latency, adaptive follow-ups based on actual answers, resume/JD context ingestion, and empathetic conversational flow — all through a single web link, no install.',
+      'Candidates open a link and talk to an AI interviewer on camera in the browser. It reads the résumé, job description and target level before the session, asks follow-up questions from what the candidate actually says, and keeps a transcript with audio you can replay.',
     features: [
-      'Dynamic question branching driven by the candidate’s actual answers',
-      'Ingests CV, Job Description and Role Level in seconds — no question banks to maintain',
-      'Automatic transcription with speaker diarization and audio replays',
-      '25+ international languages with accent-robust speech recognition',
+      'Questions follow the candidate’s answers, not a fixed script',
+      'Résumé, job description and role level become the interview brief',
+      'Transcript and audio replay stored with the session',
+      'Interview language configured at the platform level',
     ],
-    linkText: 'Test the Live AI Interviewer',
+    linkText: 'See the interviewer in action',
     linkHref: '/portfolio#showcase',
-    metrics: [
-      { label: 'Response latency', value: '< 280ms', emphasis: true },
-      { label: 'Languages', value: '25+' },
-      { label: 'Setup', value: '< 5 min' },
-    ],
   },
   {
     id: 'coding',
-    icon: Code2,
-    badge: 'TECHNICAL RUNTIME',
-    title: 'Interactive Live Coding & System Architecture Sandbox',
-    tagline: 'Real code. Real tests. Real signal.',
+    short: 'Coding',
+    title: 'Live coding in the browser',
     description:
-      'Evaluate genuine problem solving in a real-time IDE environment with multi-language execution, unit-test validation with edge cases, Big-O efficiency analysis, and an interactive distributed-systems whiteboard for architecture rounds.',
+      'The candidate writes and runs code inside the interview with no local setup. Python 3 and JavaScript execute in a sandbox, unit tests check edge cases, and the scorecard records how the solution performs. An architecture whiteboard covers system design rounds.',
     features: [
-      'Native execution for Python, TypeScript, Java, Go, C++ and Rust',
-      'Unit-test suites with edge-case validation and Big-O analysis',
-      'Drag-and-drop Architecture Whiteboard with APIs, queues and databases',
-      'Keystroke replay to observe debugging and refactoring habits',
+      'Python 3 and JavaScript today, with more runtimes in progress',
+      'Automated unit tests, including edge cases',
+      'Architecture whiteboard for system design rounds',
+      'Keystroke history for reviewing debugging and refactoring',
     ],
-    linkText: 'Explore Coding Drills',
+    linkText: 'Explore coding drills',
     linkHref: '/candidate/practice',
     externalNote: 'Requires candidate sign-in',
-    metrics: [
-      { label: 'Runtimes', value: '6 languages', emphasis: true },
-      { label: 'Edge-case tests', value: 'Automated' },
-      { label: 'Keystroke replay', value: 'Yes' },
+  },
+  {
+    id: 'aptitude',
+    short: 'Aptitude',
+    title: 'Timed aptitude and reasoning tests',
+    description:
+      'Quantitative, logical, verbal, data interpretation and abstract reasoning tracks run in fullscreen under one server-authoritative timer. Each attempt produces its own scorecard and stays in the candidate’s attempt history, separate from the interview.',
+    features: [
+      'Reasoning tracks from quantitative to abstract',
+      'One overall timer with server-side expiry',
+      'Fullscreen mode with disclosed counters',
+      'Per-attempt scorecard and attempt history',
     ],
+    linkText: 'Open the aptitude arena',
+    linkHref: '/candidate/aptitude',
+    externalNote: 'Requires candidate sign-in',
+  },
+  {
+    id: 'practice',
+    short: 'Practice',
+    title: 'Practice drills for candidates',
+    description:
+      'Candidates rehearse the same competency structure used in live interviews. Each drill shows the starter question, skills tested, difficulty and duration before it begins, and answers can be spoken or typed.',
+    features: [
+      'System design, DSA, databases and behavioural drills',
+      'Starter question and skills shown up front',
+      'Voice or text answers in the browser',
+      'Micro-feedback after each answer',
+    ],
+    linkText: 'Open the practice lab',
+    linkHref: '/candidate/practice',
+    externalNote: 'Requires candidate sign-in',
   },
   {
     id: 'proctoring',
-    icon: ShieldCheck,
-    badge: 'DISCLOSED COUNTERS',
-    title: 'Honest, Disclosed Interaction Counters',
-    tagline: 'Integrity without surveillance creep.',
+    short: 'Integrity',
+    title: 'Integrity checks with disclosed counters',
     description:
-      'Interview integrity through disclosed counters only — tab-focus departures, fullscreen exits and copy-paste attempts are recorded as counts for the human reviewer. No gaze tracking, no facial analysis, no emotion inference; nothing is watched or scored covertly.',
+      'Instead of watching the candidate, we count the things a reviewer needs to know about: tab switches, fullscreen exits and paste attempts. Candidates see the same notice in the lobby, and every counter appears in the report for a human to weigh.',
     features: [
-      'Tab-switch and window-blur counts captured and shown in the report',
-      'Paste events logged for large code submissions (visible to the recruiter as counts)',
-      'Fullscreen-exit events recorded with timestamps',
-      'No biometric storage, no face mesh, no gaze — disclosed in the lobby before you begin',
+      'Tab and window-focus changes counted per session',
+      'Pastes into the editor counted, not blocked silently',
+      'Fullscreen exits recorded with timestamps',
+      'No camera analysis, gaze tracking or biometric storage',
     ],
-    linkText: 'See how we handle integrity',
+    linkText: 'What candidates are told',
     linkHref: '/ai-transparency',
-    metrics: [
-      { label: 'What we record', value: 'Counts, not faces', emphasis: true },
-      { label: 'Review', value: 'Human, always' },
-      { label: 'Camera analysis', value: 'None' },
-    ],
   },
   {
     id: 'dossiers',
-    icon: FileText,
-    badge: 'AUDIT-READY REPORTING',
-    title: 'Candidate Dossiers & Structured Scorecards',
-    tagline: 'Evidence, not impressions.',
+    short: 'Dossiers',
+    title: 'Scorecards and candidate dossiers',
     description:
-      'Transform subjective interview impressions into quantifiable, defensible assessment dossiers — rubric-linked scores with direct quote evidence from the candidate’s own words and code.',
+      'When the interview ends, the report is already being written: scores for technical depth, system design, problem solving and communication, each with notes tied to what the candidate said or wrote. Export it as a PDF or push it to your ATS.',
     features: [
-      'Instant scoring across Technical Depth, System Architecture and Problem Solving',
-      'Quote-backed justification for every rating — zero black-box bias',
-      'One-click PDF export for hiring committees and executive summaries',
-      'Role-based recruiter permissions with shareable, time-boxed links',
+      'Four competency scores instead of one opaque number',
+      'Notes linked to transcript turns and code',
+      'One-click PDF export for hiring committees',
+      'Access limited to recruiters on the hiring team',
     ],
     linkText: 'See a sample dossier',
     linkHref: '/portfolio#showcase',
-    publicLinkText: 'For Employers & Recruiters: Dossier Console',
+    publicLinkText: 'Open the dossier console',
     publicLinkHref: '/recruiter/dossiers',
-    publicLinkNote: 'Employer / Recruiter sign-in required',
-    metrics: [
-      { label: 'Read time', value: '< 2 min', emphasis: true },
-      { label: 'Format', value: 'PDF · Web' },
-      { label: 'Evidence', value: 'Quote-linked' },
-    ],
+    publicLinkNote: 'Sign-in required',
   },
   {
     id: 'rubrics',
-    icon: Sliders,
-    badge: 'ENTERPRISE CUSTOMIZATION',
-    title: 'Custom Evaluation Rubrics & Weight Calibration',
-    tagline: 'Your bar for each level — encoded in the AI.',
+    short: 'Rubrics',
+    title: 'Rubrics you can adjust',
     description:
-      'Align AI assessments directly with your company’s engineering levels. Fine-tune competency weights, mandatory prerequisites and pass/fail thresholds from a single super-admin panel — with a full audit log.',
+      'Set the bar per role and per level. Each job profile keeps its own competency weights and level anchors, while the organisation sets the pass threshold used by pipeline rules.',
     features: [
-      'Role-specific templates: Junior → Mid → Senior → Staff → Manager',
-      'Custom scoring curves matched to your internal engineering ladder',
-      'Automated ATS webhooks triggered on calibrated score thresholds',
-      'Audit log for every rubric change — by hiring managers, immutable',
+      'Junior, mid, senior and lead level anchors',
+      'Four competency weights that must total 100',
+      'Role blueprints with skills and reviewer instructions',
+      'Org-wide pass threshold for automated pipeline rules',
     ],
-    linkText: 'Preview scorecard structure',
+    linkText: 'Preview the rubric settings',
     linkHref: '/portfolio#showcase',
-    publicLinkText: 'For Employers & Recruiters: Rubric Configurator',
+    publicLinkText: 'Open the rubric configurator',
     publicLinkHref: '/recruiter/rubrics',
-    publicLinkNote: 'Employer / Recruiter sign-in required',
-    metrics: [
-      { label: 'Level templates', value: '6 tracks', emphasis: true },
-      { label: 'ATS webhooks', value: 'Greenhouse · Lever · Workday' },
-      { label: 'Audit log', value: 'Immutable' },
-    ],
+    publicLinkNote: 'Sign-in required',
   },
 ];
 
-const ECOSYSTEM = ['Greenhouse', 'Lever', 'Workday', 'Ashby', 'BambooHR', 'Slack'];
+const VISUALS = [
+  InterviewVisual,
+  CodingVisual,
+  AptitudeVisual,
+  PracticeVisual,
+  IntegrityVisual,
+  DossierVisual,
+  RubricVisual,
+];
+
+const SPECS = [
+  { icon: Video, label: 'AI interviews', detail: 'Spoken follow-ups, no script' },
+  { icon: Terminal, label: 'Python 3 + JavaScript', detail: 'Sandboxed test runs' },
+  { icon: Brain, label: 'Aptitude + practice', detail: 'Timed tests and drills' },
+  { icon: FileText, label: 'PDF + ATS', detail: 'Export and sync' },
+];
+
+const INTEGRATIONS = [
+  {
+    label: 'Applicant tracking',
+    icon: Building2,
+    items: ['Greenhouse', 'Workday', 'Lever', 'Ashby'],
+    note: 'Invites, status updates and finished scorecards.',
+  },
+  {
+    label: 'Import and export',
+    icon: FileSpreadsheet,
+    items: ['Google Sheets', 'CSV'],
+    note: 'Bulk candidate import and report export.',
+  },
+  {
+    label: 'Custom',
+    icon: Webhook,
+    items: ['REST API', 'Webhooks'],
+    note: 'For the parts your stack already owns.',
+  },
+];
 
 export default function ServicesPage() {
   return (
-    <main className="min-h-screen bg-canvas text-ink flex flex-col selection:bg-cyan-500/20">
+    <>
       <Navbar />
 
-      {/* =========================================================
-          1. HERO
-          ========================================================= */}
-      <section className="relative overflow-hidden border-b border-line bg-gradient-to-b from-surface via-surface to-surface-deep py-20 lg:py-24">
-        <div className="absolute inset-0 bg-grid-pattern opacity-40 pointer-events-none" />
-        <div aria-hidden className="absolute top-10 left-1/2 -translate-x-1/2 h-[280px] w-[640px] rounded-full bg-gradient-to-r from-cyan-500/10 via-blue-500/10 to-indigo-500/10 blur-3xl pointer-events-none" />
+      <main className="min-h-screen bg-canvas text-ink selection:bg-accent-blue/20">
+        {/* =========================================================
+            1. HERO
+            ========================================================= */}
+        <section className="relative overflow-hidden border-b border-line bg-surface py-10 sm:py-14">
+          <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-grid-pattern opacity-30" />
 
-        <div className="relative mx-auto max-w-5xl px-4 sm:px-6 lg:px-8 text-center space-y-6">
-          <span className="inline-flex items-center gap-2 rounded-full border border-accent-blue/30 bg-accent-blue/5 px-4 py-1.5 text-xs font-bold uppercase tracking-wider text-accent-blue">
-            <Sparkles className="h-3.5 w-3.5" />
-            AI-Powered Hiring Suite
-          </span>
+          <div className="relative mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+            <div className="grid items-center gap-10 lg:grid-cols-12 lg:gap-12">
+              <div className="lg:col-span-6">
+                <span className="text-sm font-semibold text-accent-blue">Platform overview</span>
 
-          <h1 className="text-4xl sm:text-5xl lg:text-6xl font-black tracking-tight leading-[1.08] text-ink">
-            End-to-End Solutions for{' '}
-            <span className="bg-gradient-to-r from-accent-blue via-accent-cyan to-accent-indigo bg-clip-text text-transparent">
-              Modern Technical Assessment
-            </span>
-          </h1>
+                <h1 className="mt-3 max-w-xl text-balance text-[2rem] font-black leading-[1.08] tracking-tight text-ink sm:text-5xl">
+                  Run engineering assessments from one link
+                </h1>
 
-          <p className="mx-auto max-w-3xl text-base sm:text-lg text-ink-muted leading-relaxed">
-            Autonomous video interviews, a real-time coding sandbox, disclosed interaction counters,
-            evidence-backed dossiers and calibrated rubrics — one modular platform instead of five disconnected tools.
-          </p>
+                <p className="mt-4 max-w-xl text-pretty text-sm leading-relaxed text-ink-muted sm:text-base">
+                  Candidates speak with an AI interviewer, write and run code in the browser and sketch a system design.
+                  Timed aptitude tests and practice drills sit alongside it, each with its own scorecard.
+                </p>
 
-          <div className="pt-2 flex flex-wrap justify-center gap-3">
-            <Link
-              href="/pricing"
-              className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-sky-700 to-indigo-600 px-6 py-3.5 text-sm font-bold text-white shadow-lg shadow-cyan-500/20 hover:brightness-110 transition-all"
-            >
-              View Pricing &amp; Plans <ArrowRight className="h-4 w-4" />
-            </Link>
-            <Link
-              href="/portfolio#showcase"
-              className="inline-flex items-center gap-2 rounded-xl border border-line-strong bg-surface px-6 py-3.5 text-sm font-semibold text-ink hover:bg-surface-2 hover:border-cyan-400/50 transition-all"
-            >
-              <PlayCircle className="h-4 w-4 text-accent-cyan" /> View Live Showcase
-            </Link>
-          </div>
+                <div className="mt-6 flex flex-col items-stretch gap-3 sm:flex-row sm:items-center">
+                  <Link
+                    href="/register"
+                    className="inline-flex items-center justify-center gap-2 rounded-lg bg-accent-blue px-6 py-3 text-sm font-bold text-on-brand transition-colors hover:bg-accent-blue-hover"
+                  >
+                    Start a free assessment
+                    <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                  </Link>
+                  <Link
+                    href="/portfolio#showcase"
+                    className="inline-flex items-center justify-center rounded-lg border border-line-strong bg-surface px-6 py-3 text-sm font-semibold text-ink transition-colors hover:bg-surface-2"
+                  >
+                    See a sample report
+                  </Link>
+                </div>
 
-          {/* Quick-jump nav pills */}
-          <div className="pt-2 flex flex-wrap justify-center gap-2 text-[11px] font-semibold">
-            <span className="text-ink-faint uppercase tracking-wider self-center mr-1">Jump to:</span>
-            {SERVICES.map((s) => (
-              <a
-                key={s.id}
-                href={`#${s.id}`}
-                className="rounded-full border border-line bg-surface px-3 py-1.5 text-ink-muted hover:text-accent-blue hover:border-accent-blue/40 transition-all"
-              >
-                {s.badge}
-              </a>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      {/* =========================================================
-          2. SERVICE DEEP-DIVES
-          ========================================================= */}
-      <section className="py-16 lg:py-20 bg-surface-deep">
-        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 space-y-8">
-          {SERVICES.map((service, index) => {
-            const Icon = service.icon;
-            const reversed = index % 2 === 1;
-            return (
-              <article
-                key={service.id}
-                id={service.id}
-                className="scroll-mt-24 grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center rounded-2xl border border-line bg-surface p-6 sm:p-8 lg:p-10 shadow-[0_1px_2px_rgba(15,23,42,0.05)] hover:shadow-[0_14px_36px_-14px_rgba(15,23,42,0.18)] transition-shadow"
-              >
-                {/* ---- Content column ---- */}
-                <div className={`lg:col-span-7 space-y-5 ${reversed ? 'lg:order-2' : ''}`}>
-                  <div className="flex items-center gap-3">
-                    <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-accent-blue/10 border border-accent-blue/30 text-accent-blue">
-                      <Icon className="h-5 w-5" />
-                    </div>
-                    <span className="text-[10px] font-bold uppercase tracking-[0.18em] text-accent-cyan rounded-full border border-accent-cyan/30 bg-accent-cyan/5 px-2.5 py-1">
-                      {service.badge}
+                <div className="mt-5 flex flex-wrap gap-x-5 gap-y-2 text-xs text-ink-muted">
+                  {['AI interviews', 'Live coding', 'Aptitude tests', 'PDF dossier'].map((item) => (
+                    <span key={item} className="inline-flex items-center gap-1.5 font-medium">
+                      <Check className="h-3.5 w-3.5 text-accent-emerald" aria-hidden="true" />
+                      {item}
                     </span>
-                  </div>
-
-                  <h2 className="text-2xl sm:text-3xl font-black text-ink tracking-tight leading-tight">
-                    {service.title}
-                  </h2>
-                  <p className="text-sm sm:text-base font-semibold text-accent-blue">{service.tagline}</p>
-                  <p className="text-sm text-ink-muted leading-relaxed">{service.description}</p>
-
-                  <ul className="space-y-2.5 pt-1">
-                    {service.features.map((feat, i) => (
-                      <li key={i} className="flex items-start gap-2.5 text-xs sm:text-sm text-ink-muted">
-                        <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-accent-emerald" />
-                        <span>{feat}</span>
-                      </li>
-                    ))}
-                  </ul>
-
-                  <div className="pt-2 flex flex-wrap items-center gap-x-4 gap-y-2">
-                    <Link
-                      href={service.linkHref}
-                      className="inline-flex items-center gap-2 text-sm font-bold text-accent-blue hover:underline underline-offset-4"
-                    >
-                      {service.linkText}
-                      <ArrowRight className="h-4 w-4" />
-                    </Link>
-                    {service.externalNote && (
-                      <span className="text-[10px] font-mono uppercase tracking-wider text-ink-faint">
-                        {service.externalNote}
-                      </span>
-                    )}
-                    {service.publicLinkHref && service.publicLinkText && (
-                      <Link
-                        href={service.publicLinkHref}
-                        className="text-xs font-semibold text-ink-muted hover:text-accent-blue hover:underline underline-offset-4"
-                      >
-                        {service.publicLinkText}
-                      </Link>
-                    )}
-                    {service.publicLinkNote && (
-                      <span className="text-[10px] font-mono uppercase tracking-wider text-ink-faint">
-                        {service.publicLinkNote}
-                      </span>
-                    )}
-                  </div>
+                  ))}
                 </div>
+              </div>
 
-                {/* ---- Metric panel column ---- */}
-                <div className={`lg:col-span-5 ${reversed ? 'lg:order-1' : ''}`}>
-                  <div className="rounded-2xl border border-line bg-surface-deep p-5 sm:p-6 shadow-inner space-y-3">
-                    <div className="flex items-center justify-between border-b border-line pb-3">
-                      <span className="text-[11px] font-bold uppercase tracking-wider text-accent-cyan">{service.badge}</span>
-                      <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-accent-emerald">
-                        <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" /> Production
-                      </span>
+              <div className="lg:col-span-6">
+                <HeroPreview />
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* =========================================================
+            2. FACT STRIP
+            ========================================================= */}
+        <section className="border-b border-line bg-canvas py-6">
+          <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+            <ul className="grid grid-cols-2 gap-4 lg:grid-cols-4 lg:gap-6">
+              {SPECS.map(({ icon: IconComponent, label, detail }) => (
+                <li key={label} className="flex items-start gap-3">
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-line bg-surface text-accent-blue">
+                    <IconComponent className="h-4 w-4" aria-hidden="true" />
+                  </span>
+                  <div>
+                    <p className="text-xs font-bold text-ink sm:text-sm">{label}</p>
+                    <p className="text-[11px] text-ink-muted sm:text-xs">{detail}</p>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </section>
+
+        {/* =========================================================
+            3. STICKY SECTION NAV
+            ========================================================= */}
+        <div className="sticky top-16 z-40 border-b border-line bg-surface/95 backdrop-blur-md sm:top-[72px]">
+          <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+            <nav
+              aria-label="Services on this page"
+              className="grid grid-cols-4 gap-0.5 py-1.5 sm:-mx-1 sm:flex sm:gap-1 sm:overflow-x-auto sm:py-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+            >
+              {SERVICES.map((service, index) => (
+                <a
+                  key={service.id}
+                  href={`#${service.id}`}
+                  className="flex min-h-10 flex-col items-center justify-center gap-0.5 rounded-md px-1 py-1.5 text-[11px] font-semibold text-ink-muted transition-colors hover:bg-surface-2 hover:text-ink sm:min-h-0 sm:flex-row sm:gap-2 sm:px-3 sm:py-2 sm:text-xs"
+                >
+                  <span className="font-mono text-[9px] text-ink-faint sm:text-[10px]">
+                    {String(index + 1).padStart(2, '0')}
+                  </span>
+                  {service.short}
+                </a>
+              ))}
+            </nav>
+          </div>
+        </div>
+
+        {/* =========================================================
+            4. SERVICE SECTIONS
+            ========================================================= */}
+        <section className="border-b border-line bg-canvas pb-2 pt-10 sm:pt-12">
+          <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+            <div className="flex flex-col justify-between gap-4 border-b border-line pb-6 md:flex-row md:items-end">
+              <div>
+                <span className="text-sm font-semibold text-accent-blue">Platform</span>
+                <h2 className="mt-2 text-3xl font-black tracking-tight text-ink sm:text-4xl">
+                  Seven services on one platform
+                </h2>
+              </div>
+              <p className="max-w-md text-sm leading-6 text-ink-muted">
+                Interview, coding, aptitude, practice, integrity, dossiers and rubrics. Each service keeps its own record
+                while reading from the same candidate profile.
+              </p>
+            </div>
+
+            {SERVICES.map((service, index) => {
+              const Visual = VISUALS[index];
+              const reverse = index % 2 === 1;
+
+              return (
+                <article
+                  key={service.id}
+                  id={service.id}
+                  className="scroll-mt-32 grid gap-6 border-b border-line py-9 last:border-b-0 lg:grid-cols-12 lg:items-center lg:gap-12 lg:py-12"
+                >
+                  <div className={`lg:col-span-5 ${reverse ? 'lg:order-2' : ''}`}>
+                    <div className="flex items-center gap-2 font-mono text-[11px] uppercase tracking-[0.14em] text-ink-faint">
+                      <span>{String(index + 1).padStart(2, '0')}</span>
+                      <span aria-hidden="true" className="h-px w-5 bg-line-strong" />
+                      <span>{service.short}</span>
                     </div>
 
-                    <div className="font-mono text-xs">
-                      {service.metrics.map((m) => (
-                        <div
-                          key={m.label}
-                          className="flex items-center justify-between gap-4 border-b border-line/60 px-2 py-3 last:border-b-0"
-                        >
-                          <span className="text-ink-muted">{m.label}</span>
-                          <span className={m.emphasis ? 'text-accent-cyan font-bold' : 'text-ink font-semibold'}>
-                            {m.value}
-                          </span>
-                        </div>
+                    <h3 className="mt-3 text-xl font-bold tracking-tight text-ink sm:text-2xl">{service.title}</h3>
+
+                    <p className="mt-2 max-w-prose text-sm leading-relaxed text-ink-muted">{service.description}</p>
+
+                    <ul className="mt-4 grid gap-x-6 gap-y-2 sm:grid-cols-2">
+                      {service.features.map((feature) => (
+                        <li key={feature} className="flex items-start gap-2 text-xs leading-relaxed text-ink-muted">
+                          <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent-emerald" aria-hidden="true" />
+                          <span>{feature}</span>
+                        </li>
                       ))}
+                    </ul>
+
+                    <div className="mt-5 flex flex-wrap items-center gap-x-5 gap-y-2">
+                      <Link
+                        href={service.linkHref}
+                        className="group inline-flex items-center gap-1.5 text-sm font-semibold text-accent-blue underline-offset-4 hover:underline"
+                      >
+                        {service.linkText}
+                        <ArrowRight
+                          className="h-4 w-4 transition-transform group-hover:translate-x-0.5"
+                          aria-hidden="true"
+                        />
+                      </Link>
+                      {service.externalNote && (
+                        <span className="text-[11px] text-ink-faint">{service.externalNote}</span>
+                      )}
                     </div>
 
-                    <Link
-                      href="/register"
-                      className="mt-2 flex w-full items-center justify-center gap-2 rounded-xl bg-accent-blue px-4 py-3 text-xs font-bold text-on-brand hover:bg-accent-blue-hover transition-all"
-                    >
-                      <Rocket className="h-4 w-4" />
-                      Launch Interactive Trial
-                    </Link>
+                    {service.publicLinkHref && service.publicLinkText && (
+                      <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-line pt-3">
+                        <span className="text-[11px] text-ink-faint">For hiring teams</span>
+                        <Link
+                          href={service.publicLinkHref}
+                          className="text-xs font-semibold text-ink-muted underline-offset-4 hover:text-accent-blue hover:underline"
+                        >
+                          {service.publicLinkText}
+                        </Link>
+                        {service.publicLinkNote && (
+                          <span className="font-mono text-[10px] text-ink-faint">{service.publicLinkNote}</span>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  <div
+                    className={`lg:col-span-7 ${reverse ? 'lg:order-1' : ''}`}
+                    aria-hidden="true"
+                  >
+                    <Visual />
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* =========================================================
+            5. WHO IT IS FOR
+            ========================================================= */}
+        <section className="border-b border-line bg-surface py-10 sm:py-12">
+          <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+            <div className="flex flex-col justify-between gap-4 md:flex-row md:items-end">
+              <div>
+                <span className="text-sm font-semibold text-accent-blue">Who it is for</span>
+                <h2 className="mt-2 max-w-2xl text-3xl font-black tracking-tight text-ink sm:text-4xl">
+                  Built for both sides of the assessment
+                </h2>
+              </div>
+              <p className="max-w-md text-sm leading-6 text-ink-muted">
+                The same questions, rubric and evidence trail serve candidates preparing for a loop and teams running
+                one.
+              </p>
+            </div>
+
+            <div className="mt-6 grid gap-4 lg:grid-cols-2">
+              <div className="flex flex-col rounded-xl border border-line bg-canvas p-5">
+                <div className="flex items-center gap-3">
+                  <span className="flex h-10 w-10 items-center justify-center rounded-xl border border-line bg-surface text-accent-blue">
+                    <UserCheck className="h-5 w-5" aria-hidden="true" />
+                  </span>
+                  <div>
+                    <p className="text-xs font-semibold text-accent-blue">For candidates</p>
+                    <h3 className="text-lg font-bold text-ink">Practise the real format</h3>
                   </div>
                 </div>
-              </article>
-            );
-          })}
-        </div>
-      </section>
+                <p className="mt-3 text-sm leading-relaxed text-ink-muted">
+                  Spoken questions, live coding, timed aptitude tests and a scorecard at the end. Rehearse against the
+                  same competency structure hiring teams screen with.
+                </p>
+                <ul className="mt-4 grid gap-2 sm:grid-cols-2">
+                  {['Practice interviews', 'Timed aptitude tests', 'Turn-by-turn feedback', 'Credit-based pricing'].map(
+                    (item) => (
+                      <li key={item} className="flex items-center gap-2 text-xs text-ink-muted">
+                        <Check className="h-3.5 w-3.5 text-accent-emerald" aria-hidden="true" />
+                        {item}
+                      </li>
+                    )
+                  )}
+                </ul>
+                <Link
+                  href="/candidate/dashboard"
+                  className="group mt-5 inline-flex items-center gap-1.5 text-sm font-semibold text-accent-blue hover:underline"
+                >
+                  Go to the candidate portal
+                  <ArrowUpRight
+                    className="h-4 w-4 transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5"
+                    aria-hidden="true"
+                  />
+                </Link>
+              </div>
 
-      {/* =========================================================
-          3. ECOSYSTEM / ATS INTEGRATIONS
-          ========================================================= */}
-      <section className="border-t border-line bg-surface px-5 py-16 sm:px-8 lg:px-10">
-        <div className="mx-auto max-w-6xl text-center space-y-6">
-          <span className="kicker">Ecosystem Integrations</span>
-          <h2 className="text-2xl sm:text-3xl font-black text-ink tracking-tight">
-            Plugs into your existing hiring stack
-          </h2>
-          <p className="mx-auto max-w-2xl text-sm text-ink-muted">
-            Sync interview invitations, scorecards and final verdicts back into your applicant tracking system via
-            one-click webhooks — and trigger downstream actions on score-threshold breaches.
-          </p>
+              <div className="flex flex-col rounded-xl border border-line bg-canvas p-5">
+                <div className="flex items-center gap-3">
+                  <span className="flex h-10 w-10 items-center justify-center rounded-xl border border-line bg-surface text-accent-blue">
+                    <Users className="h-5 w-5" aria-hidden="true" />
+                  </span>
+                  <div>
+                    <p className="text-xs font-semibold text-accent-blue">For hiring teams</p>
+                    <h3 className="text-lg font-bold text-ink">Run a consistent screen</h3>
+                  </div>
+                </div>
+                <p className="mt-3 text-sm leading-relaxed text-ink-muted">
+                  Create a job, invite candidates, set the rubric and review reports with integrity counters attached.
+                  Run aptitude tracks alongside the interview. No scheduling hand-offs between interviewers.
+                </p>
+                <ul className="mt-4 grid gap-2 sm:grid-cols-2">
+                  {['Job campaigns', 'Candidate dossiers', 'ATS sync', 'Role permissions'].map((item) => (
+                    <li key={item} className="flex items-center gap-2 text-xs text-ink-muted">
+                      <Check className="h-3.5 w-3.5 text-accent-emerald" aria-hidden="true" />
+                      {item}
+                    </li>
+                  ))}
+                </ul>
+                <Link
+                  href="/recruiter/dashboard"
+                  className="group mt-5 inline-flex items-center gap-1.5 text-sm font-semibold text-accent-blue hover:underline"
+                >
+                  Go to the recruiter portal
+                  <ArrowUpRight
+                    className="h-4 w-4 transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5"
+                    aria-hidden="true"
+                  />
+                </Link>
+              </div>
+            </div>
+          </div>
+        </section>
 
-          <div className="flex flex-wrap justify-center gap-3 pt-2">
-            {ECOSYSTEM.map((ats) => (
-              <span
-                key={ats}
-                className="inline-flex items-center gap-2 rounded-xl border border-line bg-surface-deep px-5 py-2.5 text-xs font-bold text-ink shadow-xs"
+        {/* =========================================================
+            6. INTEGRATIONS
+            ========================================================= */}
+        <section className="border-b border-line bg-canvas py-10 sm:py-12">
+          <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+            <div className="grid gap-8 lg:grid-cols-12 lg:gap-12">
+              <div className="lg:col-span-5">
+                <span className="text-sm font-semibold text-accent-blue">Integrations</span>
+                <h2 className="mt-2 text-3xl font-black tracking-tight text-ink sm:text-4xl">
+                  Keep the stack you already use
+                </h2>
+                <p className="mt-3 max-w-md text-sm leading-relaxed text-ink-muted">
+                  Invites, status updates and finished scorecards can sync back to your applicant tracking system. If
+                  yours is not on the list, CSV import and a webhook cover it.
+                </p>
+                <Link
+                  href="/recruiter/integrations"
+                  className="group mt-4 inline-flex items-center gap-1.5 text-sm font-semibold text-accent-blue hover:underline"
+                >
+                  See integration settings
+                  <ArrowRight
+                    className="h-4 w-4 transition-transform group-hover:translate-x-0.5"
+                    aria-hidden="true"
+                  />
+                </Link>
+                <p className="mt-1 text-[11px] text-ink-faint">Recruiter sign-in required</p>
+              </div>
+
+              <dl className="lg:col-span-7">
+                {INTEGRATIONS.map(({ label, icon: IconComponent, items, note }) => (
+                  <div
+                    key={label}
+                    className="grid gap-2 border-b border-line py-4 last:border-b-0 sm:grid-cols-[10rem_minmax(0,1fr)] sm:gap-5"
+                  >
+                    <dt className="flex items-center gap-2 text-xs font-semibold text-ink">
+                      <IconComponent className="h-4 w-4 text-accent-blue" aria-hidden="true" />
+                      {label}
+                    </dt>
+                    <dd>
+                      <div className="flex flex-wrap gap-1.5">
+                        {items.map((item) => (
+                          <span
+                            key={item}
+                            className="rounded-md border border-line bg-surface px-2.5 py-1 text-xs font-medium text-ink"
+                          >
+                            {item}
+                          </span>
+                        ))}
+                      </div>
+                      <p className="mt-2 text-[11px] text-ink-muted">{note}</p>
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            </div>
+          </div>
+        </section>
+
+        {/* Public FAQ anchor: /services stays reachable for signed-out visitors,
+            unlike the landing page that signed-in users are redirected away from. */}
+        <FaqSection />
+
+        {/* =========================================================
+            7. FINAL CTA
+            ========================================================= */}
+        <section className="border-b border-inverse-line bg-inverse-canvas py-10 text-center text-white sm:py-12">
+          <div className="mx-auto max-w-3xl px-4 sm:px-6 lg:px-8">
+            <h2 className="text-balance text-3xl font-black sm:text-4xl">Assess your next engineer end to end</h2>
+            <p className="mx-auto mt-3 max-w-2xl text-balance text-sm leading-6 text-inverse-ink-muted">
+              Interview, coding, system design, aptitude and practice on one platform. No card required to start.
+            </p>
+            <div className="mt-6 flex flex-col justify-center gap-3 sm:flex-row">
+              <Link
+                href="/register"
+                className="rounded-lg border border-transparent bg-accent-blue px-7 py-3.5 text-sm font-bold text-on-brand transition-colors hover:bg-accent-blue-hover"
               >
-                <Webhook className="h-4 w-4 text-accent-cyan" />
-                {ats}
-              </span>
-            ))}
+                Start a free assessment
+              </Link>
+              <Link
+                href="/contact"
+                className="rounded-lg border border-inverse-line-strong bg-inverse-surface px-7 py-3.5 text-sm font-semibold text-inverse-ink transition-colors hover:bg-inverse-surface-2"
+              >
+                Talk to sales
+              </Link>
+            </div>
+            <div className="mt-5 flex flex-wrap justify-center gap-x-5 gap-y-2 text-[11px] text-inverse-ink-faint">
+              {['Free to start', 'Browser only', 'PDF and ATS export'].map((item) => (
+                <span key={item} className="inline-flex items-center gap-1.5">
+                  <Check className="h-3.5 w-3.5 text-inverse-emerald" aria-hidden="true" />
+                  {item}
+                </span>
+              ))}
+            </div>
           </div>
-        </div>
-      </section>
-
-      {/* Public FAQ anchor: /services stays reachable for signed-out visitors,
-          unlike the landing page that signed-in users are redirected away from. */}
-      <FaqSection />
-
-      {/* =========================================================
-          4. FINAL CTA
-          ========================================================= */}
-      <section className="relative overflow-hidden border-b border-line bg-gradient-to-r from-inverse-surface via-inverse-canvas to-inverse-surface px-5 py-16 text-center text-white sm:px-8 lg:px-10">
-        <div className="sakshaat-grid" />
-        <div aria-hidden className="absolute inset-0 bg-radial from-cyan-500/15 via-transparent to-transparent anim-drift-a pointer-events-none" />
-        <div className="relative mx-auto max-w-2xl space-y-4">
-          <span className="text-xs font-bold uppercase tracking-[0.2em] text-inverse-cyan">Progeni Atlas</span>
-          <h2 className="text-3xl font-black sm:text-4xl">Run every technical interview from one link</h2>
-          <p className="mx-auto max-w-md text-sm leading-6 text-inverse-ink-muted">
-            Create your workspace in under a minute and send your first interview invite today.
-          </p>
-          <div className="pt-2 flex flex-col justify-center gap-3 sm:flex-row">
-            <Link
-              href="/register"
-              className="sheen-sweeper rounded-xl bg-gradient-to-r from-sky-700 to-indigo-600 px-7 py-3 text-sm font-bold text-white shadow-lg shadow-cyan-500/25 hover:brightness-110 transition-all"
-            >
-              Get Started Free
-            </Link>
-            <Link
-              href="/contact"
-              className="rounded-xl border border-inverse-line-strong bg-inverse-surface-2/80 px-7 py-3 text-sm font-semibold text-inverse-ink hover:bg-inverse-surface-2 transition"
-            >
-              Talk to Sales
-            </Link>
-          </div>
-        </div>
-      </section>
+        </section>
+      </main>
 
       <Footer />
-    </main>
+    </>
   );
 }

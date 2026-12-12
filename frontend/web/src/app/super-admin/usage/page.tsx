@@ -24,7 +24,7 @@ import {
   StatSkeleton,
 } from '@/components/super-admin/ui';
 import { Skeleton, SkeletonStatCards, SkeletonTable } from '@/components/ui';
-import { formatNumber, saFetch, type UsageAnalytics } from '@/lib/super-admin';
+import { formatIstSchedule, formatNumber, saFetch, type UsageAnalytics } from '@/lib/super-admin';
 
 interface AptitudeBankStats {
   staticSeed: number;
@@ -32,6 +32,8 @@ interface AptitudeBankStats {
   total: number;
   target: number;
   parameterizedFamilies: number;
+  scheduleHoursIst?: number[];
+  reusePolicy?: { maxItemExposure: number; minDaysBetweenRepeats: number; minPapersBetweenRepeats: number };
   usage: { totalUsageEvents?: number; uniqueItemsServed?: number; uniqueUsersPracticed?: number };
   generatedBySection: { section: string; n: number }[];
   generatedByDifficulty: { difficulty: string; n: number }[];
@@ -270,7 +272,11 @@ export default function SuperAdminUsagePage() {
                       />
                     </div>
                     <p className="mt-1.5 text-[10px] leading-relaxed text-ink-faint">
-                      Daily 05:00 AM IST auto-batch runs if the admin misses one; generation pauses permanently at 2000 banked items. Solver-verified items only.
+                      Daily {formatIstSchedule(bank.scheduleHoursIst)} auto-batch runs if the admin misses one; generation pauses permanently at 2000 banked items. Solver-verified items only.
+                    </p>
+                    <p className="mt-1 text-[10px] leading-relaxed text-ink-faint">
+                      Reuse policy: max {bank.reusePolicy?.maxItemExposure ?? 2} exposures per item · a repeat needs{' '}
+                      {bank.reusePolicy?.minDaysBetweenRepeats ?? 10} days or {bank.reusePolicy?.minPapersBetweenRepeats ?? 10} papers gap.
                     </p>
                   </div>
 
@@ -295,7 +301,7 @@ export default function SuperAdminUsagePage() {
                   <div className="rounded-xl border border-line bg-surface-2 p-3 text-[10px] leading-relaxed text-ink-muted">
                     {bank.settings?.lastResult
                       ? `Last batch ${bank.settings.lastRunDate ?? ''}: ${bank.settings.lastResult.accepted ?? 0} accepted / ${bank.settings.lastResult.rejected ?? 0} rejected · ${bank.settings.lastResult.at ? new Date(bank.settings.lastResult.at).toLocaleString() : ''}`
-                      : 'No batch generated yet — auto-run at 5:00 AM IST or trigger one manually below.'}
+                      : `No batch generated yet — auto-run at ${formatIstSchedule(bank.scheduleHoursIst)} or trigger one manually below.`}
                     {bank.settings?.lastFailureDate && (
                       <span className="mt-1 block text-accent-amber">Last failure {bank.settings.lastFailureDate} — auto-retry is suppressed until the next day.</span>
                     )}

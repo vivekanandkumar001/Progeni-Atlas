@@ -15,7 +15,7 @@ const notFound = readSrc('app/not-found.tsx');
 const career = readSrc('app/career/page.tsx');
 const onboarding = readSrc('app/candidate/onboarding/page.tsx');
 const roomPage = readSrc('app/candidate/interview/[id]/room/page.tsx');
-const interviewerSpeech = readSrc('lib/hooks/useInterviewerSpeech.ts');
+const interviewerSpeech = readSrc('lib/interview/hooks/useInterviewerSpeech.ts');
 const brandLogo = readSrc('components/common/BrandLogo.tsx');
 
 test('pricing Buy CTAs open checkout with the selected pack and use plain copy', () => {

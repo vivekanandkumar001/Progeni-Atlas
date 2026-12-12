@@ -1,418 +1,560 @@
 'use client';
 
-import React, { useState } from 'react';
+import React from 'react';
 import Link from 'next/link';
 import { Navbar } from '@/components/Navbar';
 import { Footer } from '@/components/Footer';
+import { ArrowRight, ArrowUpRight, Brain, Check, ClipboardList, FileText, Layers, ShieldCheck, Terminal, Video, Webhook } from 'lucide-react';
 import {
-  Video,
-  Play,
-  CheckCircle2,
-  Cpu,
-  TrendingUp,
-  Award,
-  Users,
-  Compass,
-  Sparkles,
-  ShieldCheck,
-  Star,
-  Clock,
-  Terminal,
-  Database,
-  Layers,
-  Code2 } from 'lucide-react';
+  CodeTabVisual,
+  InterviewTabVisual,
+  ReportTabVisual,
+  WhiteboardTabVisual,
+} from '@/components/portfolio/PortfolioVisuals';
+
+const SPECS = [
+  { icon: Video, label: 'Video interview', detail: 'Spoken follow-ups and audio replay' },
+  { icon: Terminal, label: 'Python 3 · JavaScript', detail: 'Sandboxed unit tests' },
+  { icon: FileText, label: 'PDF dossier', detail: 'Evidence-linked scorecard' },
+  { icon: Layers, label: 'ATS and webhooks', detail: 'Greenhouse, Workday, Lever, Ashby' },
+];
+
+const SECTION_LINKS = [
+  { href: '#platform', label: 'Platform overview', short: 'Platform' },
+  { href: '#showcase', label: 'Session artifacts', short: 'Artifacts' },
+  { href: '#scoring', label: 'How scoring works', short: 'Scoring' },
+  { href: '#tracks', label: 'Engineering tracks', short: 'Tracks' },
+];
+
+const SUITE = [
+  {
+    icon: Video,
+    title: 'Video interviews',
+    detail: 'Spoken follow-ups built from the résumé, job description and target level.',
+  },
+  {
+    icon: Terminal,
+    title: 'Live coding',
+    detail: 'Python 3 and JavaScript in the browser, with sandboxed unit tests.',
+  },
+  {
+    icon: Layers,
+    title: 'System design',
+    detail: 'An architecture whiteboard that saves snapshots with the session.',
+  },
+  {
+    icon: Brain,
+    title: 'Aptitude & reasoning',
+    detail: 'Timed assessment tracks with their own scorecards.',
+  },
+  {
+    icon: ClipboardList,
+    title: 'Practice drills',
+    detail: 'Rehearsal across system design, DSA, databases and behavioral rounds.',
+  },
+  {
+    icon: ShieldCheck,
+    title: 'Integrity checks',
+    detail: 'Tab, fullscreen and paste counters that are disclosed to the candidate.',
+  },
+  {
+    icon: FileText,
+    title: 'Scorecards & rubrics',
+    detail: 'Evidence-linked dossiers with configurable weights and level anchors.',
+  },
+  {
+    icon: Webhook,
+    title: 'ATS & webhooks',
+    detail: 'Send invites, status updates and finished reports into the tools you use.',
+  },
+];
+
+
+const SESSION_RECORDS = [
+  'Transcript and audio replay',
+  'Keystroke code timeline',
+  'Whiteboard snapshots',
+  'Disclosed integrity counters',
+];
+
+const EVIDENCE_TRAIL = [
+  {
+    label: 'Transcript turn',
+    text: '“Reads check Redis first, then fall back to Postgres.”',
+  },
+  {
+    label: 'Evidence note',
+    text: 'Explains the cache boundary and the fallback path.',
+  },
+  {
+    label: 'Competency score',
+    text: 'System architecture · 3.9 / 5',
+  },
+];
+
+const TRACKS = [
+  {
+    category: 'System design',
+    drill: 'Distributed rate limiting with Redis and a sliding window',
+    level: 'Intermediate',
+    minutes: 10,
+  },
+  {
+    category: 'Data structures & algorithms',
+    drill: 'LRU cache with a doubly linked list and hash map',
+    level: 'Intermediate',
+    minutes: 10,
+  },
+  {
+    category: 'Distributed systems',
+    drill: 'Kafka sticky partitioning and consumer rebalances',
+    level: 'Advanced',
+    minutes: 10,
+  },
+  {
+    category: 'Database internals',
+    drill: 'MongoDB compound indexing and aggregation pipelines',
+    level: 'Intermediate',
+    minutes: 10,
+  },
+  {
+    category: 'Behavioral & leadership',
+    drill: 'Architectural disagreement and stakeholder alignment',
+    level: 'Beginner',
+    minutes: 5,
+  },
+];
 
 export default function PortfolioPage() {
-  const [activeTab, setActiveTab] = useState<'interview' | 'code' | 'dossier'>('interview');
-
-  const engineeringTracks = [
-    {
-      domain: 'Backend & Systems',
-      level: 'Senior & Staff Level',
-      headline: 'Distributed Systems, Concurrency & High-Throughput APIs',
-      focus: 'High Scale & Low Latency',
-      topics: [
-        { label: 'Cache Stampede', value: 'Redis / Lease' },
-        { label: 'Consistency', value: 'Raft / Paxos' },
-        { label: 'Throughput', value: 'gRPC / Kafka' },
-      ],
-      description:
-        'Tests candidate depth on data consistency, partitioning strategies, rate-limiting algorithms, and fault-tolerant failovers.',
-      trackCode: 'BACKEND_SYS_L5',
-    },
-    {
-      domain: 'Algorithms & Data Structures',
-      level: 'Mid to Senior SWE',
-      headline: 'Optimal Time-Complexity, Graph Traversals & Monotonic Queues',
-      focus: 'Algorithmic Rigor',
-      topics: [
-        { label: 'Sliding Windows', value: 'O(N) Amortized' },
-        { label: 'Graph BFS/DFS', value: 'Topological Sort' },
-        { label: 'Dynamic Prog', value: 'State Transitions' },
-      ],
-      description:
-        'Live in-browser compilation with automated unit tests across hidden edge cases, memory bounds, and computational complexity.',
-      trackCode: 'ALGO_DSA_L4',
-    },
-    {
-      domain: 'Full-Stack Web Architecture',
-      level: 'Frontend & Full-Stack',
-      headline: 'Modern React/Next.js, State Machines & Secure Auth Flows',
-      focus: 'Production Readiness',
-      topics: [
-        { label: 'Rendering', value: 'SSR / Hydration' },
-        { label: 'State Flow', value: 'Optimistic UI' },
-        { label: 'Security', value: 'JWT / CSRF Guard' },
-      ],
-      description:
-        'Evaluates component lifecycle ergonomics, web performance metrics (LCP/INP), API error handling, and robust typing.',
-      trackCode: 'FULLSTACK_L4',
-    },
-  ];
-
   return (
-    <main className="min-h-screen bg-canvas text-ink flex flex-col selection:bg-cyan-500/20">
+    <>
       <Navbar />
 
-      {/* Hero Section */}
-      <section className="relative overflow-hidden border-b border-line bg-gradient-to-b from-surface via-surface to-surface-deep py-20 lg:py-28">
-        <div className="absolute inset-0 bg-grid-pattern opacity-40 pointer-events-none" />
-        <div className="absolute top-10 right-1/4 w-[500px] h-[350px] bg-cyan-500/10 rounded-full blur-3xl pointer-events-none" />
+      <main className="min-h-screen bg-canvas text-ink selection:bg-accent-blue/20">
+        {/* =========================================================
+            1. HERO
+            ========================================================= */}
+        <section className="relative overflow-hidden border-b border-line bg-surface py-10 sm:py-14">
+          <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-grid-pattern opacity-30" />
 
-        <div className="relative max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 text-center space-y-6">
-          <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full border border-blue-500/30 bg-blue-500/5 text-accent-blue text-xs font-bold uppercase tracking-wider">
-            <Sparkles className="w-3.5 h-3.5" />
-            Interactive Platform Showcase
-          </div>
+          <div className="relative mx-auto max-w-3xl px-4 text-center sm:px-6 lg:px-8">
+            <span className="text-sm font-semibold text-accent-blue">Platform tour</span>
 
-          <h1 className="text-4xl sm:text-5xl lg:text-6xl font-black text-ink tracking-tight leading-[1.1]">
-            Next-Gen Architecture.{' '}
-            <span className="text-accent-blue">
-              Zero Friction.
-            </span>
-          </h1>
+            <h1 className="mx-auto mt-3 max-w-2xl text-balance text-[2rem] font-black leading-[1.08] tracking-tight text-ink sm:text-5xl">
+              Inside a Progeni assessment
+            </h1>
 
-          <p className="max-w-3xl mx-auto text-base sm:text-lg text-ink-muted leading-relaxed">
-            Explore the live Progeni Atlas interview suite: real-time conversational AI, integrated multi-language Monaco coding workspace, and comprehensive rubric reporting.
-          </p>
-
-          <div className="pt-4 flex flex-wrap justify-center gap-4">
-            <Link
-              href="/candidate/practice"
-              prefetch={false}
-              className="inline-flex items-center gap-2 rounded-xl bg-accent-blue hover:bg-accent-blue-hover px-6 py-3.5 text-sm font-bold text-on-brand shadow-lg shadow-blue-500/20 transition-all"
-            >
-              Launch Practice Drills </Link>
-            <Link
-              href="#tracks"
-              className="inline-flex items-center gap-2 rounded-xl border border-line-strong bg-surface px-6 py-3.5 text-sm font-semibold text-ink hover:bg-surface-2 transition-all"
-            >
-              Explore Engineering Tracks
-            </Link>
-          </div>
-        </div>
-      </section>
-
-      {/* Interactive Platform Tour (#showcase & #demo) */}
-      <section id="showcase" className="py-20 border-b border-line bg-surface scroll-mt-20">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="text-center max-w-3xl mx-auto mb-10 space-y-3">
-            <span className="text-xs font-bold text-accent-cyan uppercase tracking-wider block">
-              INTERACTIVE PREVIEW
-            </span>
-            <h2 className="text-3xl sm:text-4xl font-black text-ink tracking-tight">
-              Experience the Progeni Atlas Suite
-            </h2>
-            <p className="text-sm text-ink-muted">
-              Select a module below to inspect the live interview components in action.
+            <p className="mx-auto mt-4 max-w-2xl text-pretty text-sm leading-relaxed text-ink-muted sm:text-base">
+              Run the interview, coding task and system design in one session, then review a scored dossier where every
+              rating links back to what the candidate said, wrote or counted. Aptitude tests and practice drills sit on
+              the same platform, each with its own scorecard.
             </p>
-          </div>
 
-          {/* Tab Selector */}
-          <div className="flex justify-center gap-2 sm:gap-3 mb-10 flex-wrap">
-            <button
-              type="button"
-              onClick={() => setActiveTab('interview')}
-              className={`px-5 py-2.5 rounded-full text-xs sm:text-sm font-bold transition-all cursor-pointer flex items-center gap-2 ${
-                activeTab === 'interview'
-                  ? 'bg-accent-blue text-on-brand shadow-md'
-                  : 'bg-surface-2 text-ink-muted hover:bg-surface-3'
-              }`}
-            >
-              <Video className="w-4 h-4" />
-              1. Two-Way AI Video Interviewer
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('code')}
-              className={`px-5 py-2.5 rounded-full text-xs sm:text-sm font-bold transition-all cursor-pointer flex items-center gap-2 ${
-                activeTab === 'code'
-                  ? 'bg-accent-blue text-on-brand shadow-md'
-                  : 'bg-surface-2 text-ink-muted hover:bg-surface-3'
-              }`}
-            >
-              <Terminal className="w-4 h-4" />
-              2. Live Code Execution &amp; Whiteboard
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('dossier')}
-              className={`px-5 py-2.5 rounded-full text-xs sm:text-sm font-bold transition-all cursor-pointer flex items-center gap-2 ${
-                activeTab === 'dossier'
-                  ? 'bg-accent-blue text-on-brand shadow-md'
-                  : 'bg-surface-2 text-ink-muted hover:bg-surface-3'
-              }`}
-            >
-              <Award className="w-4 h-4" />
-              3. Objective Rubric &amp; Feedback Report
-            </button>
-          </div>
-
-          {/* Interactive Mockup Container */}
-          <div id="demo" className="rounded-xl border border-line bg-surface-deep shadow-2xl p-6 sm:p-10 scroll-mt-24">
-            {activeTab === 'interview' && (
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 items-center animate-fadeIn">
-                <div className="space-y-5">
-                  <span className="text-[11px] font-bold text-accent-cyan uppercase tracking-wider px-2.5 py-1 rounded-full bg-cyan-500/10 border border-cyan-500/20">
-                    Live Video Session Mode
-                  </span>
-                  <h3 className="text-2xl font-black text-ink">
-                    Adaptive AI Persona with Voice Activity Detection
-                  </h3>
-                  <p className="text-sm text-ink-muted leading-relaxed">
-                    The AI interviewer listens to candidate verbal explanations, evaluates conceptual clarity, and dynamically probes follow-up tradeoffs.
-                  </p>
-                  <div className="p-4 rounded-2xl bg-surface space-y-2">
-                    <p className="text-xs font-mono text-accent-cyan font-bold">Sample Interviewer Question:</p>
-                    <p className="text-sm text-ink italic">
-                      &quot;You mentioned using Redis for cache invalidation. How would you handle cache stampede if 50,000 requests hit simultaneously on an expired key?&quot;
-                    </p>
-                  </div>
-                  <Link
-                    href="/candidate/practice"
-                    prefetch={false}
-                    className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-accent-blue text-on-brand font-bold text-xs shadow-md hover:bg-accent-blue-hover transition-all"
-                  >
-                    Try This Drill Live </Link>
-                </div>
-
-                <div className="rounded-2xl border border-line-strong bg-inset p-4 space-y-4 shadow-lg">
-                  <div className="flex items-center justify-between text-xs pb-3 border-b border-line">
-                    <span className="flex items-center gap-2 text-accent-emerald font-bold">
-                      <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse" />
-                      Live Session Active
-                    </span>
-                    <span className="font-mono text-ink-muted">Question 3 of 7</span>
-                  </div>
-                  <div className="h-56 sm:h-64 rounded-xl bg-inverse-surface-2 relative overflow-hidden flex flex-col items-center justify-center text-white space-y-3">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src="/avatars/interviewer_female.jpg"
-                      alt="Sarah Chen — AI Interviewer"
-                      className="absolute inset-0 h-full w-full object-cover object-center brightness-90"
-                    />
-                    <div className="absolute inset-0 bg-gradient-to-t from-inverse-canvas/95 via-inverse-canvas/25 to-transparent" />
-                    <div className="absolute bottom-3 left-3 right-3 flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2 rounded-lg bg-inverse-canvas/85 px-2.5 py-1 backdrop-blur-md border border-cyan-500/30">
-                        <div className="w-6 h-6 rounded-full border border-cyan-400/60 bg-cyan-500/20 flex items-center justify-center shadow-[0_0_20px_rgba(34,211,238,0.35)]">
-                          <Sparkles className="w-3.5 h-3.5 text-accent-cyan animate-pulse" />
-                        </div>
-                        <div className="min-w-0">
-                          <p className="text-[11px] font-bold text-white leading-tight">Sarah Chen</p>
-                          <p className="text-[9px] font-mono text-inverse-cyan uppercase tracking-wider">AI Interviewer Speaking</p>
-                        </div>
-                      </div>
-                      <span className="inline-flex items-center gap-1.5 rounded-md bg-emerald-500/15 border border-emerald-500/30 px-2 py-1 text-[10px] text-inverse-emerald font-semibold">
-                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                        Live
-                      </span>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {activeTab === 'code' && (
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 items-center animate-fadeIn">
-                <div className="space-y-5">
-                  <span className="text-[11px] font-bold text-accent-indigo uppercase tracking-wider px-2.5 py-1 rounded-full bg-indigo-500/10 border border-indigo-500/20">
-                    Live Coding Runtime
-                  </span>
-                  <h3 className="text-2xl font-black text-ink">
-                    Integrated Monaco Editor with Instant Test Runner
-                  </h3>
-                  <p className="text-sm text-ink-muted leading-relaxed">
-                    Write real production code in Python, C++, TypeScript, or Java with syntax validation, runtime execution, and automated test-case evaluation.
-                  </p>
-                  <ul className="space-y-2 text-xs text-ink-muted">
-                    <li className="flex items-center gap-2">
-                      <CheckCircle2 className="w-4 h-4 text-accent-emerald" /> Multiple supported languages with instant sandbox spin-up
-                    </li>
-                    <li className="flex items-center gap-2">
-                      <CheckCircle2 className="w-4 h-4 text-accent-emerald" /> Automated edge-case unit test execution
-                    </li>
-                    <li className="flex items-center gap-2">
-                      <CheckCircle2 className="w-4 h-4 text-accent-emerald" /> Full revision timeline recorded for objective evaluation
-                    </li>
-                  </ul>
-                </div>
-
-                <div className="rounded-2xl border border-line-strong bg-canvas p-4 font-mono text-xs text-ink shadow-2xl">
-                  <div className="flex items-center justify-between pb-3 border-b border-line text-[11px]">
-                    <span className="text-accent-cyan font-bold">solution.py</span>
-                    <span className="text-accent-emerald">All Tests Passed (4/4)</span>
-                  </div>
-                  <pre className="py-4 text-[12px] leading-relaxed text-ink-muted overflow-x-auto">
-{`def find_median_sorted_arrays(nums1, nums2):
-    # Binary search partitioning O(log(min(m, n)))
-    if len(nums1) > len(nums2):
-        nums1, nums2 = nums2, nums1
-    m, n = len(nums1), len(nums2)
-    low, high = 0, m
-    ...
-    return median # Verified 0.04ms runtime`}
-                  </pre>
-                  <div className="p-2.5 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-accent-emerald text-[11px]">
-                    ✓ Passed: Test cases (Empty, Even-Length, Duplicates, Negative Values)
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {activeTab === 'dossier' && (
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 items-center animate-fadeIn">
-                <div className="space-y-5">
-                  <span className="text-[11px] font-bold text-accent-blue uppercase tracking-wider px-2.5 py-1 rounded-full bg-blue-500/10 border border-blue-500/20">
-                    Sample Feedback Report
-                  </span>
-                  <h3 className="text-2xl font-black text-ink">
-                    Evidence Behind Every Assessment
-                  </h3>
-                  <p className="text-sm text-ink-muted leading-relaxed">
-                    Both candidates and hiring teams receive a granular breakdown across Technical Depth, Code Quality, System Architecture, and Communication.
-                  </p>
-                  <div className="flex flex-wrap gap-2 pt-2">
-                    <Link
-                      href="/pricing"
-                      className="px-5 py-2.5 rounded-xl bg-accent-blue text-on-brand font-bold text-xs hover:brightness-110"
-                    >
-                      View Preparation Packs
-                    </Link>
-                  </div>
-                </div>
-
-                <div className="rounded-2xl border border-line bg-surface p-6 shadow-xl space-y-4">
-                  <div className="flex items-center justify-between pb-3 border-b border-line">
-                    <div>
-                      <h4 className="text-sm font-bold text-ink">Technical Interview Feedback (Sample)</h4>
-                      <p className="text-xs text-ink-muted">Overall Assessment: 94 / 100 • Strong Engineering Mastery</p>
-                    </div>
-                    <span className="px-3 py-1 rounded-full bg-emerald-500/10 text-accent-emerald text-xs font-bold border border-emerald-500/30">
-                      Sample Rubric
-                    </span>
-                  </div>
-
-                  <div className="space-y-3 text-xs">
-                    <div>
-                      <div className="flex justify-between mb-1">
-                        <span className="text-ink-muted">Technical Depth &amp; Scaling</span>
-                        <span className="font-bold text-ink">95%</span>
-                      </div>
-                      <div className="w-full h-2 rounded-full bg-surface-2 overflow-hidden">
-                        <div className="h-full bg-cyan-500 rounded-full w-[95%]" />
-                      </div>
-                    </div>
-                    <div>
-                      <div className="flex justify-between mb-1">
-                        <span className="text-ink-muted">Code Cleanliness &amp; Tests</span>
-                        <span className="font-bold text-ink">92%</span>
-                      </div>
-                      <div className="w-full h-2 rounded-full bg-surface-2 overflow-hidden">
-                        <div className="h-full bg-indigo-500 rounded-full w-[92%]" />
-                      </div>
-                    </div>
-                    <div>
-                      <div className="flex justify-between mb-1">
-                        <span className="text-ink-muted">Communication &amp; Architecture</span>
-                        <span className="font-bold text-accent-emerald">90%</span>
-                      </div>
-                      <div className="w-full h-2 rounded-full bg-surface-2 overflow-hidden">
-                        <div className="h-full bg-emerald-500 rounded-full w-[90%]" />
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
-      </section>
-
-      {/* Engineering Tracks Section (#tracks) */}
-      <section id="tracks" className="py-20 border-b border-line bg-surface-deep scroll-mt-20">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="text-center max-w-3xl mx-auto mb-16 space-y-4">
-            <span className="text-xs font-bold text-accent-blue uppercase tracking-wider block">
-              PRACTICE SYLLABUS &amp; TRACKS
-            </span>
-            <h2 className="text-3xl sm:text-4xl font-black text-ink tracking-tight">
-              Curated Technical Interview Tracks
-            </h2>
-            <p className="text-sm sm:text-base text-ink-muted">
-              Practice real-world interview drills aligned with modern engineering requirements.
-            </p>
-          </div>
-
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-            {engineeringTracks.map((tr, idx) => (
-              <div
-                key={idx}
-                className="p-8 rounded-xl border border-line bg-surface shadow-xs hover:shadow-xl transition-all flex flex-col justify-between space-y-6"
+            <div className="mt-6 flex flex-col items-stretch justify-center gap-3 sm:flex-row sm:items-center">
+              <Link
+                href="/register"
+                className="inline-flex items-center justify-center gap-2 rounded-lg bg-accent-blue px-6 py-3 text-sm font-bold text-on-brand transition-colors hover:bg-accent-blue-hover"
               >
-                <div className="space-y-4">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-accent-blue font-mono">
-                      {tr.domain}
+                Start a free assessment
+                <ArrowRight className="h-4 w-4" aria-hidden="true" />
+              </Link>
+              <Link
+                href="#platform"
+                className="inline-flex items-center justify-center rounded-lg border border-line-strong bg-surface px-6 py-3 text-sm font-semibold text-ink transition-colors hover:bg-surface-2"
+              >
+                See what the platform covers
+              </Link>
+            </div>
+
+            <div className="mt-5 flex flex-wrap justify-center gap-x-5 gap-y-2 text-xs text-ink-muted">
+              {['Video interviews', 'Live coding', 'Aptitude tests', 'PDF dossier'].map((item) => (
+                <span key={item} className="inline-flex items-center gap-1.5 font-medium">
+                  <Check className="h-3.5 w-3.5 text-accent-emerald" aria-hidden="true" />
+                  {item}
+                </span>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        {/* =========================================================
+            2. FACT STRIP
+            ========================================================= */}
+        <section className="border-b border-line bg-canvas py-6">
+          <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+            <ul className="grid grid-cols-2 gap-4 lg:grid-cols-4 lg:gap-6">
+              {SPECS.map(({ icon: IconComponent, label, detail }) => (
+                <li key={label} className="flex items-start gap-3">
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-line bg-surface text-accent-blue">
+                    <IconComponent className="h-4 w-4" aria-hidden="true" />
+                  </span>
+                  <div>
+                    <p className="text-xs font-bold text-ink sm:text-sm">{label}</p>
+                    <p className="text-[11px] text-ink-muted sm:text-xs">{detail}</p>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </section>
+
+        {/* =========================================================
+            3. STICKY SECTION NAV
+            ========================================================= */}
+        <div className="sticky top-16 z-40 border-b border-line bg-surface/95 backdrop-blur-md sm:top-[72px]">
+          <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+            <nav
+              aria-label="Showcase sections"
+              className="grid grid-cols-4 gap-0.5 py-1.5 sm:flex sm:gap-1 sm:py-2"
+            >
+              {SECTION_LINKS.map((link, index) => (
+                <a
+                  key={link.href}
+                  href={link.href}
+                  className="flex min-h-10 flex-col items-center justify-center gap-0.5 rounded-md px-1 py-1.5 text-[11px] font-semibold text-ink-muted transition-colors hover:bg-surface-2 hover:text-ink sm:min-h-0 sm:flex-row sm:gap-2 sm:px-3 sm:py-2 sm:text-xs"
+                >
+                  <span className="font-mono text-[9px] text-ink-faint sm:text-[10px]">
+                    {String(index + 1).padStart(2, '0')}
+                  </span>
+                  <span className="sm:hidden">{link.short}</span>
+                  <span className="hidden sm:inline">{link.label}</span>
+                </a>
+              ))}
+            </nav>
+          </div>
+        </div>
+
+        {/* =========================================================
+            4. PLATFORM COVERAGE (#platform)
+            ========================================================= */}
+        <section id="platform" className="scroll-mt-32 border-b border-line bg-surface py-10 sm:py-12">
+          <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+            <div className="flex flex-col justify-between gap-4 border-b border-line pb-6 md:flex-row md:items-end">
+              <div>
+                <span className="text-sm font-semibold text-accent-blue">Platform</span>
+                <h2 className="mt-2 max-w-2xl text-3xl font-black tracking-tight text-ink sm:text-4xl">
+                  More than an interview
+                </h2>
+              </div>
+              <p className="max-w-md text-sm leading-6 text-ink-muted">
+                Interviewing is one part of the platform. Coding, system design, aptitude, practice and reporting all
+                run on the same candidate record.
+              </p>
+            </div>
+
+            <div className="mt-8 grid gap-x-8 gap-y-6 sm:grid-cols-2 lg:grid-cols-4">
+              {SUITE.map(({ icon: IconComponent, title, detail }) => (
+                <div key={title} className="border-l-2 border-line pl-3.5">
+                  <IconComponent className="h-4 w-4 text-accent-blue" aria-hidden="true" />
+                  <h3 className="mt-2 text-sm font-bold text-ink">{title}</h3>
+                  <p className="mt-1 text-xs leading-relaxed text-ink-muted">{detail}</p>
+                </div>
+              ))}
+            </div>
+
+            <p className="mt-7 border-t border-line pt-4 text-[11px] leading-relaxed text-ink-faint">
+              Each module runs on its own, and one interview link can combine conversation, coding and system design inside a
+              single session. The artifacts below show that session side.
+            </p>
+          </div>
+        </section>
+
+        {/* =========================================================
+            5. ARTIFACT GALLERY (#showcase)
+            ========================================================= */}
+        <section id="showcase" className="scroll-mt-32 border-b border-line bg-canvas py-10 sm:py-12">
+          <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+            <div className="flex flex-col justify-between gap-4 border-b border-line pb-6 md:flex-row md:items-end">
+              <div>
+                <span className="text-sm font-semibold text-accent-blue">Session artifacts</span>
+                <h2 className="mt-2 max-w-2xl text-3xl font-black tracking-tight text-ink sm:text-4xl">
+                  Four artifacts from one session
+                </h2>
+              </div>
+              <p className="max-w-md text-sm leading-6 text-ink-muted">
+                The conversation, the code, the architecture sketch and the report all point back to the same session
+                record.
+              </p>
+            </div>
+
+            <div className="mt-8 grid gap-x-8 gap-y-10 lg:grid-cols-12 lg:gap-x-10">
+              <article className="lg:col-span-7">
+                <div className="mb-3 flex items-baseline justify-between gap-3">
+                  <h3 className="text-lg font-bold tracking-tight text-ink">Video interview</h3>
+                  <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-faint">Artifact 01</span>
+                </div>
+                <p className="mb-3 max-w-prose text-xs leading-relaxed text-ink-muted">
+                  The interviewer reads the résumé, job description and level before the call, then follows up on what
+                  the candidate actually says. Camera and microphone are checked before the room opens.
+                </p>
+                <div aria-hidden="true">
+                  <InterviewTabVisual />
+                </div>
+              </article>
+
+              <article className="lg:col-span-5">
+                <div className="mb-3 flex items-baseline justify-between gap-3">
+                  <h3 className="text-lg font-bold tracking-tight text-ink">Coding workspace</h3>
+                  <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-faint">Artifact 02</span>
+                </div>
+                <p className="mb-3 text-xs leading-relaxed text-ink-muted">
+                  Python 3 and JavaScript run in the browser sandbox. Unit tests check edge cases, and the editor records
+                  a keystroke timeline for review.
+                </p>
+                <CodeTabVisual />
+              </article>
+
+              <article className="lg:col-span-5">
+                <div className="mb-3 flex items-baseline justify-between gap-3">
+                  <h3 className="text-lg font-bold tracking-tight text-ink">Architecture whiteboard</h3>
+                  <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-faint">Artifact 03</span>
+                </div>
+                <p className="mb-3 text-xs leading-relaxed text-ink-muted">
+                  For system design rounds, the candidate connects services, caches and databases, then saves a
+                  snapshot with the session.
+                </p>
+                <div aria-hidden="true">
+                  <WhiteboardTabVisual />
+                </div>
+              </article>
+
+              <article className="lg:col-span-7">
+                <div className="mb-3 flex items-baseline justify-between gap-3">
+                  <h3 className="text-lg font-bold tracking-tight text-ink">Sample dossier</h3>
+                  <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-faint">Artifact 04</span>
+                </div>
+                <p className="mb-3 max-w-prose text-xs leading-relaxed text-ink-muted">
+                  The report arrives with four competency scores, rubric weights, level anchors and the evidence behind
+                  each note. Export it as a PDF or sync it to your ATS.
+                </p>
+                <div aria-hidden="true">
+                  <ReportTabVisual />
+                </div>
+              </article>
+            </div>
+
+            <ul className="mt-10 grid gap-3 border-t border-line pt-5 sm:grid-cols-2 lg:grid-cols-4">
+              {SESSION_RECORDS.map((record) => (
+                <li key={record} className="flex items-start gap-2 text-xs text-ink-muted">
+                  <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent-emerald" aria-hidden="true" />
+                  {record}
+                </li>
+              ))}
+            </ul>
+          </div>
+        </section>
+
+        {/* =========================================================
+            6. SCORING (#scoring)
+            ========================================================= */}
+        <section id="scoring" className="scroll-mt-32 border-b border-line bg-surface py-10 sm:py-12">
+          <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+            <div className="grid gap-8 lg:grid-cols-12 lg:items-start lg:gap-12">
+              <div className="lg:col-span-5">
+                <span className="text-sm font-semibold text-accent-blue">Scoring</span>
+                <h2 className="mt-2 text-3xl font-black tracking-tight text-ink sm:text-4xl">
+                  Every score points back to evidence
+                </h2>
+                <p className="mt-3 max-w-prose text-sm leading-relaxed text-ink-muted">
+                  The report scores technical depth, system architecture, problem solving and communication. Notes are
+                  tied to transcript turns, code or the whiteboard, so a reviewer can check the reasoning instead of
+                  trusting a single number.
+                </p>
+
+                <dl className="mt-5 space-y-3">
+                  <div className="border-l-2 border-line-strong pl-3">
+                    <dt className="text-xs font-bold text-ink">Four competencies</dt>
+                    <dd className="mt-0.5 text-xs leading-relaxed text-ink-muted">
+                      Technical depth, system architecture, problem solving and communication.
+                    </dd>
+                  </div>
+                  <div className="border-l-2 border-line-strong pl-3">
+                    <dt className="text-xs font-bold text-ink">Editable weights and levels</dt>
+                    <dd className="mt-0.5 text-xs leading-relaxed text-ink-muted">
+                      Each job profile sets weights that total 100, with Junior, Mid, Senior and Lead anchors.
+                    </dd>
+                  </div>
+                  <div className="border-l-2 border-line-strong pl-3">
+                    <dt className="text-xs font-bold text-ink">One pass threshold</dt>
+                    <dd className="mt-0.5 text-xs leading-relaxed text-ink-muted">
+                      Pipeline rules apply an org-wide pass threshold, 75% by default, instead of per-job cut-offs.
+                    </dd>
+                  </div>
+                </dl>
+
+                <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-1">
+                  <Link
+                    href="/recruiter/rubrics"
+                    className="group inline-flex items-center gap-1.5 text-sm font-semibold text-accent-blue hover:underline"
+                  >
+                    Open the rubric configurator
+                    <ArrowUpRight className="h-4 w-4 transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5" aria-hidden="true" />
+                  </Link>
+                  <span className="font-mono text-[10px] text-ink-faint">Sign-in required</span>
+                </div>
+              </div>
+
+              <div className="lg:col-span-7">
+                <div className="rounded-xl border border-line bg-canvas p-5 sm:p-6">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-3">
+                    <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-faint">
+                      Evidence trail
                     </span>
-                    <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-blue-500/10 text-accent-blue border border-blue-500/20">
-                      {tr.focus}
-                    </span>
+                    <span className="text-[11px] text-ink-faint">Illustrative mapping</span>
                   </div>
 
-                  <h3 className="text-xl font-bold text-ink leading-snug">
-                    {tr.headline}
-                  </h3>
-
-                  <p className="text-xs sm:text-sm text-ink-muted font-medium">
-                    {tr.description}
-                  </p>
-
-                  <div className="grid grid-cols-3 gap-2 py-4 border-y border-line text-center">
-                    {tr.topics.map((t, i) => (
-                      <div key={i}>
-                        <p className="text-xs font-black text-ink">{t.value}</p>
-                        <p className="text-[10px] text-ink-muted">{t.label}</p>
-                      </div>
+                  <ol className="mt-4 space-y-4">
+                    {EVIDENCE_TRAIL.map((step, index) => (
+                      <li key={step.label} className="flex gap-3">
+                        <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-line bg-surface font-mono text-[10px] font-bold text-ink-muted">
+                          {index + 1}
+                        </span>
+                        <div className="min-w-0">
+                          <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-ink-faint">
+                            {step.label}
+                          </p>
+                          <p className="mt-1 text-sm leading-relaxed text-ink">{step.text}</p>
+                        </div>
+                      </li>
                     ))}
-                  </div>
+                  </ol>
+
+                  <p className="mt-4 border-t border-line pt-3 text-[11px] leading-relaxed text-ink-muted">
+                    The same chain is used for the candidate&apos;s feedback and the recruiter dossier. Weights and
+                    thresholds are configurable; values shown are the defaults.
+                  </p>
                 </div>
 
-                <div className="pt-2 flex items-center justify-between border-t border-line">
-                  <span className="text-[11px] font-mono text-ink-muted">{tr.trackCode}</span>
+                <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 text-[11px] text-ink-muted">
+                  <span className="inline-flex items-center gap-1.5">
+                    <FileText className="h-3.5 w-3.5 text-accent-blue" aria-hidden="true" />
+                    PDF export
+                  </span>
+                  <span aria-hidden="true" className="text-ink-faint">·</span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <Layers className="h-3.5 w-3.5 text-accent-blue" aria-hidden="true" />
+                    ATS sync
+                  </span>
+                  <span aria-hidden="true" className="text-ink-faint">·</span>
+                  <span>Scorecard access limited to the hiring team</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* =========================================================
+            7. ENGINEERING TRACKS (#tracks)
+            ========================================================= */}
+        <section id="tracks" className="scroll-mt-32 border-b border-line bg-canvas py-10 sm:py-12">
+          <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+            <div className="flex flex-col justify-between gap-4 border-b border-line pb-6 md:flex-row md:items-end">
+              <div>
+                <span className="text-sm font-semibold text-accent-blue">Engineering tracks</span>
+                <h2 className="mt-2 max-w-2xl text-3xl font-black tracking-tight text-ink sm:text-4xl">
+                  Practice the drills that feed the rubric
+                </h2>
+              </div>
+              <p className="max-w-md text-sm leading-6 text-ink-muted">
+                The practice lab mirrors the competency structure used in live interviews, so rehearsal and assessment
+                speak the same language.
+              </p>
+            </div>
+
+            <div className="mt-8 grid gap-8 lg:grid-cols-12 lg:gap-12">
+              <div className="lg:col-span-4">
+                <p className="max-w-prose text-sm leading-relaxed text-ink-muted">
+                  Each drill opens with a starter question and lists the skills it tests. Results feed the same 0–5
+                  skill scores that live interviews use.
+                </p>
+
+                <ul className="mt-4 space-y-2">
+                  {[
+                    'Starter question and skills tested shown up front',
+                    'Difficulty and duration set per drill',
+                    'Practice runs in the browser with your microphone',
+                  ].map((item) => (
+                    <li key={item} className="flex items-start gap-2 text-xs leading-relaxed text-ink-muted">
+                      <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent-emerald" aria-hidden="true" />
+                      {item}
+                    </li>
+                  ))}
+                </ul>
+
+                <div className="mt-5">
                   <Link
                     href="/candidate/practice"
                     prefetch={false}
-                    className="text-xs font-bold text-accent-blue hover:underline inline-flex items-center gap-1"
+                    className="group inline-flex items-center gap-1.5 text-sm font-semibold text-accent-blue hover:underline"
                   >
-                    Start Drill </Link>
+                    Open the practice lab
+                    <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
+                  </Link>
+                  <p className="mt-1 font-mono text-[10px] text-ink-faint">Candidate sign-in required</p>
                 </div>
               </div>
-            ))}
+
+              <dl className="lg:col-span-8">
+                {TRACKS.map((track) => (
+                  <div
+                    key={track.drill}
+                    className="grid gap-1 border-b border-line py-4 first:border-t first:border-line sm:grid-cols-[minmax(0,1fr)_auto] sm:items-baseline sm:gap-6"
+                  >
+                    <dt>
+                      <span className="block font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-ink-faint">
+                        {track.category}
+                      </span>
+                      <span className="mt-1 block text-sm font-medium leading-snug text-ink">{track.drill}</span>
+                    </dt>
+                    <dd className="font-mono text-[11px] text-ink-muted">
+                      {track.level} · {track.minutes} min
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            </div>
+
+            <p className="mt-4 text-[11px] text-ink-faint">Example drills from the practice catalogue.</p>
           </div>
-        </div>
-      </section>
+        </section>
+
+        {/* =========================================================
+            8. FINAL CTA
+            ========================================================= */}
+        <section className="border-b border-inverse-line bg-inverse-canvas py-10 text-center text-white sm:py-12">
+          <div className="mx-auto max-w-3xl px-4 sm:px-6 lg:px-8">
+            <h2 className="text-balance text-3xl font-black sm:text-4xl">Assess your next candidate end to end</h2>
+            <p className="mx-auto mt-3 max-w-2xl text-balance text-sm leading-6 text-inverse-ink-muted">
+              Create a workspace, send one link and review the same artifacts shown here. Interview, coding, system
+              design and aptitude all feed one candidate record. No card required to start.
+            </p>
+            <div className="mt-6 flex flex-col justify-center gap-3 sm:flex-row">
+              <Link
+                href="/register"
+                className="rounded-lg border border-transparent bg-accent-blue px-7 py-3.5 text-sm font-bold text-on-brand transition-colors hover:bg-accent-blue-hover"
+              >
+                Create a workspace
+              </Link>
+              <Link
+                href="/contact"
+                className="rounded-lg border border-inverse-line-strong bg-inverse-surface px-7 py-3.5 text-sm font-semibold text-inverse-ink transition-colors hover:bg-inverse-surface-2"
+              >
+                Talk to sales
+              </Link>
+            </div>
+            <div className="mt-5 flex flex-wrap justify-center gap-x-5 gap-y-2 text-[11px] text-inverse-ink-faint">
+              {['Free to start', 'Browser only', 'PDF and ATS export'].map((item) => (
+                <span key={item} className="inline-flex items-center gap-1.5">
+                  <Check className="h-3.5 w-3.5 text-inverse-emerald" aria-hidden="true" />
+                  {item}
+                </span>
+              ))}
+            </div>
+          </div>
+        </section>
+      </main>
 
       <Footer />
-    </main>
+    </>
   );
 }

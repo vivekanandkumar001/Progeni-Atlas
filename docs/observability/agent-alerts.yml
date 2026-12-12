@@ -1,0 +1,79 @@
+# Prometheus alert rules for the realtime interviewer agent.
+# Metrics come from agent_runtime/telemetry.py via GET /metrics (port 8001).
+# Thresholds are the P0/P1 gates; tune only with eval evidence.
+groups:
+  - name: agent-runtime
+    rules:
+      - alert: AgentMetricsAbsent
+        expr: absent(progeni_agent_active_connections)
+        for: 10m
+        labels:
+          severity: page
+        annotations:
+          summary: "Agent runtime metrics are missing"
+          description: "The agent /metrics endpoint has not been scraped for 10m. Check the agent container and WS health."
+          runbook: "reports/OPS_24X7_RUNBOOK.md"
+
+      - alert: AgentVoiceLatencyHigh
+        expr: histogram_quantile(0.95, sum by (le) (rate(progeni_agent_voice_to_voice_ms_bucket[5m]))) > 2500
+        for: 10m
+        labels:
+          severity: page
+        annotations:
+          summary: "Voice-to-voice p95 above 2.5s"
+          description: "Candidates are hearing replies late. Check STT/TTS fallbacks, model routing and provider status."
+          runbook: "reports/OPS_24X7_RUNBOOK.md"
+
+      - alert: AgentCostPerTurnHigh
+        expr: histogram_quantile(0.95, sum by (le) (rate(progeni_agent_cost_inr_bucket[15m]))) > 5
+        for: 15m
+        labels:
+          severity: ticket
+        annotations:
+          summary: "Agent p95 cost per turn above INR 5"
+          description: "Check model escalation rate, prompt growth and TTS fallback rate."
+
+      - alert: AgentSTTFallbackSpike
+        expr: increase(progeni_stt_provider_switches[15m]) > 5
+        for: 5m
+        labels:
+          severity: page
+        annotations:
+          summary: "Streaming STT is falling back frequently"
+          description: "Deepgram/Groq may be degraded; the batch fallback is keeping the interview alive at higher latency."
+
+      - alert: AgentTTSProviderFailing
+        expr: increase(progeni_tts_provider_failures[15m]) > 10
+        for: 5m
+        labels:
+          severity: page
+        annotations:
+          summary: "TTS provider failures"
+          description: "Edge-TTS or its fallback is failing. Check the provider and the TTS cache hit rate."
+
+      - alert: AgentCircuitOpen
+        expr: increase(progeni_circuit_opened[15m]) > 0
+        for: 1m
+        labels:
+          severity: page
+        annotations:
+          summary: "A provider circuit breaker opened"
+          description: "STT/TTS/LLM provider is failing repeatedly; the fallback path is active."
+
+      - alert: AgentResumeFailing
+        expr: increase(progeni_agent_resume{result=\"invalid\"}[30m]) > 0
+        for: 1m
+        labels:
+          severity: ticket
+        annotations:
+          summary: "Agent resume token rejected"
+          description: "Check token TTL, replay store and the event log lease owner."
+
+      - alert: AgentSessionBudgetExhausted
+        expr: increase(progeni_agent_budget_exhausted[1h]) > 0
+        for: 1m
+        labels:
+          severity: ticket
+        annotations:
+          summary: "A session hit the INR 5 budget guard"
+          description: "Escalation and second pass are now off for that session. Review token growth and routing."

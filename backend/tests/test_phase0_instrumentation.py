@@ -15,7 +15,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from routes import interview_routes  # noqa: E402
+from app.interview import routes as interview_routes  # noqa: E402
 from routes import super_admin_routes  # noqa: E402
 from core import shadow_metering  # noqa: E402
 from app.services import llm_service  # noqa: E402

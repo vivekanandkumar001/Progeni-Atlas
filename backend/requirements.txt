@@ -5,6 +5,11 @@ werkzeug>=3.0.0
 python-dotenv==1.0.1
 Flask-Limiter>=3.5.0
 
+# Realtime agent runtime (separate ASGI service: agent_runtime)
+fastapi>=0.115.0
+uvicorn[standard]>=0.32.0
+websockets>=13.0
+
 # Database & Storage
 pymongo==4.18.2
 certifi>=2024.7.4
@@ -31,6 +36,10 @@ gTTS>=2.5.0
 openai>=1.0.0
 livekit-api>=1.0.0
 cloudinary>=1.36.0
+# Silero VAD in agent_runtime/vad.py (model fetched by scripts/fetch_silero_vad.py)
+onnxruntime>=1.17.0
+numpy>=1.26.0
+# Optional: boto3 for S3-compatible recording storage (RECORDINGS_S3_BUCKET)
 
 # Billing & Payments
 razorpay>=1.4.1

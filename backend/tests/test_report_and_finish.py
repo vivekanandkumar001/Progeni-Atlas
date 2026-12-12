@@ -10,7 +10,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from routes import interview_routes  # noqa: E402
+from app.interview import routes as interview_routes  # noqa: E402
 
 
 # ---------------------------------------------------------------- zero-turns gate

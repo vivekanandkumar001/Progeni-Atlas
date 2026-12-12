@@ -45,7 +45,13 @@ export const QuickStartColumns: React.FC = () => {
     : null;
 
   const interviewTitle = invitation?.job_title || nextInterview?.session_type || 'AI Technical Interview';
-  const aptBest = aptAttempts.reduce<number | null>((acc, a) => (acc === null || a.score > acc ? a.score : acc), null);
+  const aptBest = aptAttempts.reduce<number | null>(
+    (acc, a) => {
+      const score = a.score ?? 0;
+      return acc === null || score > acc ? score : acc;
+    },
+    null
+  );
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">

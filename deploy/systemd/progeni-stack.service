@@ -1,0 +1,28 @@
+# Boot-time supervision for the 24x7 compose stack.
+#
+#   sudo cp deploy/systemd/progeni-stack.service /etc/systemd/system/
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now progeni-stack
+#
+# Docker's `restart: unless-stopped` handles process crashes; this unit
+# handles host reboot and brings the whole stack up in the right order.
+
+[Unit]
+Description=Progeni Atlas 24x7 stack (web + agent + worker)
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+WorkingDirectory=/opt/progeni
+ExecStart=/usr/bin/docker compose -f docker-compose.prod.yml up -d --remove-orphans
+ExecStop=/usr/bin/docker compose -f docker-compose.prod.yml down
+ExecReload=/usr/bin/docker compose -f docker-compose.prod.yml up -d --remove-orphans
+TimeoutStartSec=0
+Restart=on-failure
+RestartSec=15
+
+[Install]
+WantedBy=multi-user.target

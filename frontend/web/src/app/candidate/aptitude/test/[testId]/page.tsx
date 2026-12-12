@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useParams, useRouter } from 'next/navigation';
+import Link from 'next/link';
 import {
   Brain,
   Clock,
@@ -33,6 +34,7 @@ export default function AptitudeTestArenaPage() {
   const [session, setSession] = useState<AptitudeSessionData | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
+  const [terminal, setTerminal] = useState<{ status: 'terminated'; reason?: string } | null>(null);
 
   // Active question index (0-based)
   const [currentIndex, setCurrentIndex] = useState<number>(0);
@@ -50,6 +52,21 @@ export default function AptitudeTestArenaPage() {
   // Monotonic timer benchmark
   const targetEndTimeRef = useRef<number>(0);
   const questionStartTimeRef = useRef<number>(Date.now());
+  const terminalRef = useRef<boolean>(false);
+  const autoSubmitInFlightRef = useRef<boolean>(false);
+  const lastViolationAtRef = useRef<number>(0);
+
+  /** True once the server (or session fetch) declares this attempt terminated. */
+  const markTerminated = useCallback((reason?: string) => {
+    if (terminalRef.current) return;
+    terminalRef.current = true;
+    setTerminal({ status: 'terminated', reason });
+    setShowViolationModal(false);
+    setShowSubmitModal(false);
+    if (typeof document !== 'undefined' && document.fullscreenElement) {
+      document.exitFullscreen().catch(() => {});
+    }
+  }, []);
 
   // ---------------------------------------------------------------------------
   // 1. INITIAL SESSION DATA FETCH
@@ -62,6 +79,12 @@ export default function AptitudeTestArenaPage() {
         if (!data) throw new Error('Aptitude session not found or already completed.');
         if (data.status === 'completed') {
           router.replace(`/candidate/aptitude/test/${sessionId}/report`);
+          return;
+        }
+        if (data.status === 'terminated') {
+          // Do not start the timer or anti-cheat listeners for a dead attempt.
+          markTerminated(data.terminatedReason ?? undefined);
+          setLoading(false);
           return;
         }
 
@@ -78,13 +101,14 @@ export default function AptitudeTestArenaPage() {
       }
     }
     void initSession();
-  }, [sessionId, router]);
+  }, [sessionId, router, markTerminated]);
 
   // ---------------------------------------------------------------------------
   // 2. MONOTONIC CLOCK COUNTDOWN TICKER (PREVENTS SYSTEM CLOCK MANIPULATION)
   // ---------------------------------------------------------------------------
   const handleAutoSubmit = useCallback(async () => {
-    if (isSubmitting) return;
+    if (isSubmitting || terminal || terminalRef.current || autoSubmitInFlightRef.current) return;
+    autoSubmitInFlightRef.current = true;
     setIsSubmitting(true);
     try {
       await submitAptitudeTest(sessionId);
@@ -92,10 +116,10 @@ export default function AptitudeTestArenaPage() {
     } catch {
       router.replace(`/candidate/aptitude/test/${sessionId}/report`);
     }
-  }, [isSubmitting, sessionId, router]);
+  }, [isSubmitting, terminal, sessionId, router]);
 
   useEffect(() => {
-    if (loading || !session) return;
+    if (loading || !session || terminal) return;
 
     const timer = setInterval(() => {
       const remainingMs = Math.max(0, targetEndTimeRef.current - performance.now());
@@ -109,36 +133,108 @@ export default function AptitudeTestArenaPage() {
     }, 1000);
 
     return () => clearInterval(timer);
-  }, [loading, session, handleAutoSubmit]);
+  }, [loading, session, terminal, handleAutoSubmit]);
+
+  // ---------------------------------------------------------------------------
+  // 2b. LIGHTWEIGHT STATE POLL — server remains the source of truth for status
+  // ---------------------------------------------------------------------------
+  useEffect(() => {
+    if (loading || !session || terminal || !sessionId) return;
+
+    const poll = setInterval(async () => {
+      if (terminalRef.current) return;
+      const data = await fetchAptitudeSession(sessionId);
+      if (!data) return;
+      if (data.status === 'completed') {
+        router.replace(`/candidate/aptitude/test/${sessionId}/report`);
+        return;
+      }
+      if (data.status === 'terminated') {
+        markTerminated(data.terminatedReason ?? undefined);
+        return;
+      }
+      if (typeof data.remainingSeconds === 'number') {
+        setRemainingSeconds(data.remainingSeconds);
+        targetEndTimeRef.current = performance.now() + data.remainingSeconds * 1000;
+      }
+    }, 30_000);
+
+    return () => clearInterval(poll);
+  }, [loading, session, terminal, sessionId, router, markTerminated]);
 
   // ---------------------------------------------------------------------------
   // 3. REVERSE-ENGINEERED ANTI-CHEATING LISTENERS
   // ---------------------------------------------------------------------------
   useEffect(() => {
-    if (loading || !session) return;
+    if (loading || !session || terminal) return;
+
+    const templateLimits = session.template?.violationLimits;
+
+    const warningLabel = (type: 'TAB_SWITCH' | 'FULLSCREEN_EXIT' | 'DEVTOOLS_OPENED') => {
+      if (type === 'TAB_SWITCH') return 'Tab switch detected';
+      if (type === 'FULLSCREEN_EXIT') return 'Fullscreen exit detected';
+      return 'Developer tools detected';
+    };
+
+    // Single reporter for every integrity signal. Server response is authoritative
+    // for counts, limits and termination; a short debounce stops the browser from
+    // double-counting one action (visibilitychange + window blur fire together).
+    const reportViolation = async (
+      type: 'TAB_SWITCH' | 'FULLSCREEN_EXIT' | 'DEVTOOLS_OPENED' | 'COPY_PASTE',
+      details: string
+    ) => {
+      if (terminalRef.current) return;
+      const now = Date.now();
+      if (now - lastViolationAtRef.current < 800) return;
+      lastViolationAtRef.current = now;
+
+      const result = await logAptitudeViolation(sessionId, type, details);
+      if (terminalRef.current) return;
+
+      if (typeof result.totalTabSwitches === 'number') {
+        setTabSwitchCount(result.totalTabSwitches);
+      }
+
+      if (result.isTerminated || result.status === 'terminated') {
+        markTerminated();
+        return;
+      }
+
+      if (type === 'COPY_PASTE') {
+        setViolationMsg('Copy, cut, paste and context-menu actions are not allowed during the assessment.');
+        setShowViolationModal(true);
+        return;
+      }
+
+      const key = type === 'TAB_SWITCH'
+        ? 'tabSwitch'
+        : type === 'FULLSCREEN_EXIT'
+          ? 'fullscreenExit'
+          : 'devtools';
+      const limit = result.limits?.[key] ?? templateLimits?.[key];
+      const remaining = result.remaining?.[key];
+      const used = typeof limit === 'number' && typeof remaining === 'number'
+        ? Math.max(0, limit - remaining)
+        : undefined;
+
+      setViolationMsg(
+        used !== undefined && limit !== undefined
+          ? `${warningLabel(type)} — ${used} of ${limit} warnings used.`
+          : `${warningLabel(type)}.`
+      );
+      setShowViolationModal(true);
+    };
 
     // A. Page Visibility & Tab Switch detection
     const handleVisibilityChange = () => {
       if (document.hidden) {
-        setTabSwitchCount((prev) => {
-          const next = prev + 1;
-          setViolationMsg(`Tab switch or window minimization detected! (Warning ${next}/5)`);
-          setShowViolationModal(true);
-          void logAptitudeViolation(sessionId, 'TAB_SWITCH', `Switched away from tab. Count: ${next}`);
-          return next;
-        });
+        void reportViolation('TAB_SWITCH', 'Switched away from the assessment tab.');
       }
     };
 
     // B. Window Blur detection (Alt+Tab or external app click)
     const handleWindowBlur = () => {
-      setTabSwitchCount((prev) => {
-        const next = prev + 1;
-        setViolationMsg(`Window lost focus! Please stay inside the assessment window. (Warning ${next}/5)`);
-        setShowViolationModal(true);
-        void logAptitudeViolation(sessionId, 'TAB_SWITCH', `Window lost focus. Count: ${next}`);
-        return next;
-      });
+      void reportViolation('TAB_SWITCH', 'Window lost focus.');
     };
 
     // C. Fullscreen Exit detection
@@ -146,14 +242,14 @@ export default function AptitudeTestArenaPage() {
       const inFull = Boolean(document.fullscreenElement);
       setIsFullscreen(inFull);
       if (!inFull) {
-        void logAptitudeViolation(sessionId, 'FULLSCREEN_EXIT', 'Exited fullscreen mode.');
+        void reportViolation('FULLSCREEN_EXIT', 'Exited fullscreen mode.');
       }
     };
 
     // D. Context Menu & Copy-Paste prevention
     const blockAction = (e: Event) => {
       e.preventDefault();
-      void logAptitudeViolation(sessionId, 'COPY_PASTE', 'Attempted clipboard or context menu action.');
+      void reportViolation('COPY_PASTE', 'Attempted clipboard or context menu action.');
     };
 
     document.addEventListener('visibilitychange', handleVisibilityChange);
@@ -173,7 +269,7 @@ export default function AptitudeTestArenaPage() {
       document.removeEventListener('cut', blockAction);
       document.removeEventListener('paste', blockAction);
     };
-  }, [loading, session, sessionId]);
+  }, [loading, session, terminal, sessionId, markTerminated]);
 
   const toggleFullscreen = () => {
     if (!document.fullscreenElement) {
@@ -192,7 +288,7 @@ export default function AptitudeTestArenaPage() {
   const selectedOptionIndex = currentAnswer?.selectedOptionIndex ?? null;
 
   const handleSelectOption = (idx: number) => {
-    if (!currentQuestion) return;
+    if (terminal || terminalRef.current || !currentQuestion) return;
     const now = Date.now();
     const timeSpent = (now - questionStartTimeRef.current) / 1000;
 
@@ -216,7 +312,7 @@ export default function AptitudeTestArenaPage() {
   };
 
   const handleClearResponse = () => {
-    if (!currentQuestion) return;
+    if (terminal || terminalRef.current || !currentQuestion) return;
     const newRecord: AptitudeAnswerRecord = {
       selectedOptionIndex: null,
       isMarkedForReview: currentAnswer?.isMarkedForReview || false,
@@ -227,7 +323,7 @@ export default function AptitudeTestArenaPage() {
   };
 
   const handleToggleMarkReview = () => {
-    if (!currentQuestion) return;
+    if (terminal || terminalRef.current || !currentQuestion) return;
     const isMarked = !(currentAnswer?.isMarkedForReview || false);
     const newRecord: AptitudeAnswerRecord = {
       selectedOptionIndex: selectedOptionIndex,
@@ -239,6 +335,7 @@ export default function AptitudeTestArenaPage() {
   };
 
   const handleNext = () => {
+    if (terminal || terminalRef.current) return;
     if (currentIndex < questions.length - 1) {
       setCurrentIndex((prev) => prev + 1);
       questionStartTimeRef.current = Date.now();
@@ -246,6 +343,7 @@ export default function AptitudeTestArenaPage() {
   };
 
   const handlePrev = () => {
+    if (terminal || terminalRef.current) return;
     if (currentIndex > 0) {
       setCurrentIndex((prev) => prev - 1);
       questionStartTimeRef.current = Date.now();
@@ -253,6 +351,7 @@ export default function AptitudeTestArenaPage() {
   };
 
   const handleConfirmSubmit = async () => {
+    if (terminal || terminalRef.current) return;
     setShowSubmitModal(false);
     setIsSubmitting(true);
     try {
@@ -268,6 +367,7 @@ export default function AptitudeTestArenaPage() {
   const secs = remainingSeconds % 60;
   const timeFormatted = `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
   const isTimeCritical = remainingSeconds <= 120; // < 2 mins
+  const tabSwitchLimit = session?.template?.violationLimits?.tabSwitch ?? 5;
 
   // Palette status calculator
   const answeredCount = Object.values(answers).filter((a) => a.selectedOptionIndex !== null && a.selectedOptionIndex !== undefined).length;
@@ -312,6 +412,31 @@ export default function AptitudeTestArenaPage() {
             </div>
           </div>
         </div>
+      </div>
+    );
+  }
+
+  if (terminal) {
+    return (
+      <div className="min-h-screen bg-canvas flex flex-col items-center justify-center p-6 text-ink text-center space-y-5">
+        <div className="p-4 rounded-2xl bg-rose-500/10 border border-rose-500/30 text-accent-rose">
+          <ShieldAlert className="w-12 h-12 mx-auto" />
+        </div>
+        <div className="space-y-2 max-w-md">
+          <h2 className="text-xl sm:text-2xl font-bold text-ink">Assessment terminated</h2>
+          <p className="text-sm text-ink-muted">
+            {terminal.reason || 'Repeated integrity violations'}
+          </p>
+          <p className="text-xs text-ink-faint">
+            No scorecard will be issued for this attempt.
+          </p>
+        </div>
+        <Link
+          href="/candidate/aptitude"
+          className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-accent-cyan hover:bg-accent-cyan/90 text-white text-sm font-semibold transition"
+        >
+          Return to Aptitude Hub
+        </Link>
       </div>
     );
   }
@@ -429,22 +554,24 @@ export default function AptitudeTestArenaPage() {
                         handleSelectOption(oIdx);
                       }
                     }}
-                    className={`p-4 rounded-xl border cursor-pointer transition-all flex items-start gap-3.5 select-none ${
+                    className={`px-4 py-3 rounded-xl border cursor-pointer transition-all flex items-center gap-3.5 select-none ${
                       isSelected
-                        ? 'bg-accent-cyan/10 border-accent-cyan ring-1 ring-accent-cyan/40 text-accent-cyan'
-                        : 'bg-surface border-line hover:border-accent-cyan/50 text-ink hover:text-ink'
+                        ? 'bg-cyan-500/15 border-cyan-500 ring-1 ring-cyan-500/40'
+                        : 'bg-cyan-500/[0.04] border-cyan-500/20 hover:bg-cyan-500/10 hover:border-cyan-500/50'
                     }`}
                   >
                     <div
-                      className={`w-6 h-6 rounded-lg flex items-center justify-center font-bold text-xs shrink-0 transition-colors ${
+                      className={`w-6 h-6 rounded-md flex items-center justify-center font-bold text-xs shrink-0 transition-colors ${
                         isSelected
-                          ? 'bg-accent-cyan text-white'
-                          : 'bg-surface-2 border border-line text-ink-muted'
+                          ? 'bg-cyan-500 text-white'
+                          : 'bg-surface border border-cyan-500/30 text-accent-cyan'
                       }`}
                     >
                       {letter}
                     </div>
-                    <div className="text-xs sm:text-sm font-medium leading-normal pt-0.5">{opt}</div>
+                    <div className="min-w-0 flex-1 truncate text-xs sm:text-sm font-medium text-ink" title={opt}>
+                      {opt}
+                    </div>
                   </div>
                 );
               })}
@@ -550,6 +677,7 @@ export default function AptitudeTestArenaPage() {
                     key={q.id}
                     type="button"
                     onClick={() => {
+                      if (terminal || terminalRef.current) return;
                       setCurrentIndex(idx);
                       questionStartTimeRef.current = Date.now();
                     }}
@@ -609,7 +737,7 @@ export default function AptitudeTestArenaPage() {
             <h3 className="text-lg font-bold text-ink tracking-tight">Integrity Violation Detected</h3>
             <p className="text-xs text-accent-rose font-medium leading-relaxed">{violationMsg}</p>
             <p className="text-[11px] text-ink-muted">
-              Exam guidelines strictly prohibit switching browser tabs or exiting fullscreen. Exceeding 5 warnings will terminate the assessment.
+              Exam guidelines strictly prohibit switching browser tabs or exiting fullscreen. Exceeding {tabSwitchLimit} tab-switch warnings will terminate the assessment.
             </p>
             <button
               type="button"

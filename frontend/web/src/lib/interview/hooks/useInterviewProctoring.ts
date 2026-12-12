@@ -30,6 +30,8 @@ export interface UseInterviewProctoringOptions {
   stream: MediaStream | null;
   isInterviewActive: boolean;
   onViolationTerminated?: () => void;
+  /** Mirror of each disclosed event, for the realtime agent bus. */
+  onEvent?: (eventType: string, detail?: string) => void;
 }
 
 export interface UseInterviewProctoringReturn {
@@ -52,6 +54,7 @@ export function useInterviewProctoring({
   stream,
   isInterviewActive,
   onViolationTerminated,
+  onEvent,
 }: UseInterviewProctoringOptions): UseInterviewProctoringReturn {
   // No detector to wait for — counters are live from the moment listeners bind.
   const [proctoringHealthState] = useState<ProctoringHealthState>('READY');
@@ -106,6 +109,7 @@ export function useInterviewProctoring({
         ? crypto.randomUUID()
         : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
       if (!shouldReportIntegrityEvent(integritySessionRef.current, sessionId, eventId)) return;
+      onEvent?.(eventType, detail);
 
       try {
         const res = await apiFetch(`/api/interview/${sessionId}/proctoring/events`, {
@@ -125,7 +129,7 @@ export function useInterviewProctoring({
         /* telemetry must never interrupt the interview */
       }
     },
-    [sessionId, setProctoringAlertBanner, setProctoringStatus, setProctoringWarningCount]
+    [sessionId, onEvent, setProctoringAlertBanner, setProctoringStatus, setProctoringWarningCount]
   );
 
   // Listeners: focus/visibility/fullscreen/clipboard — the disclosed counters.

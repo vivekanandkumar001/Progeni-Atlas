@@ -10,6 +10,7 @@ import json
 import os
 import sys
 import types
+from datetime import datetime, timezone
 
 import pytest
 from flask import Flask
@@ -17,7 +18,7 @@ from flask import Flask
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import core.security as security  # noqa: E402
-import routes.interview_routes as ir  # noqa: E402
+import app.interview.routes as ir  # noqa: E402
 import app.services.llm_service as llm  # noqa: E402
 
 
@@ -83,7 +84,9 @@ def _baseline_session(turn_index=1, questions=None, **overrides):
         "status": "in_progress",
         "state": "QUESTION_READY",
         "turn_index": turn_index,
-        "turn_started_at": "2026-11-18T10:00:00+00:00",
+        # An in-progress turn: must be relative to now, otherwise the
+        # server-authoritative deadline guard rejects the answer.
+        "turn_started_at": datetime.now(timezone.utc).isoformat(),
         "started_at": "2026-11-18T09:50:00+00:00",
         "answered_turns": 0,
         "pending_probe": None,

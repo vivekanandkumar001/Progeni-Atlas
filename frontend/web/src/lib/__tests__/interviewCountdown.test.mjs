@@ -5,7 +5,7 @@ import {
   decrementDisplayedSeconds,
   readAuthoritativeSeconds,
   startInterviewCountdownTicker,
-} from '../interviewCountdown';
+} from '../interview/interviewCountdown';
 
 test('one countdown ticker produces exactly one decrement each second', () => {
   const originalSetInterval = globalThis.setInterval;

@@ -12,11 +12,12 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from flask import Flask, g  # noqa: E402
 
-from app.services import interviewer_policy, llm_service  # noqa: E402
+from app.interview import policy as interviewer_policy
+from app.services import llm_service  # noqa: E402
 from core import wallet as wallet_core  # noqa: E402
-from routes import (  # noqa: E402
-    aptitude_routes, billing_routes, candidate_routes, interview_routes,
-)
+from app.aptitude import routes as aptitude_routes  # noqa: E402
+from app.interview import routes as interview_routes  # noqa: E402
+from routes import billing_routes, candidate_routes  # noqa: E402
 
 
 # ---------------------------------------------------------------------------

@@ -307,7 +307,7 @@ CANONICAL_PACKAGES = [
 # ---------------------------------------------------------------------------
 # Bump whenever the index set changes; stored in the _meta collection so the
 # check is a single document read on subsequent boots.
-_SCHEMA_VERSION = 6
+_SCHEMA_VERSION = 7
 
 def _safe_index(collection, keys, **kwargs):
     try:
@@ -323,6 +323,9 @@ def ensure_indexes(db):
     # email_otps
     _safe_index(db.email_otps, [("email", pymongo.ASCENDING), ("purpose", pymongo.ASCENDING)])
     _safe_index(db.email_otps, "created_at")
+    # TTL: OTP docs carry expires_at; Mongo reaps them automatically (industry
+    # standard for ephemeral tokens) instead of growing the collection forever.
+    _safe_index(db.email_otps, "expires_at", expireAfterSeconds=0)
     # companion_pairings
     _safe_index(db.companion_pairings, "token_hash", unique=True, sparse=True)
     _safe_index(db.companion_pairings, "session_id")
@@ -577,6 +580,107 @@ get_db = get_mongo_db
 def get_db_connection():
     """Context manager yielding the MongoDB database instance for backwards compatibility."""
     yield get_mongo_db()
+
+
+class TransactionCommitError(RuntimeError):
+    """Raised when a multi-document transaction could not be committed.
+
+    The outcome is UNKNOWN at this point, so callers must never blindly retry
+    money-moving operations after this error.
+    """
+
+
+# One probe per MongoClient: transactions need a replica set / mongos.
+_TX_CAPABLE: dict[int, bool] = {}
+
+
+def _supports_transactions(db) -> bool:
+    client = getattr(db, "client", None)
+    if client is None or not hasattr(client, "start_session"):
+        return False
+    key = id(client)
+    if key in _TX_CAPABLE:
+        return _TX_CAPABLE[key]
+    ok = False
+    session = None
+    try:
+        session = client.start_session()
+        session.start_transaction()
+        # ping validates that the server actually accepts transaction numbers
+        # (standalone mongod rejects them here instead of failing mid-work).
+        client.admin.command("ping", session=session)
+        session.commit_transaction()
+        ok = True
+    except Exception as tx_err:
+        logger.info("[MongoDB] Transactions unavailable, single-document ops only: %s", tx_err)
+        if session is not None and getattr(session, "in_transaction", False):
+            try:
+                session.abort_transaction()
+            except Exception:
+                pass
+    finally:
+        if session is not None:
+            try:
+                session.end_session()
+            except Exception:
+                pass
+    _TX_CAPABLE[key] = ok
+    return ok
+
+
+@contextmanager
+def mongo_transaction(db=None):
+    """Best-effort multi-document transaction (Atlas replica set / mongos).
+
+    Yields a pymongo ``ClientSession`` when the deployment supports
+    transactions, otherwise ``None``. Callers must only pass
+    ``session=session`` to operations when a session is yielded, so standalone
+    installs and test doubles keep working exactly as before.
+
+    Body exceptions abort the transaction and are re-raised (safe to retry,
+    nothing was committed). Commit failures raise :class:`TransactionCommitError`
+    because the outcome is unknown and retrying could double-apply writes.
+    """
+    db = db if db is not None else get_mongo_db()
+    session = None
+    if db is not None and _supports_transactions(db):
+        try:
+            session = db.client.start_session()
+            session.start_transaction()
+        except Exception as tx_err:
+            logger.warning("[MongoDB] Could not start transaction, running without it: %s", tx_err)
+            session = None
+
+    if session is None:
+        yield None
+        return
+
+    try:
+        yield session
+    except Exception:
+        if getattr(session, "in_transaction", False):
+            try:
+                session.abort_transaction()
+            except Exception:
+                pass
+        raise
+    else:
+        try:
+            session.commit_transaction()
+        except Exception as commit_err:
+            if getattr(session, "in_transaction", False):
+                try:
+                    session.abort_transaction()
+                except Exception:
+                    pass
+            raise TransactionCommitError(
+                f"MongoDB transaction commit failed: {type(commit_err).__name__}"
+            ) from commit_err
+    finally:
+        try:
+            session.end_session()
+        except Exception:
+            pass
 
 def check_postgres_connection() -> dict:
     return {"status": "disabled", "message": "PostgreSQL removed completely. Active storage: MongoDB."}

@@ -2,7 +2,7 @@
 
 import React, { useMemo, useState } from 'react';
 import Link from 'next/link';
-import { ChevronDown, Search, X, MessageCircle, ShieldCheck, Zap, ArrowRight } from 'lucide-react';
+import { ChevronDown, Search, X, MessageCircle, ArrowRight } from 'lucide-react';
 import { FAQ_DATA, FAQ_CATEGORIES, type FaqCategory } from '@/lib/faq-data';
 
 const CATEGORY_LABELS: Record<FaqCategory, string> = {
@@ -14,9 +14,10 @@ const CATEGORY_LABELS: Record<FaqCategory, string> = {
   Candidates: 'For candidates',
 };
 
-export const FaqSection: React.FC = () => {
+export const FaqSection: React.FC<{ compact?: boolean }> = ({ compact = false }) => {
   const [query, setQuery] = useState('');
   const [activeCategory, setActiveCategory] = useState<FaqCategory | 'All'>('All');
+  const [showAll, setShowAll] = useState(false);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -30,6 +31,8 @@ export const FaqSection: React.FC = () => {
       );
     });
   }, [query, activeCategory]);
+
+  const visible = compact && !showAll ? filtered.slice(0, 6) : filtered;
 
   const counts = useMemo(() => {
     const map = new Map<FaqCategory, number>(FAQ_CATEGORIES.map((c) => [c, 0]));
@@ -45,135 +48,143 @@ export const FaqSection: React.FC = () => {
   return (
     <section
       id="faq"
-      className="w-full scroll-mt-20 border-b border-line bg-surface-deep px-5 py-20 sm:px-8 lg:px-10"
+      className="w-full scroll-mt-20 border-b border-line bg-surface-deep py-10 sm:py-12"
     >
-      <div className="mx-auto max-w-7xl">
-        <div className="grid gap-10 lg:grid-cols-12 lg:gap-14">
+      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+        <div className={compact ? 'space-y-6' : 'grid gap-8 lg:grid-cols-12 lg:gap-10'}>
           {/* ─── Left rail — sticky context + contact ─── */}
-          <div className="lg:col-span-4">
-            <div className="lg:sticky lg:top-28 space-y-6">
-              <span className="kicker">FAQ</span>
-              <h2 className="text-3xl sm:text-4xl font-black text-ink tracking-tight leading-[1.1]">
-                Everything you need to know.
-              </h2>
-              <p className="text-sm text-ink-muted leading-relaxed">
-                Answers on the platform, pricing, proctoring, integrations and data security — distilled for hiring
-                teams. Still blocked? Our solutions engineers reply within one business day.
-              </p>
-
-              {/* Trust chips */}
-              <div className="flex flex-wrap gap-2">
-                {[
-                  { icon: ShieldCheck, label: 'SOC 2-ready' },
-                  { icon: Zap, label: 'Live in < 30 min' },
-                  { icon: MessageCircle, label: '1-day SLA' },
-                ].map(({ icon: Icon, label }) => (
-                  <span
-                    key={label}
-                    className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface px-3 py-1 text-[11px] font-semibold text-ink-muted"
-                  >
-                    <Icon className="h-3.5 w-3.5 text-accent-cyan" />
-                    {label}
-                  </span>
-                ))}
-              </div>
+          <div className={compact ? '' : 'lg:col-span-4'}>
+            <div className={compact ? '' : 'lg:sticky lg:top-28 space-y-5'}>
+              {compact ? (
+                <div className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between md:gap-8">
+                  <div>
+                    <span className="kicker">FAQ</span>
+                    <h2 className="mt-2 text-3xl font-black tracking-tight text-ink sm:text-4xl">
+                      Frequently asked questions
+                    </h2>
+                  </div>
+                  <p className="max-w-md text-sm leading-relaxed text-ink-muted">
+                    Answers on the platform, pricing, proctoring and data security. If your question isn’t here, talk
+                    to us.
+                  </p>
+                </div>
+              ) : (
+                <>
+                  <span className="kicker">FAQ</span>
+                  <h2 className="text-3xl sm:text-4xl font-black text-ink tracking-tight leading-[1.1]">
+                    Questions from hiring teams
+                  </h2>
+                  <p className="max-w-2xl text-sm text-ink-muted leading-relaxed">
+                    Answers on the platform, pricing, proctoring, integrations and data security, written for hiring
+                    teams. If your question isn’t here, talk to us.
+                  </p>
+                </>
+              )}
 
               {/* Contact card */}
-              <div className="rounded-2xl border border-line bg-surface p-5 shadow-[0_1px_2px_rgba(15,23,42,0.05)]">
-                <div className="flex items-center gap-3">
-                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent-blue/10 text-accent-blue border border-accent-blue/30">
-                    <MessageCircle className="h-5 w-5" />
+              {!compact && (
+                <>
+                  <div className="rounded-2xl border border-line bg-surface p-4 shadow-[0_1px_2px_rgba(15,23,42,0.05)]">
+                    <div className="flex items-center gap-3">
+                      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent-blue/10 text-accent-blue border border-accent-blue/30">
+                        <MessageCircle className="h-5 w-5" />
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-sm font-bold text-ink leading-tight">Still have questions?</p>
+                        <p className="text-[11px] text-ink-faint font-mono mt-0.5">Solutions team</p>
+                      </div>
+                    </div>
+                    <p className="mt-3 text-[11px] text-ink-muted leading-relaxed">
+                      Custom rubrics, ATS webhooks, procurement and security reviews: we will walk you through it.
+                    </p>
+                    <Link
+                      href="/contact"
+                      className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-xl border border-line bg-surface px-4 py-2.5 text-xs font-bold text-ink hover:border-accent-blue/50 hover:text-accent-blue transition-all"
+                    >
+                      Talk to our solutions team
+                      <ArrowRight className="h-3.5 w-3.5" />
+                    </Link>
                   </div>
-                  <div className="min-w-0">
-                    <p className="text-sm font-bold text-ink leading-tight">Still have questions?</p>
-                    <p className="text-[11px] text-ink-faint font-mono mt-0.5">Solutions team · 1-business-day SLA</p>
-                  </div>
-                </div>
-                <p className="mt-3 text-[11px] text-ink-muted leading-relaxed">
-                  SSO / SCIM, custom rubrics, ATS webhooks, procurement and security reviews — we walk you through it.
-                </p>
-                <Link
-                  href="/contact"
-                  className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-xl border border-line bg-surface px-4 py-2.5 text-xs font-bold text-ink hover:border-accent-blue/50 hover:text-accent-blue transition-all"
-                >
-                  Talk to our solutions team
-                  <ArrowRight className="h-3.5 w-3.5" />
-                </Link>
-              </div>
 
-              <p className="text-[10px] text-ink-faint font-mono leading-relaxed">
-                Last updated Nov 2026 · SOC 2 / GDPR / DPDP aligned
-              </p>
+                  <p className="text-[10px] text-ink-faint font-mono leading-relaxed">
+                    Questions last reviewed December 2026
+                  </p>
+                </>
+              )}
             </div>
           </div>
 
           {/* ─── Right rail — search + categorized accordion ─── */}
-          <div className="lg:col-span-8 space-y-4">
-            {/* Search */}
-            <div className="group relative">
-              <Search className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-faint transition-colors group-focus-within:text-accent-blue" aria-hidden />
-              <input
-                type="text"
-                role="searchbox"
-                aria-label="Search frequently asked questions"
-                placeholder="Search answers — e.g. pricing, ATS, proctoring, GDPR…"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                className="h-12 w-full rounded-xl border border-line bg-surface pl-11 pr-12 text-sm text-ink placeholder:text-ink-faint outline-none transition-colors hover:border-line-strong focus:border-accent-blue"
-              />
-              {query && (
-                <button
-                  type="button"
-                  onClick={() => setQuery('')}
-                  aria-label="Clear search"
-                  className="absolute right-4 top-1/2 -translate-y-1/2 rounded-lg p-1 text-ink-faint hover:bg-surface-2 hover:text-ink transition-colors"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              )}
-            </div>
+          <div className={compact ? 'space-y-3' : 'lg:col-span-8 space-y-3'}>
+            {!compact && (
+              <>
+                {/* Search */}
+                <div className="group relative">
+                  <Search className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-faint transition-colors group-focus-within:text-accent-blue" aria-hidden />
+                  <input
+                    type="text"
+                    role="searchbox"
+                    aria-label="Search frequently asked questions"
+                    placeholder="Search answers, e.g. pricing, ATS, proctoring, GDPR"
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                    className="h-12 w-full rounded-xl border border-line bg-surface pl-11 pr-12 text-sm text-ink placeholder:text-ink-faint outline-none transition-colors hover:border-line-strong focus:border-accent-blue"
+                  />
+                  {query && (
+                    <button
+                      type="button"
+                      onClick={() => setQuery('')}
+                      aria-label="Clear search"
+                      className="absolute right-4 top-1/2 -translate-y-1/2 rounded-lg p-1 text-ink-faint hover:bg-surface-2 hover:text-ink transition-colors"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
+                  )}
+                </div>
 
-            {/* Category pills */}
-            <div className="flex flex-wrap gap-2" role="group" aria-label="FAQ categories">
-              <button
-                type="button"
-                onClick={() => setActiveCategory('All')}
-                aria-pressed={activeCategory === 'All'}
-                className={`rounded-full border px-3 py-1.5 text-[11px] font-semibold transition-all cursor-pointer ${
-                  activeCategory === 'All'
-                    ? 'border-accent-blue/50 bg-accent-blue/10 text-accent-blue'
-                    : 'border-line bg-surface text-ink-muted hover:border-line-strong hover:text-ink'
-                }`}
-              >
-                All · {FAQ_DATA.length}
-              </button>
-              {FAQ_CATEGORIES.map((cat) => (
-                <button
-                  key={cat}
-                  type="button"
-                  onClick={() => setActiveCategory(cat)}
-                  aria-pressed={activeCategory === cat}
-                  className={`rounded-full border px-3 py-1.5 text-[11px] font-semibold transition-all cursor-pointer ${
-                    activeCategory === cat
-                      ? 'border-accent-blue/50 bg-accent-blue/10 text-accent-blue'
-                      : 'border-line bg-surface text-ink-muted hover:border-line-strong hover:text-ink'
-                  }`}
-                >
-                  {CATEGORY_LABELS[cat]} · {counts.get(cat)}
-                </button>
-              ))}
-            </div>
+                {/* Category pills */}
+                <div className="flex flex-wrap gap-2" role="group" aria-label="FAQ categories">
+                  <button
+                    type="button"
+                    onClick={() => setActiveCategory('All')}
+                    aria-pressed={activeCategory === 'All'}
+                    className={`inline-flex min-h-11 items-center rounded-full border px-3.5 py-1 text-[11px] font-semibold transition-all cursor-pointer sm:min-h-8 ${
+                      activeCategory === 'All'
+                        ? 'border-accent-blue/50 bg-accent-blue/10 text-accent-blue'
+                        : 'border-line bg-surface text-ink-muted hover:border-line-strong hover:text-ink'
+                    }`}
+                  >
+                    All · {FAQ_DATA.length}
+                  </button>
+                  {FAQ_CATEGORIES.map((cat) => (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => setActiveCategory(cat)}
+                      aria-pressed={activeCategory === cat}
+                      className={`inline-flex min-h-11 items-center rounded-full border px-3.5 py-1 text-[11px] font-semibold transition-all cursor-pointer sm:min-h-8 ${
+                        activeCategory === cat
+                          ? 'border-accent-blue/50 bg-accent-blue/10 text-accent-blue'
+                          : 'border-line bg-surface text-ink-muted hover:border-line-strong hover:text-ink'
+                      }`}
+                    >
+                      {CATEGORY_LABELS[cat]} · {counts.get(cat)}
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
 
             {/* Answers */}
             <div className="space-y-3">
-              {filtered.map((item) => (
+              {visible.map((item) => (
                 <details
                   key={item.question}
                   className="group rounded-xl border border-line bg-surface overflow-hidden transition-all hover:border-line-strong open:border-accent-blue/40 open:shadow-[0_10px_28px_-12px_rgba(15,23,42,0.14)]"
                 >
-                  <summary className="flex cursor-pointer list-none items-start justify-between gap-5 px-5 py-4 sm:px-6 [&::-webkit-details-marker]:hidden">
+                  <summary className="flex cursor-pointer list-none items-start justify-between gap-5 px-4 py-3.5 sm:px-5 [&::-webkit-details-marker]:hidden">
                     <span className="min-w-0">
-                      <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-accent-cyan">
+                      <span className="text-[11px] font-semibold text-accent-cyan">
                         {CATEGORY_LABELS[item.category]}
                       </span>
                       <span className="mt-1 block text-sm font-bold leading-snug text-ink">
@@ -185,11 +196,26 @@ export const FaqSection: React.FC = () => {
                       aria-hidden
                     />
                   </summary>
-                  <div className="border-t border-line/50 px-5 pb-5 pt-4 text-sm leading-relaxed text-ink-muted sm:px-6">
+                  <div className="border-t border-line/50 px-4 pb-4 pt-3.5 text-sm leading-relaxed text-ink-muted sm:px-5">
                     {item.answer}
                   </div>
                 </details>
               ))}
+
+              {compact && filtered.length > 6 && (
+                <button
+                  type="button"
+                  onClick={() => setShowAll((value) => !value)}
+                  aria-expanded={showAll}
+                  className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-line bg-surface px-4 py-2.5 text-xs font-bold text-ink transition-colors hover:border-line-strong hover:text-accent-blue"
+                >
+                  {showAll ? 'Show fewer questions' : `View all ${filtered.length} questions`}
+                  <ChevronDown
+                    className={`h-4 w-4 transition-transform ${showAll ? 'rotate-180' : ''}`}
+                    aria-hidden
+                  />
+                </button>
+              )}
 
               {/* Empty state */}
               {filtered.length === 0 && (
@@ -197,7 +223,7 @@ export const FaqSection: React.FC = () => {
                   <Search className="mx-auto h-7 w-7 text-ink-faint" />
                   <p className="mt-3 text-sm font-bold text-ink">No answers match &ldquo;{query}&rdquo;</p>
                   <p className="mt-1 text-xs text-ink-muted">
-                    Try a broader term — or ask our team directly. We reply within one business day.
+                    Try a broader term, or ask our team directly.
                   </p>
                   <div className="mt-4 flex items-center justify-center gap-2">
                     <button
@@ -220,10 +246,21 @@ export const FaqSection: React.FC = () => {
             </div>
 
             {/* Result counter */}
-            <p className="text-[10px] font-mono uppercase tracking-[0.18em] text-ink-faint">
-              Showing {filtered.length} of {FAQ_DATA.length} questions{activeCategory !== 'All' ? ` in ${CATEGORY_LABELS[activeCategory as FaqCategory]}` : ''}
-              {query.trim() ? ` for “${query.trim()}”` : ''}
-            </p>
+            {!compact && (
+              <p className="text-[11px] font-mono text-ink-faint">
+                Showing {filtered.length} of {FAQ_DATA.length} questions{activeCategory !== 'All' ? ` in ${CATEGORY_LABELS[activeCategory as FaqCategory]}` : ''}
+                {query.trim() ? ` for “${query.trim()}”` : ''}
+              </p>
+            )}
+
+            {compact && (
+              <p className="text-xs text-ink-muted">
+                Still have questions?{' '}
+                <Link href="/contact" className="font-semibold text-accent-blue underline underline-offset-2">
+                  Talk to our team
+                </Link>.
+              </p>
+            )}
           </div>
         </div>
       </div>

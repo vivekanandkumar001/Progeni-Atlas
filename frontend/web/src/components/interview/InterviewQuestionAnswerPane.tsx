@@ -3,7 +3,7 @@
 import React from 'react';
 import { Volume2, Sparkles, RefreshCw, Mic as MicIcon, Send, Clock } from 'lucide-react';
 import type { AnswerFlowState } from '@/app/candidate/interview/[id]/room/page';
-import type { PlaybackState } from '@/lib/hooks/useInterviewerSpeech';
+import type { PlaybackState } from '@/lib/interview/hooks/useInterviewerSpeech';
 
 export interface InterviewQuestionAnswerPaneProps {
   turnIndex: number;

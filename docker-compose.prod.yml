@@ -1,0 +1,76 @@
+# 24x7 production stack: one image, three long-running processes.
+#
+#   web    - Flask API (port 8406)
+#   agent  - realtime interviewer WebSocket service (port 8001)
+#   worker - async scorecard job queue
+#
+# Usage:
+#   docker compose -f docker-compose.prod.yml up -d --build
+#   docker compose -f docker-compose.prod.yml ps
+#   docker compose -f docker-compose.prod.yml logs -f agent
+#
+# Requires backend/.env with real secrets and reachable MongoDB/Redis.
+# `restart: unless-stopped` + host Docker service = process survives crashes
+# and host reboots (enable the Docker service at boot).
+
+name: progeni-atlas
+
+x-common: &common
+  build:
+    context: ./backend
+    dockerfile: Dockerfile
+  restart: unless-stopped
+  network_mode: host
+  env_file:
+    - ./backend/.env
+  init: true
+  logging:
+    driver: json-file
+    options:
+      max-size: "20m"
+      max-file: "5"
+
+services:
+  web:
+    <<: *common
+    container_name: progeni-web
+    volumes:
+      - ./backend/uploads:/app/uploads
+      - ./backend/recordings:/app/recordings
+      - ./backend/data:/app/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8406/health || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 40s
+    stop_grace_period: 60s
+
+  agent:
+    <<: *common
+    container_name: progeni-agent
+    command:
+      - uvicorn
+      - agent_runtime.main:app
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8001"
+      - --proxy-headers
+    environment:
+      # Model is downloaded on the host by scripts/fetch_silero_vad.py.
+      AGENT_SILERO_MODEL_PATH: /app/models/silero_vad.onnx
+    volumes:
+      - ./backend/models:/app/models:ro
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8001/healthz || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    stop_grace_period: 60s
+
+  worker:
+    <<: *common
+    container_name: progeni-worker
+    command: ["python", "-m", "app.interview.worker"]

@@ -19,7 +19,10 @@ export const SnapshotStrip: React.FC = () => {
   ).length;
   const aptCompleted = (aptitudeAttempts ?? []).filter((a) => a.status === 'completed');
   const aptBest = aptCompleted.reduce<number | null>(
-    (acc, a) => (acc === null || a.score > acc ? a.score : acc),
+    (acc, a) => {
+      const score = a.score ?? 0;
+      return acc === null || score > acc ? score : acc;
+    },
     null
   );
   const aptAvg =

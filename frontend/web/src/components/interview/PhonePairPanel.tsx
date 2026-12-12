@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useMemo } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
-import { useMediaSource } from '@/lib/media/MediaSourceProvider';
+import { useMediaSource } from '@/lib/interview/media/MediaSourceProvider';
 import {
   Smartphone,
   Copy,

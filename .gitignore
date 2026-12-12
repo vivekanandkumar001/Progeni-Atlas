@@ -55,6 +55,9 @@ Thumbs.db
 
 .env*
 
+# Downloaded model weights (fetch with backend/scripts/fetch_silero_vad.py)
+backend/models/
+
 # Local audit scripts & generated audit artifacts (contain test-account
 # credentials in plaintext — never commit)
 /scripts/

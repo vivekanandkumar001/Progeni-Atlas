@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import { Mic, MicOff, Video, VideoOff, User } from 'lucide-react';
-import { useMediaSource } from '@/lib/media/MediaSourceProvider';
+import { useMediaSource } from '@/lib/interview/media/MediaSourceProvider';
 
 interface CandidateVideoPreviewProps {
   name?: string;

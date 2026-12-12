@@ -23,7 +23,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from app.services import code_execution_service, recording_service  # noqa: E402
 from core import security as core_security  # noqa: E402
-from routes import billing_routes, candidate_routes, interview_routes, recruiter_routes, super_admin_routes  # noqa: E402
+from routes import billing_routes, candidate_routes, recruiter_routes, super_admin_routes  # noqa: E402
+from app.interview import routes as interview_routes  # noqa: E402
 from sandbox import judge0_client  # noqa: E402
 
 

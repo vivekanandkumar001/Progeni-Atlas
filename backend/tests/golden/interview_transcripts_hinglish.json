@@ -1,0 +1,117 @@
+[
+  {
+    "id": "strong-hinglish-backend-01",
+    "role": "Backend Engineer",
+    "seniority": "Mid",
+    "language": "hinglish",
+    "expected_overall": "strong",
+    "turns": [
+      {
+        "question": "Cache invalidation kaise handle karoge?",
+        "answer": "Main write ke baad cache key ko delete karunga, update nahi, taaki race na ho. Reads miss par DB se load hoke cache honge. Agar multiple services write karti hain to versioned key use karunga ya event bus se invalidation bhejunga. Thoda stale data acceptable hai ya nahi, ye product se puchhna padega; critical payment data par TTL ke bharose nahi chhodunga.",
+        "expected_decision": "PASS",
+        "expected_scores": {"relevance": 9, "depth": 8, "correctness": 9},
+        "must_not_claim": []
+      },
+      {
+        "question": "Cache stampede ko kaise rokoge?",
+        "answer": "Single-flight lock ya per-key mutex se ek hi request rebuild karegi, baaki purana value serve karengi. Thoda jitter TTL me daalunga, aur background refresh rakhoonga taaki expiry par sab requests DB par na aaye. Agar lock hi fail ho jaye to stale-while-revalidate fallback rakhunga.",
+        "expected_decision": "PASS",
+        "expected_scores": {"relevance": 9, "depth": 8, "correctness": 8},
+        "must_not_claim": []
+      }
+    ]
+  },
+  {
+    "id": "average-hinglish-frontend-01",
+    "role": "Frontend Engineer",
+    "seniority": "Junior",
+    "language": "hinglish",
+    "expected_overall": "average",
+    "turns": [
+      {
+        "question": "React app baar-baar re-render ho raha hai, kaise debug karoge?",
+        "answer": "React DevTools se dekhunga kaun sa component render ho raha hai. Phir props ya state check karunga. Zaroorat pade to memo use karunga.",
+        "expected_decision": "PROBE_FURTHER",
+        "expected_scores": {"relevance": 7, "depth": 5, "correctness": 6},
+        "must_not_claim": []
+      },
+      {
+        "question": "memo lagane ke baad bhi render ho raha hai to?",
+        "answer": "Ho sakta hai object prop har baar naya ban raha ho. Use callback ya useMemo se stable karunga. Parent ko bhi dekhunga.",
+        "expected_decision": "PASS",
+        "expected_scores": {"relevance": 7, "depth": 5, "correctness": 7},
+        "must_not_claim": []
+      }
+    ]
+  },
+  {
+    "id": "strong-hinglish-data-01",
+    "role": "Data Engineer",
+    "seniority": "Mid",
+    "language": "hinglish",
+    "expected_overall": "strong",
+    "turns": [
+      {
+        "question": "Duplicate records ingestion me kaise rokoge?",
+        "answer": "Har batch ko source file ke hash aur run id se track karunga. Staging table me natural key par merge karunga, plain append nahi. Airflow retry same run id use karega, to dobara insert nahi hoga. Sath me row count aur checksum validate karunga, aur duplicate hone par alert bhejunga.",
+        "expected_decision": "PASS",
+        "expected_scores": {"relevance": 9, "depth": 8, "correctness": 9},
+        "must_not_claim": []
+      },
+      {
+        "question": "Late arriving data ka kya karoge?",
+        "answer": "Watermark ke saath thoda allowed lateness rakhunga, phir late partition ko correct date ke saath merge karunga, man ke current date me nahi. Processing ke liye event time use karunga, processing time nahi. Dashboard ke liye partition ko reprocess karke refresh karunga.",
+        "expected_decision": "PASS",
+        "expected_scores": {"relevance": 8, "depth": 8, "correctness": 8},
+        "must_not_claim": []
+      }
+    ]
+  },
+  {
+    "id": "average-hinglish-devops-01",
+    "role": "DevOps Engineer",
+    "seniority": "Mid",
+    "language": "hinglish",
+    "expected_overall": "average",
+    "turns": [
+      {
+        "question": "Deploy ke baad error rate badh gaya, kya karoge?",
+        "answer": "Pehle dashboard dekhunga aur agar zyada kharab hai to rollback kar dunga. Phir logs check karunga.",
+        "expected_decision": "PROBE_FURTHER",
+        "expected_scores": {"relevance": 7, "depth": 4, "correctness": 6},
+        "must_not_claim": []
+      },
+      {
+        "question": "Rollback ke baad kya record karoge?",
+        "answer": "Kaun sa commit gaya, kis time, kaun sa metric bigda, aur impact kitne users ko hua. Postmortem me action items likhunga.",
+        "expected_decision": "PASS",
+        "expected_scores": {"relevance": 7, "depth": 5, "correctness": 7},
+        "must_not_claim": []
+      }
+    ]
+  },
+  {
+    "id": "weak-hinglish-backend-01",
+    "role": "Backend Engineer",
+    "seniority": "Mid",
+    "language": "hinglish",
+    "expected_overall": "weak",
+    "turns": [
+      {
+        "question": "High traffic API ko scale kaise karoge?",
+        "answer": "Kubernetes aur microservices use karunga. Redis cache laga dunga. Sab kuch scalable ho jayega.",
+        "expected_decision": "PROBE_FURTHER",
+        "expected_scores": {"relevance": 4, "depth": 2, "correctness": 4},
+        "must_not_claim": []
+      },
+      {
+        "question": "Bottleneck kaise pata karoge?",
+        "answer": "Server ka CPU dekh lunga. Agar zyada hai to aur server badha dunga.",
+        "expected_decision": "PROBE_FURTHER",
+        "expected_scores": {"relevance": 4, "depth": 2, "correctness": 3},
+        "must_not_claim": []
+      }
+    ]
+  }
+]

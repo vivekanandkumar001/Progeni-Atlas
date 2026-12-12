@@ -24,7 +24,7 @@ import {
   clampPlaybackRate,
   safeHash,
   useInterviewerSpeech,
-} from '../hooks/useInterviewerSpeech';
+} from '../interview/hooks/useInterviewerSpeech';
 
 const originalFetch = globalThis.fetch;
 after(() => {

@@ -26,6 +26,9 @@ TRANSCRIPT_DAYS = 365
 PROCTORING_DAYS = 90
 RESUME_VECTOR_DAYS = 30
 PII_DAYS_AFTER_DECISION = 30
+# Operational agent log (event replay + resume memory). Short-lived by design;
+# a resume token lives an hour, so 30 days can never break an active session.
+AGENT_EVENT_DAYS = 30
 
 
 def run_retention(db, *, dry_run: bool = True, actor_email: str = "system") -> dict[str, Any]:
@@ -35,6 +38,7 @@ def run_retention(db, *, dry_run: bool = True, actor_email: str = "system") -> d
     proctoring_cutoff = now - timedelta(days=PROCTORING_DAYS)
     pii_cutoff = now - timedelta(days=PII_DAYS_AFTER_DECISION)
     vectors_cutoff = now - timedelta(days=RESUME_VECTOR_DAYS)
+    agent_cutoff_ts = (now - timedelta(days=AGENT_EVENT_DAYS)).timestamp()
 
     report: dict[str, Any] = {
         "dry_run": dry_run,
@@ -44,6 +48,7 @@ def run_retention(db, *, dry_run: bool = True, actor_email: str = "system") -> d
             "proctoring": f"delete proctoring_events older than {PROCTORING_DAYS}d",
             "resume_vectors": f"delete resume vectors older than {RESUME_VECTOR_DAYS}d",
             "pii": f"redact PII fields on sessions decided >{PII_DAYS_AFTER_DECISION}d ago",
+            "agent_runtime_events": f"delete agent event log + session checkpoints older than {AGENT_EVENT_DAYS}d",
         },
         "actions": [],
     }
@@ -120,6 +125,21 @@ def run_retention(db, *, dry_run: bool = True, actor_email: str = "system") -> d
             }},
         )
         action["redacted"] = res.modified_count
+    report["actions"].append(action)
+
+    # --- realtime agent event log + resume checkpoints (operational data)
+    agent_events = db.interview_agent_events.count_documents({"ts": {"$lt": agent_cutoff_ts}})
+    agent_sessions = db.interview_agent_sessions.count_documents({"updated_at": {"$lt": agent_cutoff_ts}})
+    action = {
+        "policy": "agent_runtime_events",
+        "candidates": agent_events + agent_sessions,
+        "deleted": 0,
+    }
+    if not dry_run and action["candidates"]:
+        action["deleted"] = (
+            db.interview_agent_events.delete_many({"ts": {"$lt": agent_cutoff_ts}}).deleted_count
+            + db.interview_agent_sessions.delete_many({"updated_at": {"$lt": agent_cutoff_ts}}).deleted_count
+        )
     report["actions"].append(action)
 
     return report

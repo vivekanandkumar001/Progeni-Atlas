@@ -492,9 +492,9 @@ export default function SuperAdminShell({ children }: { children: React.ReactNod
               ))}
             </nav>
 
-            <div className="mt-6 rounded-2xl border border-emerald-400/20 bg-emerald-400/5 p-4">
-              <div className="flex items-center gap-2 text-xs font-bold text-accent-emerald">
-                <ShieldCheck className="h-4 w-4" /> Governed Access
+            <div className="mt-6 rounded-2xl border border-line bg-surface-2 p-4">
+              <div className="flex items-center gap-2 text-xs font-bold text-ink">
+                <ShieldCheck className="h-4 w-4 text-accent-emerald" /> Governed Access
               </div>
               <p className="mt-2 text-[11px] leading-5 text-ink-muted">
                 Platform RBAC is enforced server-side. Broad technical reach, but every privileged

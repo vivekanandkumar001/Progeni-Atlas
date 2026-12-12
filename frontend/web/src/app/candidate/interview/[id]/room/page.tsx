@@ -23,14 +23,14 @@ if (typeof window !== 'undefined' && !(window as unknown as Record<string, unkno
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { ConnectionState } from 'livekit-client';
-import { MediaSourceProvider, useMediaSource } from '@/lib/media/MediaSourceProvider';
+import { MediaSourceProvider, useMediaSource } from '@/lib/interview/media/MediaSourceProvider';
 import type { ProctoringHealthState } from '@/lib/proctoring/proctoringHealth';
-import { useInterviewProctoring } from '@/lib/hooks/useInterviewProctoring';
-import { useInterviewerSpeech, safeHash, logAudioEvent } from '@/lib/hooks/useInterviewerSpeech';
-import { TelephonicBargeInController } from '@/lib/media/BargeInAudioController';
-import { useInterviewAudioRecorder } from '@/lib/hooks/useInterviewAudioRecorder';
-import { useInterviewSessionRecorder } from '@/lib/hooks/useInterviewSessionRecorder';
-import { usePhoneCompanionSync } from '@/lib/hooks/usePhoneCompanionSync';
+import { useInterviewProctoring } from '@/lib/interview/hooks/useInterviewProctoring';
+import { useInterviewerSpeech, safeHash, logAudioEvent, getAudioTimelineSnapshot } from '@/lib/interview/hooks/useInterviewerSpeech';
+import { TelephonicBargeInController } from '@/lib/interview/media/BargeInAudioController';
+import { useInterviewAudioRecorder } from '@/lib/interview/hooks/useInterviewAudioRecorder';
+import { useInterviewSessionRecorder } from '@/lib/interview/hooks/useInterviewSessionRecorder';
+import { usePhoneCompanionSync } from '@/lib/interview/hooks/usePhoneCompanionSync';
 import { InterviewRoomHeader } from '@/components/interview/InterviewRoomHeader';
 import { AIAvatarViewport, AIState } from '@/components/interview/AIAvatarViewport';
 import { CandidateVideoPreview } from '@/components/interview/CandidateVideoPreview';
@@ -50,8 +50,8 @@ import { InterviewStatusBanner } from '@/components/interview/InterviewStatusBan
 import { InterviewQuestionAnswerPane } from '@/components/interview/InterviewQuestionAnswerPane';
 import { PhoneDisconnectOverlay } from '@/components/interview/PhoneDisconnectOverlay';
 import { ConcludingOverlay } from '@/components/interview/ConcludingOverlay';
-import { useWebSpeechRecognition } from '@/lib/hooks/useWebSpeechRecognition';
-import { resolveAnswerSubmissionText } from '@/lib/hooks/speechTranscript';
+import { useWebSpeechRecognition } from '@/lib/interview/hooks/useWebSpeechRecognition';
+import { resolveAnswerSubmissionText } from '@/lib/interview/hooks/speechTranscript';
 import {
   startInterviewSession,
   answerInterviewQuestion,
@@ -71,7 +71,7 @@ import {
   decrementDisplayedSeconds,
   readAuthoritativeSeconds,
   startInterviewCountdownTicker,
-} from '@/lib/interviewCountdown';
+} from '@/lib/interview/interviewCountdown';
 import {
   Code2,
   Layers,
@@ -695,6 +695,10 @@ function LiveInterviewRoom({ sessionId }: { sessionId: string }) {
         try {
           const state = await getInterviewState(sessionId);
           if (cancelled) return;
+          if ((state as { voice_agent?: boolean }).voice_agent === true) {
+            router.replace(`/candidate/interview/${sessionId}/room-agent`);
+            return;
+          }
           applyContract(state as unknown as InterviewContract);
           success = true;
           setApiError(null);
@@ -749,7 +753,6 @@ function LiveInterviewRoom({ sessionId }: { sessionId: string }) {
           } else if (state.question) {
             const textHash = safeHash(state.question);
             const dialogueId = `${sessionId}:q:${state.turn_index ?? 0}:${textHash}`;
-            logAudioEvent('QUESTION_RESTORED', { dialogue_id: dialogueId, turn_index: state.turn_index, state: state.state, text_hash: textHash });
 
             if (activeDialogueIdRef.current === dialogueId || playedDialogueKeysRef.current.has(dialogueId) || failedDialogueKeysRef.current.has(dialogueId)) {
               logAudioEvent('RESUME_EFFECT_SKIPPED_ACTIVE_OR_PLAYED', { dialogue_id: dialogueId, active_dialogue: activeDialogueIdRef.current });
@@ -759,6 +762,7 @@ function LiveInterviewRoom({ sessionId }: { sessionId: string }) {
               return;
             }
 
+            logAudioEvent('QUESTION_RESTORED', { dialogue_id: dialogueId, turn_index: state.turn_index, state: state.state, text_hash: textHash });
             stopCurrentPlayback('resume_effect_new_dialogue');
             setSubtitles([
               { id: `q-${state.turn_index ?? 0}-${Date.now()}`, speaker: 'Sarah Chen', text: state.question },
@@ -830,7 +834,10 @@ function LiveInterviewRoom({ sessionId }: { sessionId: string }) {
     // If the candidate typed/edited text (or provided an explicit answerOverride),
     // skip the up-to-3s /transcribe wait because typed/edited text is authoritative.
     const typedOrEdited = Boolean(answerOverride && answerOverride.trim()) || isUserEditingRef.current;
+    const sttWaitStartedAt = Date.now();
+    logAudioEvent('STT_WAIT_START', { turn_index: turnIndex, typed_or_edited: typedOrEdited });
     const serverTranscript = await stopAndTranscribeAnswer(typedOrEdited);
+    logAudioEvent('STT_WAIT_END', { turn_index: turnIndex, duration_ms: Date.now() - sttWaitStartedAt, got_server_transcript: Boolean(serverTranscript) });
 
     const rawText = typedOrEdited
       ? resolveAnswerSubmissionText({
@@ -904,6 +911,8 @@ function LiveInterviewRoom({ sessionId }: { sessionId: string }) {
     try {
       const qId = submittedQuestionId;
       const idempotencyKey = `answer:${sessionId}:turn-${turnIndex}:q-${qId}`;
+      const answerPostStartedAt = Date.now();
+      logAudioEvent('ANSWER_POST_START', { turn_index: turnIndex, question_id: qId });
       const res = await answerInterviewQuestion(
         sessionId,
         textToSend,
@@ -912,7 +921,9 @@ function LiveInterviewRoom({ sessionId }: { sessionId: string }) {
         latestCodeRef.current.code || undefined,
         latestCodeRef.current.language || undefined,
         latestCodeRef.current.telemetry || undefined,
+        getAudioTimelineSnapshot(),
       );
+      logAudioEvent('ANSWER_POST_END', { turn_index: turnIndex, duration_ms: Date.now() - answerPostStartedAt, finished: Boolean(res.finished) });
 
       if (thinkingBridgeTimerRef.current) {
         window.clearTimeout(thinkingBridgeTimerRef.current);
@@ -922,6 +933,13 @@ function LiveInterviewRoom({ sessionId }: { sessionId: string }) {
       // Guard against races where the turn might have progressed
       if (questionGenerationTokenRef.current !== currentQuestionToken) {
         console.warn('[Submit] Ignoring response for stale question token');
+        // A newer question owns the turn now. If nothing re-armed the answer
+        // window, don't strand the UI in EVALUATING with capture closed.
+        if (answerFlowStateRef.current === 'EVALUATING') {
+          isAnswerCaptureClosedRef.current = false;
+          setFlowState('LISTENING_FOR_ANSWER');
+          setAiState('listening');
+        }
         return;
       }
 
@@ -1011,6 +1029,10 @@ function LiveInterviewRoom({ sessionId }: { sessionId: string }) {
       // Preserve submitted text for explicit retry without reopening automatic listening
       setCandidateAnswer(textToSend);
       candidateAnswerRef.current = textToSend;
+      // Reopen the answer window: the submit lock is released in `finally`,
+      // and the effect below re-arms the countdown once it is safe to do so.
+      // Without this the room sat in SILENCE_PENDING with no timer (dead state).
+      isAnswerCaptureClosedRef.current = false;
       setFlowState('SILENCE_PENDING');
       setAiState('listening');
     } finally {
@@ -1094,6 +1116,7 @@ function LiveInterviewRoom({ sessionId }: { sessionId: string }) {
     autoSubmitCountdown,
     autoSubmitPending,
     cancelSilenceTimer,
+    startSilenceTimer,
     isThinkingPaused,
     extendThinkingTime,
     micTrackEnded,
@@ -1142,6 +1165,15 @@ function LiveInterviewRoom({ sessionId }: { sessionId: string }) {
     cancelSilenceTimerRef.current = cancelSilenceTimer;
     stopVadRef.current = stopVad;
   }, [cancelSilenceTimer, stopVad]);
+
+  // A failed /answer used to leave SILENCE_PENDING with capture closed and no
+  // armed timer ("submitting in 4s" forever). Once the submit lock is released,
+  // re-arm the countdown if the answer is still pending.
+  useEffect(() => {
+    if (answerFlowState !== 'SILENCE_PENDING' || isSubmitting || autoSubmitPending) return;
+    if (isAnswerCaptureClosedRef.current) return;
+    startSilenceTimer();
+  }, [answerFlowState, isSubmitting, autoSubmitPending, startSilenceTimer]);
 
   // Phone Reconnect State Logic
   const {

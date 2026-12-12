@@ -14,63 +14,63 @@ export const FAQ_DATA: FaqItem[] = [
     category: 'Platform',
     question: 'What is Progeni Atlas?',
     answer:
-      'Progeni Atlas is an enterprise-grade autonomous AI technical interview and skills assessment platform. It conducts live two-way voice interviews, multi-language coding assessments in a secure browser sandbox, records disclosed interaction counters for human review — no gaze or facial analysis — and automatically generates calibrated recruiter scoring dossiers.',
+      'Progeni Atlas runs live video technical interviews in the browser. Candidates talk to an AI interviewer on camera, write and run code in a sandbox, and receive a written scorecard afterwards. Integrity checks are limited to disclosed counters, such as tab switches and pastes, which a human reviews.',
   },
   {
     category: 'Platform',
     question: 'How does autonomous AI technical interviewing work?',
     answer:
-      'Candidates join through a web link with zero software installation. An autonomous AI interviewer engages the candidate in live adaptive dialogue, poses real-world coding problems, executes code in a secure cloud sandbox, and generates an evidence-linked evaluation report across technical depth, problem-solving and architecture.',
+      'Candidates open a web link and install nothing. The AI interviewer plans questions from the résumé and job description, follows up on what the candidate says, and sets a coding task. Code runs in a sandbox, and the session ends with a report across technical depth, problem solving and architecture.',
   },
   {
     category: 'Platform',
     question: 'Which engineering roles and technical tracks are supported?',
     answer:
-      'Full-Stack Development, Backend Systems Engineering, Frontend Architecture, DevOps & Site Reliability Engineering (SRE), Machine Learning Engineering, System Design and Data Structures & Algorithms.',
+      'Full-stack development, backend systems, frontend architecture, DevOps and SRE, machine learning engineering, system design, and data structures and algorithms.',
   },
   {
     category: 'Platform',
     question: 'What programming languages are supported in the Progeni Atlas coding sandbox?',
     answer:
-      'The in-browser sandbox supports Python 3, TypeScript, JavaScript (Node.js), C++, Go, and Java with real-time terminal output, automated unit tests, and runtime complexity evaluation.',
+      'Python 3 and JavaScript (Node.js) run in the browser sandbox, with terminal output, automated unit tests and runtime complexity review. More runtimes are in progress.',
   },
   {
     category: 'Platform',
     question: 'How fast is the setup, and do I need engineering time to integrate?',
     answer:
-      'From signup to first live interview is under 30 minutes — create organization, generate an invite link, paste it into your ATS or email. No engineering time, SDKs or browser extensions required; everything runs in the browser.',
+      'Most teams book their first interview within 30 minutes of signing up: create an organisation, generate an invite link, then send it by email or paste it into your ATS. No SDK, browser extension or engineering work.',
   },
   {
     category: 'Platform',
     question: 'What happens after an interview completes?',
     answer:
-      'Within minutes of the session ending, the AI pipeline produces a calibrated dossier: rubric-aligned scores with quotes from the transcript, a code-quality assessment, proctoring summary, and a recommendation. Dossiers are exportable as PDF or synced to your ATS.',
+      'When the session ends, the pipeline writes a scorecard with rubric scores, notes linked to the transcript and code, an integrity summary and a recommendation. Export it as a PDF or sync it to your ATS.',
   },
   {
     category: 'Platform',
     question: 'Does Progeni Atlas work for non-engineering roles?',
     answer:
-      'Progeni Atlas is optimized for engineering and data roles. Product-management, design and operations hiring flows are supported via custom rubrics configured by your admin panel.',
+      'The product is built for engineering and data roles. Product, design and operations hiring can run on custom rubrics configured in the admin panel.',
   },
 
   // ─── Pricing & Credits ────────────────────────────────────────────────
   {
     category: 'Pricing',
-    question: 'How does billing work — is it per-interview or subscription?',
+    question: 'How does billing work, is it per-interview or subscription?',
     answer:
-      'Progeni Atlas uses transparent duration-based billing: ₹1.00 = 1 Credit, billed strictly at 0.5 Credits per minute (2 minutes per ₹1). No seats, no subscriptions, no minimum commit — you only pay for assessed minutes.',
+      'Credits cost ₹1 each. An assessed minute costs 0.5 credits, so ₹1 covers two minutes. There are no seats, subscriptions or minimum commitment; you pay for the minutes you use.',
   },
   {
     category: 'Pricing',
     question: 'What is included in the free trial?',
     answer:
-      'Every new organization receives 2 complimentary 10-minute demo screenings. They are fully featured — the AI interviewer, live sandbox and generated dossier work exactly as in production sessions.',
+      'New organisations get two free 10-minute demo interviews. They use the same interviewer, sandbox and scorecard as a paid session.',
   },
   {
     category: 'Pricing',
     question: 'Are there enterprise volume discounts or annual contracts?',
     answer:
-      'Yes. Annual commitments and volume tiers unlock discounted credit rates (up to 30% off), dedicated success management, SSO/SCIM provisioning and custom SLA terms. Contact sales for a proposal tailored to your hiring plan.',
+      'Annual commitments and volume tiers come with discounted credit rates, dedicated success management and custom contract terms. Contact sales for a proposal based on your hiring plan.',
   },
 
   // ─── Proctoring & Integrity ──────────────────────────────────────────
@@ -78,13 +78,13 @@ export const FAQ_DATA: FaqItem[] = [
     category: 'Proctoring',
     question: 'How does Progeni Atlas prevent AI cheating and unauthorized assistance?',
     answer:
-      'A disclosed counter model: tab-focus and paste counts are recorded for human review — no gaze tracking, no facial analysis, no biometrics, and no kernel-level software.',
+      'We count rather than record. Tab switches, paste attempts and fullscreen exits are added to the report for a recruiter to interpret. There is no gaze tracking, facial analysis, biometrics or kernel-level software.',
   },
   {
     category: 'Proctoring',
     question: 'How are false flags handled?',
     answer:
-      'Every flag is evidence-linked (timestamp + transcript quote + telemetry), never auto-disqualifying. Recruiters review flags inside the dossier before making decisions. Candidates can always request a manual review through our support team.',
+      'Every flag carries a timestamp, event detail and telemetry, and none can disqualify a candidate automatically. Recruiters review flags inside the dossier, and candidates can ask for a manual review through support.',
   },
 
   // ─── For Recruiters ──────────────────────────────────────────────────
@@ -92,13 +92,13 @@ export const FAQ_DATA: FaqItem[] = [
     category: 'Recruiters',
     question: 'Can I integrate Progeni Atlas with my ATS?',
     answer:
-      'Yes. Native webhook + API integrations with Greenhouse, Workday and Lever, plus generic REST/webhook endpoints for other systems. Candidate invites, statuses and final dossiers sync both directions automatically.',
+      'Yes. Greenhouse, Workday, Lever and Ashby connect through native integrations, and CSV / Google Sheets import covers bulk lists. A generic REST/webhook endpoint connects anything else. Invites, statuses and final dossiers sync with your ATS.',
   },
   {
     category: 'Recruiters',
     question: 'Can I customize the evaluation rubric per role?',
     answer:
-      'Yes. Rubrics are per-role and fully configurable — competencies, weights, difficulty curve, question pool domains and pass/recommendation thresholds — all managed from your super-admin panel.',
+      'Yes. Rubrics are set per role: competencies, weights, question topics and pass/recommendation thresholds. Recruiters manage them from the rubric settings in their admin panel.',
   },
 
   // ─── Security & Compliance ────────────────────────────────────────────
@@ -106,13 +106,13 @@ export const FAQ_DATA: FaqItem[] = [
     category: 'Security',
     question: 'Where is candidate data stored, and who can see it?',
     answer:
-      'Data is stored in encrypted MongoDB Atlas clusters with TLS 1.3 in transit and AES-256 at rest. Interview audio and code are processed in isolated worker sandboxes. Access is role-gated (candidate / recruiter / admin / super-admin) with full audit logs.',
+      'Data lives in encrypted MongoDB Atlas clusters, with TLS 1.3 in transit and AES-256 at rest. Interview audio and code are processed in isolated worker sandboxes. Access is role-gated (candidate, recruiter, admin, super-admin) and audit-logged.',
   },
   {
     category: 'Security',
     question: 'Is Progeni Atlas compliant with GDPR / India DPDP?',
     answer:
-      'Yes. Configurable data retention and right-to-erasure workflows are available to organisations, and candidates receive an AI/AEDT notice before every session. Full details, including your right to human review and how to request deletion, live in our Privacy Policy at /privacy and AI Transparency notice at /ai-transparency.',
+      'Progeni Atlas is built to support GDPR and India DPDP obligations. Organisations can configure data retention and right-to-erasure workflows, and candidates see an AI/AEDT notice before every session. The Privacy Policy at /privacy and AI Transparency notice at /ai-transparency cover human review and deletion requests.',
   },
 
   // ─── For Candidates ───────────────────────────────────────────────────
@@ -120,18 +120,18 @@ export const FAQ_DATA: FaqItem[] = [
     category: 'Candidates',
     question: 'What should a candidate expect in the interview?',
     answer:
-      'A friendly, adaptive two-way voice conversation with a short coding task in your browser. Everything runs on the web link sent in the invite — no downloads, registrations or webcam-only requirements beyond standard browser permissions.',
+      'A short, adaptive video conversation with an AI interviewer, plus a coding task, all in the browser. Candidates open the link from the invite; there are no downloads or separate registration beyond standard browser permissions.',
   },
   {
     category: 'Candidates',
     question: 'Can candidates practice AI interviews before taking a real recruiter screening?',
     answer:
-      'Yes. Progeni Atlas includes a dedicated Candidate Practice Drill Lab where developers can simulate live AI voice interviews, test their microphone and camera, and practice coding algorithms with immediate AI feedback.',
+      'Yes. The Candidate Practice Drill Lab runs the same AI video interview and coding format, with microphone and camera checks and immediate feedback. It is open to candidates before a recruiter screening.',
   },
   {
     category: 'Candidates',
     question: 'How are candidates scored in the AI evaluation dossier?',
     answer:
-      'Scoring is strictly rubric-based and calibrated across Core Technical Depth, System Design & Architecture, Problem-Solving Logic, and Communication Clarity. Every score is linked to verifiable quotes from the transcript and executed code tests.',
+      'Scores are rubric-based and cover technical depth, system design and architecture, problem-solving logic, and communication. Each score points back to transcript evidence and executed code tests.',
   },
 ];

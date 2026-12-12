@@ -4,7 +4,7 @@ Pure tests only: no live database, network, or LLM calls.
 """
 import os
 import sys
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, call
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -12,7 +12,9 @@ from flask import Flask, g  # noqa: E402
 
 from app.services import llm_service  # noqa: E402
 from core import context, db as db_core  # noqa: E402
-from routes import aptitude_routes, candidate_routes, interview_routes  # noqa: E402
+from app.aptitude import routes as aptitude_routes  # noqa: E402
+from routes import candidate_routes  # noqa: E402
+from app.interview import routes as interview_routes  # noqa: E402
 
 
 class _FakeCursor:
@@ -119,9 +121,21 @@ def test_aptitude_history_uses_plain_candidate_filter(monkeypatch):
 
     assert code == 200
     assert payload.get_json()["attempts"][0]["sessionId"] == "apt-1"
-    assert db.aptitude_sessions.find.call_args.args[0] == {"candidateId": "cand-1"}
-    cursor.sort.assert_called_once_with("startedAt", -1)
-    cursor.sort.return_value.limit.assert_called_once_with(20)
+
+    # Two candidate-scoped reads: terminal history (indexed filter) first,
+    # then the resumable in-progress attempt. `call_args` is the last call,
+    # so assert the sequence explicitly instead.
+    find_calls = db.aptitude_sessions.find.call_args_list
+    assert find_calls[0].args[0] == {
+        "candidateId": "cand-1",
+        "status": {"$in": ["completed", "terminated"]},
+    }
+    assert find_calls[1].args[0]["candidateId"] == "cand-1"
+    assert find_calls[1].args[0]["status"] == "in_progress"
+    assert "expiresAt" in find_calls[1].args[0]
+
+    assert cursor.sort.call_args_list == [call("startedAt", -1), call("startedAt", -1)]
+    assert cursor.sort.return_value.limit.call_args_list == [call(20), call(5)]
 
 
 # ---------------------------------------------------------------------------
@@ -267,7 +281,7 @@ def test_ensure_indexes_covers_hot_query_shapes():
 
     meta_call = db["_meta"].update_one.call_args
     assert meta_call.args[0] == {"_id": "schema_version"}
-    assert meta_call.args[1]["$set"]["v"] == db_core._SCHEMA_VERSION == 6
+    assert meta_call.args[1]["$set"]["v"] == db_core._SCHEMA_VERSION == 7
 
 
 def test_notification_backfill_batches_existence_check():

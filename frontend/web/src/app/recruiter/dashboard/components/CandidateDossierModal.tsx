@@ -164,7 +164,7 @@ export function CandidateDossierModal({
          <span className="text-[9px] text-ink-faint block mt-0.5">
            {selectedCandidate.aptitudeScore.percentileBasis === 'norm_pool'
              ? `vs ${selectedCandidate.aptitudeScore.normPoolSize ?? 0} attempts`
-             : 'Benchmarking — pool < 30'}
+             : 'Benchmarking — pool < 300'}
          </span>
        </div>
        <div className="p-3 rounded-xl bg-surface text-center">

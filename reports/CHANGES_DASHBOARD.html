@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Progeni Atlas - Engineering Changes</title>
+<style>
+  :root { --bg:#0b1020; --card:#141b2d; --line:#26314a; --text:#e6ebf5; --muted:#94a3b8;
+          --green:#22c55e; --amber:#f59e0b; --red:#ef4444; --blue:#3b82f6; --violet:#8b5cf6; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text);
+         font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
+  .wrap { max-width:1180px; margin:0 auto; padding:36px 22px 70px; }
+  h1 { font-size:30px; margin:0 0 6px; letter-spacing:-.4px; }
+  .sub { color:var(--muted); margin-bottom:26px; font-size:14px; }
+  .hero { display:flex; gap:14px; flex-wrap:wrap; margin-bottom:28px; }
+  .stat { background:var(--card); border:1px solid var(--line); border-radius:14px;
+          padding:16px 20px; min-width:170px; flex:1; }
+  .stat .k { color:var(--muted); font-size:12px; text-transform:uppercase; letter-spacing:.6px; }
+  .stat .v { font-size:24px; font-weight:700; margin-top:6px; }
+  .stat .v.green { color:var(--green); } .stat .v.amber { color:var(--amber); }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(270px,1fr)); gap:16px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:20px; }
+  .card h2 { font-size:16px; margin:0 0 4px; display:flex; align-items:center; gap:9px; }
+  .card .tag { font-size:11px; padding:3px 9px; border-radius:999px; font-weight:700; }
+  .done { background:rgba(34,197,94,.15); color:var(--green); border:1px solid rgba(34,197,94,.35); }
+  .part { background:rgba(245,158,11,.14); color:var(--amber); border:1px solid rgba(245,158,11,.35); }
+  .wait { background:rgba(148,163,184,.12); color:var(--muted); border:1px solid rgba(148,163,184,.3); }
+  .card p { color:var(--muted); font-size:13px; line-height:1.55; margin:8px 0 0; }
+  ul { margin:10px 0 0; padding-left:18px; } li { font-size:13.5px; line-height:1.7; color:#cfd8e8; }
+  .section { margin-top:34px; }
+  .section h2 { font-size:19px; margin:0 0 14px; }
+  table { width:100%; border-collapse:collapse; background:var(--card); border-radius:14px; overflow:hidden; }
+  th,td { text-align:left; padding:11px 14px; border-bottom:1px solid var(--line); font-size:13.5px; vertical-align:top; }
+  th { color:var(--muted); font-weight:600; font-size:12px; text-transform:uppercase; letter-spacing:.5px; background:#101728; }
+  tr:last-child td { border-bottom:0; }
+  code { background:#0d1424; border:1px solid var(--line); padding:1px 6px; border-radius:6px; font-size:12px; color:#c7d2fe; }
+  .num { font-variant-numeric:tabular-nums; }
+  .ok { color:var(--green); font-weight:700; } .warn { color:var(--amber); font-weight:700; }
+  .note { border-left:3px solid var(--violet); background:rgba(139,92,246,.08);
+          padding:14px 16px; border-radius:0 12px 12px 0; color:#d8d5ff; font-size:13.5px; line-height:1.65; }
+  footer { margin-top:40px; color:var(--muted); font-size:12px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Progeni Atlas - Engineering Changes</h1>
+  <div class="sub">P0 -> P3 implementation snapshot &middot; 12 Dec 2026 &middot; uncommitted working tree</div>
+
+  <div class="hero">
+    <div class="stat"><div class="k">Backend tests</div><div class="v green">392 passed</div></div>
+    <div class="stat"><div class="k">Known failures</div><div class="v green">0</div></div>
+    <div class="stat"><div class="k">Load test</div><div class="v green">500 sessions</div></div>
+    <div class="stat"><div class="k">All-in @ 2k/mo</div><div class="v green">&#8377;4.25</div></div>
+    <div class="stat"><div class="k">Session budget</div><div class="v">&#8377;5 cap</div></div>
+  </div>
+
+  <div class="grid">
+    <div class="card">
+      <h2>P0 - Voice latency &amp; cost <span class="tag done">CODE DONE</span></h2>
+      <p>Two-week quality/cost baseline.</p>
+      <ul>
+        <li>Silero VAD model + verified SHA-256</li>
+        <li>10% practice rollout config + bucketing test</li>
+        <li>Stage metrics: VAD end, STT final, LLM TTFT, TTS TTFB, playback, turn total</li>
+        <li>p50/p95 report + Prometheus histograms</li>
+        <li>TTS LRU cache (both paths)</li>
+        <li>Prompt 5,910 -> 4,187 chars; output cap 600</li>
+        <li>20-transcript golden set + eval runner</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h2>P1 - Smarter &amp; Hinglish <span class="tag done">CODE DONE</span></h2>
+      <p>Agent improvements, budget neutral.</p>
+      <ul>
+        <li>Cross-turn memory (last 3 turns, seeded on reconnect)</li>
+        <li>Confidence-based second pass (bounded, latency-guarded)</li>
+        <li>Hinglish STT (<code>multi</code>) + en-IN TTS voice</li>
+        <li>Fallback metrics: STT switch, TTS fallback, breaker, resume</li>
+        <li>Async scorecard worker + index</li>
+        <li>5 Hinglish golden transcripts</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h2>P2 - Routing, re-plan, analytics <span class="tag part">PARTIAL</span></h2>
+      <p>Quality per rupee and recruiter insight.</p>
+      <ul>
+        <li>Model routing A/B core + escalation rules + kill switch</li>
+        <li>Session re-planning: max 2, future-only, idempotent</li>
+        <li>Recruiter analytics backend (aggregate only, no PII)</li>
+        <li>Premium S2S contract + entitlement + hard cap</li>
+        <li>Recruiter analytics UI at <code>/recruiter/analytics</code></li>
+        <li>Gemini Live / OpenAI Realtime codecs + session layer</li>
+        <li class="warn">Pending: staging A/B run, S2S wallet deduction, live S2S validation</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h2>P3 - Scale core <span class="tag part">SLICE</span></h2>
+      <p>Scale, enterprise, monetization.</p>
+      <ul>
+        <li>Per-turn usage/cost metering (LLM, STT, TTS -> INR)</li>
+        <li>Cross-pod resume memory snapshot/restore</li>
+        <li>Load test: 500 concurrent, 0 errors (p95 145 ms, local)</li>
+        <li>Retention covers agent event log (30d)</li>
+        <li>24x7 compose stack + CI gate + runbook</li>
+        <li>Grafana dashboard + Prometheus alert rules</li>
+        <li>Object storage seam (local / S3-compatible)</li>
+        <li>72h soak runner (smoke-verified) + deployment runbook</li>
+        <li>5-language routing (en, Hinglish, hi, te, ta)</li>
+        <li class="warn">Pending: actual deploy, billing, SSO, WAF, live S2S</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="section">
+    <h2>Cost math - 10-minute interview</h2>
+    <table>
+      <tr><th>Sessions / month</th><th>All-in per session</th><th>Margin at &#8377;5 price</th><th>Within &#8377;3.5-5?</th></tr>
+      <tr><td class="num">500</td><td class="num">&#8377;11.00</td><td class="num">-&#8377;6.00</td><td class="warn">No</td></tr>
+      <tr><td class="num">1,000</td><td class="num">&#8377;6.50</td><td class="num">-&#8377;1.50</td><td class="warn">No</td></tr>
+      <tr><td class="num">2,000</td><td class="num">&#8377;4.25</td><td class="num">+&#8377;0.75</td><td class="ok">Yes</td></tr>
+      <tr><td class="num">5,000</td><td class="num">&#8377;2.90</td><td class="num">+&#8377;2.10</td><td class="ok">Yes</td></tr>
+      <tr><td class="num">10,000</td><td class="num">&#8377;2.45</td><td class="num">+&#8377;2.55</td><td class="ok">Yes</td></tr>
+    </table>
+    <p class="sub" style="margin-top:10px">Assumes &#8377;4,500 fixed infra + &#8377;2 variable per session. FX &#8377;92.5/$ (code previously used 83).</p>
+  </div>
+
+  <div class="section">
+    <h2>Verification</h2>
+    <table>
+      <tr><th>Check</th><th>Result</th></tr>
+      <tr><td><code>pytest backend/tests -q</code></td><td><span class="ok">392 passed</span>, 0 failed</td></tr>
+      <tr><td>Agent load test</td><td><span class="ok">500 sessions / 15,000 frames / 0 errors</span> &middot; RTT p50 94.57 ms, p95 145.45 ms, p99 256.18 ms</td></tr>
+      <tr><td>Soak harness smoke</td><td><span class="ok">6 rounds / 30 sessions / 0 failed</span> &middot; 72h run is wall-clock, deployment only</td></tr>
+      <tr><td>Golden eval (English)</td><td><span class="ok">GATE PASSED</span> &middot; 20 transcripts / 40 turns</td></tr>
+      <tr><td>Golden eval (Hinglish)</td><td><span class="ok">GATE PASSED</span> &middot; 5 transcripts / 10 turns</td></tr>
+      <tr><td>Latency sample</td><td><span class="ok">voice-to-voice p50 1,120 ms / p95 2,350 ms</span> &middot; SLO PASS</td></tr>
+      <tr><td>Silero model</td><td><span class="ok">using_silero = True</span> &middot; 2,204,103 bytes &middot; SHA-256 verified</td></tr>
+    </table>
+  </div>
+
+  <div class="section">
+    <h2>Not done yet (needs infra / keys / UI)</h2>
+    <table>
+      <tr><th>Item</th><th>Blocked by</th></tr>
+      <tr><td>Routing A/B staging run (20%) + shadow compare report</td><td>Staging access + provider keys</td></tr>
+      <tr><td>Real Gemini eval run</td><td>API key</td></tr>
+      <tr><td>Live S2S validation (codecs ready)</td><td>Provider credentials</td></tr>
+      <tr><td>72h soak (runner ready)</td><td>72 hours of wall-clock + staging</td></tr>
+      <tr><td>Billing, SSO, WAF, regional deploy, actual deployment</td><td>Cloud accounts + credentials</td></tr>
+      <tr><td>Staging rollout 10% -> 50% + real-device check</td><td>Deployment</td></tr>
+    </table>
+  </div>
+
+  <div class="section">
+    <div class="note">
+      <strong>Honest position:</strong> "World-best quality" cannot be guaranteed by a claim - it is protected by the golden eval gate,
+      hard-turn escalation and the known-failure discipline. The &#8377;3.5-5 all-in target is reachable only from ~2,000 sessions/month
+      on lean infra; below that, fixed cost dominates. Nothing was committed to git.
+    </div>
+  </div>
+
+  <footer>Generated from the working tree. Costs are estimates from public list prices; latency is server-side unless playback acks are present.</footer>
+</div>
+</body>
+</html>

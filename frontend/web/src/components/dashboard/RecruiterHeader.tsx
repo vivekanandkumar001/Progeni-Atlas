@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   AlertTriangle,
+  BarChart3,
   CheckCircle2,
   CreditCard,
   FileCheck,
@@ -164,6 +165,7 @@ export const RecruiterHeader: React.FC = () => {
 
   const navLinks = [
     { name: 'Dashboard', href: '/recruiter/dashboard', icon: LayoutDashboard },
+    { name: 'Interview Analytics', href: '/recruiter/analytics', icon: BarChart3 },
     { name: 'Candidate Dossiers', href: '/recruiter/dossiers', icon: Users },
     { name: 'Evaluation Rubrics', href: '/recruiter/rubrics', icon: FileCheck },
     { name: 'ATS Integrations', href: '/recruiter/integrations', icon: Workflow },

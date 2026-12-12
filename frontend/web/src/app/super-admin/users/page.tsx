@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Coins, Gift, KeyRound, ShieldCheck, UserCog, UserX, Users } from 'lucide-react';
+import { Brain, Coins, Gift, KeyRound, ShieldCheck, UserCog, UserX, Users } from 'lucide-react';
 import {
   Card,
   CardHeader,
@@ -45,6 +45,40 @@ const roleTone: Record<string, 'cyan' | 'violet' | 'emerald' | 'neutral'> = {
   candidate: 'emerald',
 };
 
+type UserAptitudeAttempt = {
+  sessionId: string | null;
+  templateId: string | null;
+  templateTitle: string;
+  status: string;
+  overallScore?: number | null;
+  accuracyPercent?: number | null;
+  percentile?: number | null;
+  trustScore?: number | null;
+  integrityVerdict?: string | null;
+  startedAt?: string | null;
+  completedAt?: string | null;
+  durationMinutes?: number | null;
+  terminatedReason?: string | null;
+};
+
+type UserAptitudeResponse = {
+  success: boolean;
+  user?: { id: string; email?: string | null; name?: string | null; role?: string | null; status?: string | null };
+  summary?: {
+    attempts: number;
+    completed: number;
+    inProgress: number;
+    terminated: number;
+    bestScore: number | null;
+    avgScore: number | null;
+    avgAccuracy: number | null;
+    avgTrust: number | null;
+    bestPercentile: number | null;
+  };
+  sections?: { section: string; attempted: number; correct: number; accuracy: number }[];
+  attempts?: UserAptitudeAttempt[];
+};
+
 export default function SuperAdminUsersPage() {
   const { user: currentUser, toast } = useSuperAdmin();
   const [users, setUsers] = useState<PlatformUser[]>([]);
@@ -65,6 +99,12 @@ export default function SuperAdminUsersPage() {
   const [creditReference, setCreditReference] = useState('');
   const [creditReason, setCreditReason] = useState('');
   const [creditSaving, setCreditSaving] = useState(false);
+
+  // Per-user aptitude profile modal
+  const [aptitudeUser, setAptitudeUser] = useState<PlatformUser | null>(null);
+  const [aptitudeData, setAptitudeData] = useState<UserAptitudeResponse | null>(null);
+  const [aptitudeLoading, setAptitudeLoading] = useState(false);
+  const [aptitudeError, setAptitudeError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -187,6 +227,29 @@ export default function SuperAdminUsersPage() {
     setCreditUser(null);
     setCreditAccount(null);
     setCreditAccountError(null);
+  };
+
+  const openAptitude = useCallback(async (target: PlatformUser) => {
+    setAptitudeUser(target);
+    setAptitudeData(null);
+    setAptitudeError(null);
+    setAptitudeLoading(true);
+    try {
+      const body = await saFetch<UserAptitudeResponse>(
+        `/api/super-admin/users/${encodeURIComponent(target.id)}/aptitude`
+      );
+      setAptitudeData(body);
+    } catch (e) {
+      setAptitudeError(e instanceof Error ? e.message : 'Unable to load aptitude history.');
+    } finally {
+      setAptitudeLoading(false);
+    }
+  }, []);
+
+  const closeAptitude = () => {
+    setAptitudeUser(null);
+    setAptitudeData(null);
+    setAptitudeError(null);
   };
 
   const submitCredit = async () => {
@@ -370,6 +433,14 @@ export default function SuperAdminUsersPage() {
                             </span>
                           ) : (
                             <>
+                              <GhostButton
+                                icon={Brain}
+                                disabled={busyId === u.id}
+                                onClick={() => void openAptitude(u)}
+                                className="border-violet-500/30 text-accent-violet hover:bg-violet-500/10"
+                              >
+                                Aptitude
+                              </GhostButton>
                               <GhostButton
                                 icon={Coins}
                                 disabled={busyId === u.id}
@@ -577,6 +648,153 @@ export default function SuperAdminUsersPage() {
                 </div>
               </>
             ) : null}
+          </div>
+        </div>
+      )}
+
+      {/* Aptitude profile — per-user attempts, aggregates and section accuracy */}
+      {aptitudeUser && (
+        <div
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) closeAptitude();
+          }}
+        >
+          <div className="flex max-h-[85vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-line bg-surface shadow-2xl">
+            <div className="flex items-start justify-between border-b border-line p-5">
+              <div className="flex items-center gap-2">
+                <Brain className="h-5 w-5 text-accent-violet" />
+                <div>
+                  <h3 className="font-bold text-ink">Aptitude profile</h3>
+                  <p className="text-[11px] text-ink-muted">
+                    {aptitudeUser.fullName || aptitudeUser.email}
+                    {aptitudeUser.organizationName ? ` · ${aptitudeUser.organizationName}` : ''}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={closeAptitude}
+                aria-label="Close aptitude profile"
+                className="rounded-lg border border-line p-1.5 text-ink-muted hover:bg-surface-2 hover:text-ink"
+              >
+                ×
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-5">
+              {aptitudeLoading ? (
+                <p className="text-xs text-ink-muted">Loading aptitude history…</p>
+              ) : aptitudeError ? (
+                <ErrorBanner message={aptitudeError} />
+              ) : aptitudeData ? (
+                <div className="space-y-5">
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                    {[
+                      { label: 'Attempts', value: aptitudeData.summary?.attempts ?? 0, sub: `${aptitudeData.summary?.completed ?? 0} completed` },
+                      { label: 'Best score', value: aptitudeData.summary?.bestScore != null ? `${aptitudeData.summary.bestScore}%` : '—', sub: `avg ${aptitudeData.summary?.avgScore ?? '—'}%` },
+                      { label: 'Best percentile', value: aptitudeData.summary?.bestPercentile != null ? `${aptitudeData.summary.bestPercentile}th` : '—', sub: 'norm pool' },
+                      { label: 'Avg accuracy', value: aptitudeData.summary?.avgAccuracy != null ? `${aptitudeData.summary.avgAccuracy}%` : '—', sub: 'correct / attempted' },
+                      { label: 'Avg trust', value: aptitudeData.summary?.avgTrust != null ? `${aptitudeData.summary.avgTrust}/100` : '—', sub: 'integrity' },
+                      { label: 'Terminated', value: aptitudeData.summary?.terminated ?? 0, sub: `${aptitudeData.summary?.inProgress ?? 0} in progress` },
+                    ].map((tile) => (
+                      <div key={tile.label} className="rounded-xl bg-surface-2 p-3 text-center">
+                        <p className="text-[10px] uppercase text-ink-faint">{tile.label}</p>
+                        <p className="mt-0.5 text-lg font-black tabular-nums text-ink">{tile.value}</p>
+                        <p className="text-[9px] text-ink-faint">{tile.sub}</p>
+                      </div>
+                    ))}
+                  </div>
+
+                  {(aptitudeData.sections?.length ?? 0) > 0 && (
+                    <div>
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-ink-faint">Section accuracy (pooled)</p>
+                      <div className="mt-2 space-y-2">
+                        {(aptitudeData.sections ?? []).map((section) => (
+                          <div key={section.section}>
+                            <div className="flex items-baseline justify-between text-[10px]">
+                              <span className="font-semibold text-ink-muted">{section.section}</span>
+                              <span className="tabular-nums text-ink-faint">
+                                {section.correct}/{section.attempted} · {section.accuracy}%
+                              </span>
+                            </div>
+                            <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-inset">
+                              <div
+                                className="h-full rounded-full bg-gradient-to-r from-cyan-500 to-indigo-500"
+                                style={{ width: `${Math.min(100, section.accuracy)}%` }}
+                              />
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  <div>
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-ink-faint">Attempt history</p>
+                    {(aptitudeData.attempts?.length ?? 0) === 0 ? (
+                      <EmptyState
+                        title="No aptitude attempts"
+                        hint="This user has not attempted any aptitude test yet."
+                        icon={Brain}
+                      />
+                    ) : (
+                      <div className="mt-2 overflow-x-auto">
+                        <table className="w-full min-w-[620px] text-left text-xs">
+                          <thead>
+                            <tr className="border-b border-line text-[9px] uppercase tracking-wider text-ink-faint">
+                              <th className="pb-2 pr-3">Date</th>
+                              <th className="pb-2 pr-3">Track</th>
+                              <th className="pb-2 pr-3">Status</th>
+                              <th className="pb-2 pr-3">Score</th>
+                              <th className="pb-2 pr-3">Accuracy</th>
+                              <th className="pb-2 pr-3">Trust</th>
+                              <th className="pb-2">Report</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-line/60">
+                            {(aptitudeData.attempts ?? []).map((attempt) => (
+                              <tr key={attempt.sessionId ?? `${attempt.startedAt}-${attempt.templateTitle}`}>
+                                <td className="py-2 pr-3 text-ink-faint">{formatDateTime(attempt.startedAt) || '—'}</td>
+                                <td className="max-w-[160px] truncate py-2 pr-3 text-ink-muted" title={attempt.templateTitle}>
+                                  {attempt.templateTitle}
+                                </td>
+                                <td className="py-2 pr-3">
+                                  <Pill tone={attempt.status === 'completed' ? 'emerald' : attempt.status === 'terminated' ? 'rose' : 'cyan'}>
+                                    {attempt.status.replace(/_/g, ' ')}
+                                  </Pill>
+                                </td>
+                                <td className="py-2 pr-3 tabular-nums font-semibold text-ink">
+                                  {attempt.overallScore != null ? `${attempt.overallScore}%` : '—'}
+                                </td>
+                                <td className="py-2 pr-3 tabular-nums text-ink-muted">
+                                  {attempt.accuracyPercent != null ? `${attempt.accuracyPercent}%` : '—'}
+                                </td>
+                                <td className="py-2 pr-3 tabular-nums text-ink-muted">{attempt.trustScore ?? '—'}</td>
+                                <td className="py-2">
+                                  {attempt.status === 'completed' && attempt.sessionId ? (
+                                    <a
+                                      href={`/candidate/aptitude/test/${attempt.sessionId}/report`}
+                                      target="_blank"
+                                      rel="noreferrer"
+                                      className="font-semibold text-accent-cyan hover:underline"
+                                    >
+                                      View
+                                    </a>
+                                  ) : (
+                                    <span className="text-ink-faint">—</span>
+                                  )}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              ) : null}
+            </div>
           </div>
         </div>
       )}

@@ -5,10 +5,13 @@ Authoritative balance resolution and credit sanitation.
 """
 
 from datetime import datetime, timezone
+import logging
 import math
 
-from core.db import get_mongo_db
+from core.db import get_mongo_db, mongo_transaction, TransactionCommitError
 from core import anomaly as _anomaly
+
+logger = logging.getLogger("progeni_atlas.wallet")
 
 
 # Canonical, published pricing contract. Historical ledger rows are immutable;
@@ -200,27 +203,46 @@ def grant_signup_free_credits(user_doc: dict, reason: str = "Signup Welcome Cred
     if res.modified_count != 1:
         return 0.0
     credits = cfg["credits"]
-    db.wallets.update_one(
-        {"userId": uid},
-        {"$inc": {"availableCredits": credits, "promotionalCredits": credits},
-         "$set": {"updated_at": now_iso, "isLowBalance": False}},
-        upsert=True,
-    )
+    ledger_doc = {
+        "id": f"tx-welcome-{uid}-{int(datetime.now(timezone.utc).timestamp())}",
+        "userId": uid,
+        "entryType": "signup_bonus",
+        "category": "IN",
+        "title": reason,
+        "reason": f"One-time welcome credits on signup (admin grant, {credits:g} credits)",
+        "amountCredits": credits,
+        "amountInr": 0.0,
+        "status": "COMPLETED",
+        "createdAt": now_iso,
+    }
+
+    def _apply_grant(session):
+        kw = {"session": session} if session is not None else {}
+        db.wallets.update_one(
+            {"userId": uid},
+            {"$inc": {"availableCredits": credits, "promotionalCredits": credits},
+             "$set": {"updated_at": now_iso, "isLowBalance": False}},
+            upsert=True,
+            **kw,
+        )
+        try:
+            db.wallet_transactions.insert_one(dict(ledger_doc), **kw)
+        except Exception:
+            if session is not None:
+                raise  # inside a transaction: balance and ledger move together
+            # Non-transactional: ledger stays best-effort (balance was credited).
+
     try:
-        db.wallet_transactions.insert_one({
-            "id": f"tx-welcome-{uid}-{int(datetime.now(timezone.utc).timestamp())}",
-            "userId": uid,
-            "entryType": "signup_bonus",
-            "category": "IN",
-            "title": reason,
-            "reason": f"One-time welcome credits on signup (admin grant, {credits:g} credits)",
-            "amountCredits": credits,
-            "amountInr": 0.0,
-            "status": "COMPLETED",
-            "createdAt": now_iso,
-        })
-    except Exception:
-        pass  # ledger is best-effort; balance was already credited atomically
+        with mongo_transaction(db) as session:
+            _apply_grant(session)
+    except TransactionCommitError:
+        logger.error("[Wallet] Signup grant commit outcome unknown for %s; not retrying", uid)
+    except Exception as grant_err:
+        logger.warning("[Wallet] Signup grant transaction failed, retrying without: %s", grant_err)
+        try:
+            _apply_grant(None)
+        except Exception:
+            pass
     return credits
 
 
@@ -474,36 +496,48 @@ def settle_interview_billing_completion(session_id: str, session_doc: dict) -> f
     cost = 0.0 if is_demo else round(billable_minutes * credits_per_minute, 2)
     now_iso = datetime.now(timezone.utc).isoformat()
 
-    # Deduct wallet balance if non-demo
-    if cost > 0:
-        db.wallets.update_one(
-            {"userId": target_user_id},
-            {
-                "$inc": {"availableCredits": -cost, "consumedCredits": cost},
-                "$set": {"updated_at": now_iso}
-            },
-            upsert=True
-        )
+    ledger_doc = {
+        "id": tx_id,
+        "userId": target_user_id,
+        "sessionId": session_id,
+        "txRef": f"TXN-SETTLE-{session_id[:8].upper()}",
+        "entryType": "free_demo" if is_demo else "interview_settlement",
+        "category": "DEMO" if is_demo else "OUT",
+        "title": f"Interview Settlement: {role_name}",
+        "reason": "Complimentary Practice Session" if is_demo else f"Verified AI Screening Settlement ({cost:g} cr, {billable_minutes}m pro-rated)",
+        "amountCredits": -cost,
+        "amountInr": cost,
+        "status": "COMPLETED",
+        "createdAt": now_iso,
+    }
 
-    # Insert immutable transaction record
-    db.wallet_transactions.update_one(
-        {"id": tx_id},
-        {"$set": {
-            "id": tx_id,
-            "userId": target_user_id,
-            "sessionId": session_id,
-            "txRef": f"TXN-SETTLE-{session_id[:8].upper()}",
-            "entryType": "free_demo" if is_demo else "interview_settlement",
-            "category": "DEMO" if is_demo else "OUT",
-            "title": f"Interview Settlement: {role_name}",
-            "reason": "Complimentary Practice Session" if is_demo else f"Verified AI Screening Settlement ({cost:g} cr, {billable_minutes}m pro-rated)",
-            "amountCredits": -cost,
-            "amountInr": cost,
-            "status": "COMPLETED",
-            "createdAt": now_iso
-        }},
-        upsert=True
-    )
+    def _apply_settlement(session):
+        kw = {"session": session} if session is not None else {}
+        # Deduct wallet balance if non-demo
+        if cost > 0:
+            db.wallets.update_one(
+                {"userId": target_user_id},
+                {
+                    "$inc": {"availableCredits": -cost, "consumedCredits": cost},
+                    "$set": {"updated_at": now_iso}
+                },
+                upsert=True,
+                **kw,
+            )
+        # Insert immutable transaction record
+        db.wallet_transactions.update_one({"id": tx_id}, {"$set": dict(ledger_doc)}, upsert=True, **kw)
+
+    try:
+        with mongo_transaction(db) as session:
+            _apply_settlement(session)
+    except TransactionCommitError:
+        logger.error("[Wallet] Settlement commit outcome unknown for %s; not retrying", session_id)
+    except Exception as settle_err:
+        logger.warning("[Wallet] Settlement transaction failed, retrying without: %s", settle_err)
+        try:
+            _apply_settlement(None)
+        except Exception:
+            pass
     try:
         _anomaly.note_debit(target_user_id, cost, str(session_id), is_demo=is_demo)
     except Exception:

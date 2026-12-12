@@ -151,6 +151,18 @@ export const logAudioEvent = (event: string, details: Record<string, unknown>) =
   }
 };
 
+/**
+ * Bounded copy of the in-memory turn timeline, safe to attach to the /answer
+ * payload so per-stage latency is persisted server-side instead of dying with
+ * the tab.
+ */
+export const getAudioTimelineSnapshot = (limit = 80): AudioTimelineEvent[] => {
+  if (typeof window === 'undefined') return [];
+  const w = window as Window & { __progeniAudioTimeline?: AudioTimelineEvent[] };
+  const timeline = w.__progeniAudioTimeline || [];
+  return timeline.slice(-Math.max(1, limit)).map((entry) => ({ ...entry, details: { ...entry.details } }));
+};
+
 export function useInterviewerSpeech({
   sessionId,
   stream,
@@ -540,12 +552,17 @@ export function useInterviewerSpeech({
                   try {
                     const sb = ms.addSourceBuffer('audio/mpeg');
                     reader = streamRes.body!.getReader();
+                    let firstChunk = true;
                     for (;;) {
                       if (controller.signal.aborted || ms.readyState !== 'open') break;
                       const { done, value } = await reader.read();
                       if (done || controller.signal.aborted || ms.readyState !== 'open') {
                         if (!controller.signal.aborted && ms.readyState === 'open') ms.endOfStream();
                         return;
+                      }
+                      if (firstChunk) {
+                        firstChunk = false;
+                        logAudioEvent('TTS_FIRST_CHUNK', { dialogue_id: dialogueId, bytes: value.byteLength });
                       }
                       await new Promise<void>((res2) => {
                         sb.addEventListener('updateend', () => res2(), { once: true });

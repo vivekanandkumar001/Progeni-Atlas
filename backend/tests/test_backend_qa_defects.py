@@ -15,7 +15,8 @@ from core import wallet as wallet_core  # noqa: E402
 from core.aptitude_bank import APTITUDE_QUESTIONS_CATALOG  # noqa: E402
 from core.aptitude_generator import validate_question_item  # noqa: E402
 from core.aptitude_families import FAMILIES, render_family_item  # noqa: E402
-from routes import aptitude_routes, billing_routes, candidate_routes  # noqa: E402
+from app.aptitude import routes as aptitude_routes  # noqa: E402
+from routes import billing_routes, candidate_routes  # noqa: E402
 
 
 # ---------------------------------------------------------------------------

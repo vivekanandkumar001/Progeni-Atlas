@@ -34,7 +34,7 @@ from core.shadow_metering import cost_for_llm
 
 cost_bp = Blueprint("cost_bp", __name__)
 
-USD_TO_INR = 83.0
+USD_TO_INR = 92.5
 
 
 # --------------------------------------------------------------------------- pricing (rate card)

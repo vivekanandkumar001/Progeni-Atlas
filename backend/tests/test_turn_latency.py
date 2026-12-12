@@ -15,7 +15,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from core import voice_metering  # noqa: E402
-from routes import interview_routes  # noqa: E402
+from app.interview import routes as interview_routes  # noqa: E402
 
 
 def test_answer_idempotency_accepts_request_id_and_legacy_key():

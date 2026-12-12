@@ -8,6 +8,7 @@ import {
   Activity,
   BarChart3,
   BookOpen,
+  Brain,
   Briefcase,
   Building2,
   Coins,
@@ -48,6 +49,7 @@ export const SUPER_ADMIN_NAV: SuperAdminNavGroup[] = [
       { label: 'Users & Accounts', href: '/super-admin/users', icon: Users, description: 'Candidate, recruiter and admin accounts' },
       { label: 'Roles & Permissions', href: '/super-admin/roles', icon: ShieldCheck, description: 'RBAC matrix, role hierarchy and action policy' },
       { label: 'Jobs & Interviews', href: '/super-admin/interviews', icon: Video, description: 'Platform-wide interview oversight' },
+      { label: 'Aptitude & Question Bank', href: '/super-admin/aptitude', icon: Brain, description: 'Cognitive screening attempts, question-bank health, exposure and integrity' },
       { label: 'Company Careers', href: '/super-admin/careers', icon: Briefcase, description: 'Progeni Atlas internal job openings and candidate applications' },
     ],
   },
@@ -366,6 +368,17 @@ export function formatCurrencyInr(value: number | null | undefined): string {
 }
 
 export const formatCurrencyUsd = formatCurrencyInr;
+
+/** Render the IST auto-generation schedule, e.g. [22] -> "10:00 PM IST". */
+export function formatIstSchedule(hours?: number[] | null): string {
+  const list = (hours && hours.length ? [...hours] : [22]).sort((a, b) => a - b);
+  const fmt = (h: number) => {
+    const suffix = h >= 12 ? 'PM' : 'AM';
+    const hour12 = h % 12 === 0 ? 12 : h % 12;
+    return `${hour12}:00 ${suffix}`;
+  };
+  return `${list.map(fmt).join(' & ')} IST`;
+}
 
 export type DemoAnalyticsSummary = {
   totalRegisteredTrials: number;

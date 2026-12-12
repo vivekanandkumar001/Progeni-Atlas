@@ -1,7 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
-import { apiFetch, persistSession } from '@/lib/api';
+import React, { useState } from 'react';
 import { Loader2 } from 'lucide-react';
 
 interface OAuthButtonsProps {
@@ -10,115 +9,82 @@ interface OAuthButtonsProps {
   onError?: (error: string) => void;
 }
 
-export function OAuthButtons({ role = 'candidate', onSuccess, onError }: OAuthButtonsProps) {
-  const [loadingProvider, setLoadingProvider] = useState<'google' | 'github' | null>(null);
+type OAuthProvider = 'google' | 'github';
 
-  // Check URL query parameters for GitHub OAuth code on redirect
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const params = new URLSearchParams(window.location.search);
-    const code = params.get('code');
-    const state = params.get('state');
+interface PendingOAuth {
+  provider: OAuthProvider;
+  state: string;
+  redirectUri: string;
+  role: 'candidate' | 'recruiter';
+}
 
-    if (code && state === 'progeni_github_oauth') {
-      // Clean query params from URL
-      params.delete('code');
-      params.delete('state');
-      const cleanSearch = params.toString();
-      const cleanUrl = window.location.pathname + (cleanSearch ? `?${cleanSearch}` : '');
-      window.history.replaceState(null, '', cleanUrl);
+const OAUTH_PENDING_KEY = 'tp_oauth_pending';
 
-      handleGithubCodeExchange(code);
-    }
-  }, []);
+const GOOGLE_AUTH_URL = 'https://accounts.google.com/o/oauth2/v2/auth';
+const GITHUB_AUTH_URL = 'https://github.com/login/oauth/authorize';
 
-  const handleGithubCodeExchange = async (code: string) => {
-    setLoadingProvider('github');
-    try {
-      const res = await apiFetch('/api/auth/oauth/github', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify({ code, role }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data?.error || data?.message || 'GitHub authentication failed');
-      }
+/** Both providers come back to the same page so one registered URL covers all entry points. */
+function oauthRedirectUri(): string {
+  return window.location.origin + '/auth/callback';
+}
 
-      persistSession(data?.token || data?.access_token, undefined, data?.user || {});
-      if (onSuccess) {
-        onSuccess(data.user, data.redirectUrl);
-      } else {
-        window.location.assign(data.redirectUrl || (role === 'recruiter' ? '/recruiter/dashboard' : '/candidate/dashboard'));
-      }
-    } catch (err: any) {
-      if (onError) onError(err.message || 'GitHub authentication failed');
-    } finally {
-      setLoadingProvider(null);
-    }
+function randomState(): string {
+  if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) return crypto.randomUUID();
+  return `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+}
+
+export function OAuthButtons({ role = 'candidate', onError }: OAuthButtonsProps) {
+  const [loadingProvider, setLoadingProvider] = useState<OAuthProvider | null>(null);
+
+  const reportError = (message: string) => {
+    if (onError) onError(message);
+    else if (typeof window !== 'undefined') window.alert(message);
+    setLoadingProvider(null);
   };
 
-  const handleGoogleLogin = async () => {
-    setLoadingProvider('google');
-    const googleClientId = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID;
-
-    if (!googleClientId) {
-      // If client ID is not yet defined in environment, show clear actionable notice
-      if (onError) {
-        onError('Google OAuth client ID is not configured. Please set NEXT_PUBLIC_GOOGLE_CLIENT_ID in .env.local');
-      } else {
-        alert('Google OAuth client ID is not configured. Please set NEXT_PUBLIC_GOOGLE_CLIENT_ID in your environment.');
-      }
-      setLoadingProvider(null);
+  const startOAuth = (
+    provider: OAuthProvider,
+    clientId: string | undefined,
+    authUrl: string,
+    extraParams: Record<string, string>
+  ) => {
+    if (!clientId) {
+      reportError(
+        `${provider === 'google' ? 'Google' : 'GitHub'} OAuth client ID is not configured. ` +
+          `Please set NEXT_PUBLIC_${provider.toUpperCase()}_CLIENT_ID in .env.local`
+      );
       return;
     }
-
+    setLoadingProvider(provider);
+    const redirectUri = oauthRedirectUri();
+    const state = randomState();
+    const pending: PendingOAuth = { provider, state, redirectUri, role };
     try {
-      // Standard Google OAuth 2.0 endpoint
-      const redirectUri = window.location.origin + window.location.pathname;
-      const scope = 'openid email profile';
-      const authUrl = `https://accounts.google.com/o/oauth2/v2/auth?client_id=${encodeURIComponent(
-        googleClientId
-      )}&redirect_uri=${encodeURIComponent(
-        redirectUri
-      )}&response_type=token&scope=${encodeURIComponent(scope)}&prompt=select_account`;
-
-      window.location.assign(authUrl);
-    } catch (err: any) {
-      if (onError) onError(err.message || 'Could not initialize Google login');
-      setLoadingProvider(null);
+      window.sessionStorage.setItem(OAUTH_PENDING_KEY, JSON.stringify(pending));
+    } catch {
+      /* storage can be disabled; the callback then fails closed on the state check */
     }
+    const params = new URLSearchParams({
+      client_id: clientId,
+      redirect_uri: redirectUri,
+      response_type: 'code',
+      state,
+      ...extraParams,
+    });
+    window.location.assign(`${authUrl}?${params.toString()}`);
   };
 
-  const handleGithubLogin = async () => {
-    setLoadingProvider('github');
-    const githubClientId = process.env.NEXT_PUBLIC_GITHUB_CLIENT_ID;
+  const handleGoogleLogin = () => {
+    startOAuth('google', process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID, GOOGLE_AUTH_URL, {
+      scope: 'openid email profile',
+      prompt: 'select_account',
+    });
+  };
 
-    if (!githubClientId) {
-      if (onError) {
-        onError('GitHub OAuth client ID is not configured. Please set NEXT_PUBLIC_GITHUB_CLIENT_ID in .env.local');
-      } else {
-        alert('GitHub OAuth client ID is not configured. Please set NEXT_PUBLIC_GITHUB_CLIENT_ID in your environment.');
-      }
-      setLoadingProvider(null);
-      return;
-    }
-
-    try {
-      const redirectUri = window.location.origin + window.location.pathname;
-      const scope = 'read:user user:email';
-      const authUrl = `https://github.com/login/oauth/authorize?client_id=${encodeURIComponent(
-        githubClientId
-      )}&redirect_uri=${encodeURIComponent(redirectUri)}&scope=${encodeURIComponent(
-        scope
-      )}&state=progeni_github_oauth`;
-
-      window.location.assign(authUrl);
-    } catch (err: any) {
-      if (onError) onError(err.message || 'Could not initialize GitHub login');
-      setLoadingProvider(null);
-    }
+  const handleGithubLogin = () => {
+    startOAuth('github', process.env.NEXT_PUBLIC_GITHUB_CLIENT_ID, GITHUB_AUTH_URL, {
+      scope: 'read:user user:email',
+    });
   };
 
   return (

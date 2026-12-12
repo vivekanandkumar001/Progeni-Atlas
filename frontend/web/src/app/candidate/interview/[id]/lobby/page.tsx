@@ -9,7 +9,7 @@ import { NetworkJitterGauge } from '@/components/interview/NetworkJitterGauge';
 import { InterviewBriefingCard } from '@/components/interview/InterviewBriefingCard';
 import { Radio, AlertCircle, Lock, LogIn } from 'lucide-react';
 import { getInterviewState, isValidSessionId } from '@/lib/api';
-import { MediaSourceProvider } from '@/lib/media/MediaSourceProvider';
+import { MediaSourceProvider } from '@/lib/interview/media/MediaSourceProvider';
 import { BrandLogo } from '@/components/common/BrandLogo';
 
 type LobbySessionStatus = 'loading' | 'active' | 'terminal' | 'error';

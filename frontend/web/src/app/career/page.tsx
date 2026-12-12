@@ -15,22 +15,35 @@ import {
   Zap,
   CheckCircle2,
   X,
-  Send,
-  Building2 } from 'lucide-react';
+  Send } from 'lucide-react';
+
+type CareerJob = {
+  id?: string;
+  job_id?: string;
+  title: string;
+  dept: string;
+  location?: string;
+  type?: string;
+  description?: string;
+};
+
+const fieldClass =
+  'w-full rounded-xl border border-line bg-surface px-3.5 py-2.5 text-sm text-ink transition-colors placeholder:text-ink-faint hover:border-line-strong focus:border-accent-blue focus:outline-none focus:ring-2 focus:ring-blue-500/20';
 
 export default function CareerPage() {
   const [selectedDept, setSelectedDept] = useState('All');
-  const [selectedJob, setSelectedJob] = useState<any | null>(null);
+  const [selectedJob, setSelectedJob] = useState<CareerJob | null>(null);
   const [applyModalOpen, setApplyModalOpen] = useState(false);
   const [applicationSubmitted, setApplicationSubmitted] = useState(false);
   const [submittingApply, setSubmittingApply] = useState(false);
+  const [applyError, setApplyError] = useState<string | null>(null);
 
   const [applicantName, setApplicantName] = useState('');
   const [applicantEmail, setApplicantEmail] = useState('');
   const [applicantLinkedIn, setApplicantLinkedIn] = useState('');
   const [applicantNote, setApplicantNote] = useState('');
 
-  const [liveJobs, setLiveJobs] = useState<any[]>([]);
+  const [liveJobs, setLiveJobs] = useState<CareerJob[]>([]);
   const [loadingJobs, setLoadingJobs] = useState(true);
 
   useEffect(() => {
@@ -39,7 +52,7 @@ export default function CareerPage() {
       try {
         const res = await apiFetch('/api/careers/openings');
         if (res.ok) {
-          const data = (await res.json()) as { success: boolean; jobs?: any[] };
+          const data = (await res.json()) as { success: boolean; jobs?: CareerJob[] };
           if (isMounted && data.success && Array.isArray(data.jobs) && data.jobs.length > 0) {
             setLiveJobs(data.jobs);
           }
@@ -84,17 +97,19 @@ export default function CareerPage() {
 
   const filteredJobs =
     selectedDept === 'All' ? jobs : jobs.filter((j) => j.dept === selectedDept);
-  const departmentOptions = ['All', ...Array.from(new Set(jobs.map((j: any) => j.dept)))] as string[];
+  const departmentOptions = ['All', ...Array.from(new Set(jobs.map((j) => j.dept).filter(Boolean)))] as string[];
 
-  const handleOpenApply = (job: any) => {
+  const handleOpenApply = (job: CareerJob) => {
     setSelectedJob(job);
     setApplyModalOpen(true);
     setApplicationSubmitted(false);
+    setApplyError(null);
   };
 
   const handleApplySubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setSubmittingApply(true);
+    setApplyError(null);
     try {
       const res = await apiFetch('/api/careers/apply', {
         method: 'POST',
@@ -122,7 +137,7 @@ export default function CareerPage() {
         setApplicantNote('');
       }, 2500);
     } catch (err) {
-      alert(err instanceof Error ? err.message : 'Failed to submit application. Please try again.');
+      setApplyError(err instanceof Error ? err.message : 'Failed to submit application. Please try again.');
     } finally {
       setSubmittingApply(false);
     }
@@ -133,38 +148,38 @@ export default function CareerPage() {
       <Navbar />
 
       {/* Hero Section */}
-      <section className="relative overflow-hidden border-b border-line bg-gradient-to-b from-surface via-surface to-surface-deep py-20 lg:py-28">
-        <div className="absolute inset-0 bg-grid-pattern opacity-40 pointer-events-none" />
-        <div className="absolute top-10 left-1/3 w-[500px] h-[350px] bg-gradient-to-r from-blue-500/10 to-cyan-500/10 rounded-full blur-3xl pointer-events-none" />
-
-        <div className="relative max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 text-center space-y-6">
-          <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/5 text-accent-emerald text-xs font-bold uppercase tracking-wider">
-            <Sparkles className="w-3.5 h-3.5" />
-            Careers at Progeni Atlas
-          </div>
-
-          <h1 className="text-4xl sm:text-5xl lg:text-6xl font-black text-ink tracking-tight leading-[1.1]">
-            How we make hiring decisions{' '}
-            <span className="bg-gradient-to-r from-accent-blue via-accent-cyan to-accent-indigo bg-clip-text text-transparent">
-              clearer
-            </span>
-          </h1>
-
-          <p className="max-w-2xl mx-auto text-base sm:text-lg text-ink-muted">
-            We work on generative audio, real-time code sandboxing, and algorithmic fairness. Explore what we are building and how we approach candidate evaluation.
-          </p>
-
-          <div className="pt-2">
-            <a
-              href={jobs.length > 0 ? '#openings' : '/about'}
-              className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-sky-700 to-indigo-600 px-6 py-3.5 text-sm font-bold text-white shadow-lg shadow-cyan-500/20 hover:brightness-110 transition-all"
-            >
-              {loadingJobs
-                ? 'View roles'
-                : jobs.length > 0
-                  ? `View Open Roles (${jobs.length})`
-                  : 'Learn about Progeni'}
-            </a>
+      <section className="border-b border-line bg-surface">
+        <div className="mx-auto max-w-6xl px-4 py-14 sm:px-6 lg:px-8 lg:py-20">
+          <div className="max-w-3xl">
+            <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-accent-cyan">
+              Careers at Progeni Atlas
+            </p>
+            <h1 className="mt-2 text-3xl font-bold tracking-tight text-ink sm:text-4xl lg:text-5xl">
+              How we make hiring decisions clearer
+            </h1>
+            <p className="mt-3 max-w-2xl text-sm text-ink-muted sm:text-base">
+              We work on generative audio, real-time code sandboxing, and algorithmic fairness. Explore what we are building and how we approach candidate evaluation.
+            </p>
+            <div className="mt-6 flex flex-wrap items-center gap-3">
+              <a
+                href={jobs.length > 0 ? '#openings' : '/about'}
+                className="inline-flex items-center gap-2 rounded-xl bg-accent-blue px-5 py-2.5 text-sm font-bold text-white transition-colors hover:bg-accent-blue-hover"
+              >
+                {loadingJobs
+                  ? 'View roles'
+                  : jobs.length > 0
+                    ? `View open roles (${jobs.length})`
+                    : 'Learn about Progeni'}
+              </a>
+              {!loadingJobs && jobs.length === 0 && (
+                <Link
+                  href="/contact"
+                  className="inline-flex items-center gap-2 rounded-xl border border-line bg-surface-2 px-5 py-2.5 text-sm font-semibold text-ink transition-colors hover:bg-surface-3"
+                >
+                  Get in touch
+                </Link>
+              )}
+            </div>
           </div>
         </div>
       </section>
@@ -185,12 +200,12 @@ export default function CareerPage() {
             {perks.map((p, i) => {
               const IconComp = p.icon;
               return (
-                <div key={i} className="p-6 rounded-xl border border-line bg-surface-deep space-y-4 shadow-xs">
-                  <div className="w-12 h-12 rounded-2xl bg-accent-blue text-on-brand flex items-center justify-center shadow-md">
-                    <IconComp className="w-6 h-6" />
+                <div key={i} className="space-y-3 rounded-xl border border-line bg-surface p-5">
+                  <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-line bg-surface-2 text-accent-cyan">
+                    <IconComp className="h-5 w-5" />
                   </div>
-                  <h3 className="text-base font-bold text-ink">{p.title}</h3>
-                  <p className="text-xs text-ink-muted leading-relaxed">{p.desc}</p>
+                  <h3 className="text-sm font-bold text-ink">{p.title}</h3>
+                  <p className="text-xs leading-relaxed text-ink-muted">{p.desc}</p>
                 </div>
               );
             })}
@@ -211,23 +226,25 @@ export default function CareerPage() {
               </p>
             </div>
 
-            {/* Department Filter Pills */}
-            <div className="flex items-center gap-2 flex-wrap">
-              {departmentOptions.map((dept) => (
-                <button
-                  key={dept}
-                  type="button"
-                  onClick={() => setSelectedDept(dept)}
-                  className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition-all cursor-pointer ${
-                    selectedDept === dept
-                      ? 'bg-accent-blue text-on-brand shadow-xs'
-                      : 'bg-surface text-ink-muted border border-line hover:bg-surface-2'
-                  }`}
-                >
-                  {dept}
-                </button>
-              ))}
-            </div>
+            {/* Department Filter Pills — only when there is something to filter */}
+            {departmentOptions.length > 1 && (
+              <div className="flex items-center gap-2 flex-wrap">
+                {departmentOptions.map((dept) => (
+                  <button
+                    key={dept}
+                    type="button"
+                    onClick={() => setSelectedDept(dept)}
+                    className={`cursor-pointer rounded-full px-3.5 py-1.5 text-xs font-bold transition-colors ${
+                      selectedDept === dept
+                        ? 'border border-accent-blue/30 bg-accent-blue/10 text-accent-blue'
+                        : 'border border-line bg-surface text-ink-muted hover:text-ink'
+                    }`}
+                  >
+                    {dept}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
 
           {/* Job List Cards */}
@@ -248,29 +265,40 @@ export default function CareerPage() {
                 </div>
               ))
             ) : filteredJobs.length === 0 ? (
-              <div className="p-10 sm:p-14 rounded-2xl border border-dashed border-line-strong text-center space-y-4">
-                <div className="w-14 h-14 rounded-2xl bg-surface-2 text-ink-muted flex items-center justify-center mx-auto">
-                  <Building2 className="w-7 h-7" />
+              <div className="rounded-2xl border border-dashed border-line-strong p-10 text-center sm:p-12">
+                <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl border border-line bg-surface-2 text-accent-cyan">
+                  <Briefcase className="h-6 w-6" />
                 </div>
-                <div className="space-y-1.5">
-                  <h3 className="text-lg font-bold text-ink">No open roles listed</h3>
-                  <p className="text-xs sm:text-sm text-ink-muted max-w-md mx-auto">
-                    We are not accepting applications through this page at the moment. Please check back later or get in touch with questions.
-                  </p>
+                <h3 className="mt-4 text-base font-bold text-ink">No open roles right now</h3>
+                <p className="mx-auto mt-1 max-w-md text-xs leading-relaxed text-ink-muted sm:text-sm">
+                  We publish openings here as soon as a team opens one. You can still express interest or ask us
+                  anything - we reply within one business day.
+                </p>
+                <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+                  <Link
+                    href="/contact"
+                    className="inline-flex items-center gap-2 rounded-xl bg-accent-blue px-5 py-2.5 text-xs font-bold text-white transition-colors hover:bg-accent-blue-hover"
+                  >
+                    Contact us
+                  </Link>
+                  <Link
+                    href="/about"
+                    className="inline-flex items-center gap-2 rounded-xl border border-line bg-surface-2 px-5 py-2.5 text-xs font-semibold text-ink transition-colors hover:bg-surface-3"
+                  >
+                    Learn about Progeni
+                  </Link>
                 </div>
-                <Link
-                  href="/contact"
-                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-accent-blue hover:bg-accent-blue-hover text-on-brand text-xs font-bold transition-all"
-                >
-                  Get in touch
-                </Link>
+                <p className="mt-4 text-[10px] text-ink-faint">
+                  Tip: check back weekly - this list updates automatically when roles are published.
+                </p>
               </div>
             ) : (
-              filteredJobs.map((job) => (
-              <div
-                key={job.id}
-                className="p-6 sm:p-7 rounded-xl border border-line bg-surface shadow-xs hover:border-cyan-400/50 hover:shadow-lg transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-6"
-              >
+              <div className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-surface">
+                {filteredJobs.map((job) => (
+                  <div
+                    key={job.id}
+                    className="flex flex-col justify-between gap-6 p-6 transition-colors hover:bg-surface-2/60 sm:flex-row sm:items-center"
+                  >
                 <div className="space-y-2 max-w-2xl">
                   <div className="flex items-center gap-2.5 flex-wrap">
                     <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-blue-500/10 text-accent-blue  border border-blue-500/20">
@@ -294,13 +322,15 @@ export default function CareerPage() {
                   <button
                     type="button"
                     onClick={() => handleOpenApply(job)}
-                    className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-accent-blue hover:bg-accent-blue-hover   text-on-brand font-bold text-xs shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer"
+                    className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-accent-blue px-5 py-2.5 text-xs font-bold text-white transition-colors hover:bg-accent-blue-hover sm:w-auto"
                   >
-                    <span>Apply Now</span>
-                    </button>
+                    <span>Apply now</span>
+                  </button>
                 </div>
+                  </div>
+                ))}
               </div>
-            )))}
+            )}
           </div>
         </div>
       </section>
@@ -330,8 +360,8 @@ export default function CareerPage() {
 
             {applicationSubmitted ? (
               <div className="py-8 text-center space-y-3">
-                <div className="w-12 h-12 rounded-full bg-emerald-500/10 text-emerald-500 mx-auto flex items-center justify-center animate-bounce">
-                  <CheckCircle2 className="w-6 h-6" />
+                <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-emerald-500/10 text-emerald-500">
+                  <CheckCircle2 className="h-6 w-6" />
                 </div>
                 <h4 className="text-lg font-bold text-ink ">Application Received!</h4>
                 <p className="text-xs text-ink-faint max-w-xs mx-auto">
@@ -351,7 +381,7 @@ export default function CareerPage() {
                     value={applicantName}
                     onChange={(e) => setApplicantName(e.target.value)}
                     placeholder="Please enter your full name"
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-line-strong bg-inset text-sm text-ink transition-colors hover:border-ink-faint focus:outline-none focus:border-accent-blue focus:bg-surface"
+                    className={fieldClass}
                   />
                 </div>
 
@@ -366,7 +396,7 @@ export default function CareerPage() {
                     value={applicantEmail}
                     onChange={(e) => setApplicantEmail(e.target.value)}
                     placeholder="Please enter your email address"
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-line-strong bg-inset text-sm text-ink transition-colors hover:border-ink-faint focus:outline-none focus:border-accent-blue focus:bg-surface"
+                    className={fieldClass}
                   />
                 </div>
 
@@ -380,7 +410,7 @@ export default function CareerPage() {
                     value={applicantLinkedIn}
                     onChange={(e) => setApplicantLinkedIn(e.target.value)}
                     placeholder="Please enter LinkedIn, GitHub, or portfolio URL"
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-line-strong bg-inset text-sm text-ink transition-colors hover:border-ink-faint focus:outline-none focus:border-accent-blue focus:bg-surface"
+                    className={fieldClass}
                   />
                 </div>
 
@@ -394,16 +424,32 @@ export default function CareerPage() {
                     value={applicantNote}
                     onChange={(e) => setApplicantNote(e.target.value)}
                     placeholder="Please briefly highlight your relevant experience and projects..."
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-line-strong bg-inset text-sm text-ink transition-colors hover:border-ink-faint focus:outline-none focus:border-accent-blue focus:bg-surface"
+                    className={fieldClass}
                   />
                 </div>
 
+                {applyError && (
+                  <p className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-accent-rose">
+                    {applyError}
+                  </p>
+                )}
+
                 <button
                   type="submit"
-                  className="w-full py-3 rounded-xl bg-accent-blue hover:bg-accent-blue-hover text-on-brand font-bold text-sm shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer mt-2"
+                  disabled={submittingApply}
+                  className="mt-2 flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-accent-blue py-3 text-sm font-bold text-white transition-colors hover:bg-accent-blue-hover disabled:cursor-not-allowed disabled:opacity-60"
                 >
-                  <Send className="w-4 h-4" />
-                  <span>Submit Application</span>
+                  {submittingApply ? (
+                    <>
+                      <span className="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" />
+                      <span>Submitting…</span>
+                    </>
+                  ) : (
+                    <>
+                      <Send className="h-4 w-4" />
+                      <span>Submit application</span>
+                    </>
+                  )}
                 </button>
               </form>
             )}

@@ -1,8 +1,8 @@
 'use client';
 
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { SilenceVADDetector } from '@/lib/media/vad';
-import { logAudioEvent, PlaybackState } from '@/lib/hooks/useInterviewerSpeech';
+import { SilenceVADDetector } from '@/lib/interview/media/vad';
+import { logAudioEvent, PlaybackState } from '@/lib/interview/hooks/useInterviewerSpeech';
 import { transcribeInterviewAudio } from '@/lib/api';
 import type { AIState } from '@/components/interview/AIAvatarViewport';
 import type { CaptionEntry } from '@/components/interview/LiveClosedCaptions';

@@ -19,9 +19,10 @@ import { DashboardHeader } from '@/components/dashboard/DashboardHeader';
 import {
   fetchAptitudeTemplates,
   startAptitudeSession,
-  fetchCandidateAptitudeHistory,
+  fetchCandidateAptitudeOverview,
   type AptitudeTemplate,
   type AptitudeAttemptHistory,
+  type AptitudeActiveAttempt,
 } from '@/lib/api';
 import { uniqueBy } from '@/lib/collections';
 import { formatPercentile } from '@/lib/formatters';
@@ -30,6 +31,7 @@ export default function AptitudeHubPage() {
   const router = useRouter();
   const [templates, setTemplates] = useState<AptitudeTemplate[]>([]);
   const [history, setHistory] = useState<AptitudeAttemptHistory[]>([]);
+  const [activeAttempts, setActiveAttempts] = useState<AptitudeActiveAttempt[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [startingTemplateId, setStartingTemplateId] = useState<string | null>(null);
@@ -38,15 +40,16 @@ export default function AptitudeHubPage() {
   useEffect(() => {
     async function loadData() {
       try {
-        const [tmpls, hist] = await Promise.all([
+        const [tmpls, overviewData] = await Promise.all([
           fetchAptitudeTemplates(),
-          fetchCandidateAptitudeHistory(),
+          fetchCandidateAptitudeOverview(),
         ]);
-        if (tmpls === null || hist === null) {
+        if (tmpls === null || overviewData === null) {
           setLoadError('Assessment details could not be loaded. Reload the page to try again.');
         }
         setTemplates(tmpls ?? []);
-        setHistory(hist ?? []);
+        setHistory(overviewData?.attempts ?? []);
+        setActiveAttempts(overviewData?.activeAttempts ?? []);
       } catch (err) {
         console.warn('[AptitudeHub] Failed to load data:', err);
         setLoadError('Assessment details could not be loaded. Reload the page to try again.');
@@ -67,13 +70,22 @@ export default function AptitudeHubPage() {
       }
       router.push(`/candidate/aptitude/test/${session.sessionId}`);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Failed to launch test.');
+      const apiError = err as Error & { code?: string; activeSessionId?: string };
+      let message = apiError instanceof Error ? apiError.message : 'Failed to launch test.';
+      if (apiError?.code === 'APTITUDE_ACTIVE_SESSION_LIMIT') {
+        message += ' Finish or let your existing in-progress attempt expire before starting a new one.';
+      }
+      setErrorMsg(message);
       setStartingTemplateId(null);
     }
   };
 
   const uniqueHistory = uniqueBy(history, (item) => item.sessionId);
   const completedAttempts = uniqueHistory.filter((h) => h.status === 'completed');
+  const terminatedAttempts = uniqueHistory.filter((h) => h.status === 'terminated');
+  const displayedAttempts = uniqueHistory.filter(
+    (h) => h.status === 'completed' || h.status === 'terminated'
+  );
   const avgAccuracy =
     completedAttempts.length > 0
       ? Math.round(completedAttempts.reduce((acc, h) => acc + h.accuracy, 0) / completedAttempts.length)
@@ -146,6 +158,42 @@ export default function AptitudeHubPage() {
           </div>
         )}
 
+        {activeAttempts.length > 0 && (
+          <section className="space-y-3" aria-label="In-progress attempts">
+            <div className="flex items-center gap-2">
+              <h2 className="flex items-center gap-2 text-lg font-bold tracking-tight text-ink sm:text-xl">
+                <Clock className="h-5 w-5 text-accent-amber" />
+                Resume In-Progress
+              </h2>
+              <span className="rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[10px] font-bold uppercase text-accent-amber">
+                {activeAttempts.length} active
+              </span>
+            </div>
+            <div className="grid gap-3 md:grid-cols-2">
+              {activeAttempts.map((attempt) => (
+                <div
+                  key={attempt.sessionId}
+                  className="flex flex-col gap-3 rounded-2xl border border-amber-500/30 bg-amber-500/5 p-4 sm:flex-row sm:items-center sm:justify-between"
+                >
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-bold text-ink">{attempt.templateTitle}</p>
+                    <p className="mt-0.5 text-xs text-ink-muted">
+                      {attempt.answered}/{attempt.totalQuestions} answered ·{' '}
+                      {Math.max(0, Math.floor(attempt.remainingSeconds / 60))} min left
+                    </p>
+                  </div>
+                  <Link
+                    href={`/candidate/aptitude/test/${attempt.sessionId}`}
+                    className="shrink-0 rounded-xl bg-gradient-to-r from-amber-500 to-orange-600 px-4 py-2 text-center text-xs font-bold text-white shadow-lg shadow-amber-500/20 transition-all hover:from-amber-400 hover:to-orange-500"
+                  >
+                    Resume Attempt
+                  </Link>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+
         {/* SECTION 1: STANDARDIZED TEST TRACKS */}
         <section className="space-y-4">
           <div className="flex items-center justify-between">
@@ -209,7 +257,12 @@ export default function AptitudeHubPage() {
                         <span className="flex items-center gap-1.5 text-ink-faint">
                           <Clock className="w-3.5 h-3.5" /> Duration
                         </span>
-                        <span className="font-semibold text-ink">{tmpl.durationMinutes} Minutes</span>
+                        <span className="font-semibold text-ink text-right">
+                          {tmpl.durationMinutes} Minutes
+                          {tmpl.timeEnforcement === 'overall' && (
+                            <span className="block text-[10px] font-normal text-ink-faint">single overall timer</span>
+                          )}
+                        </span>
                       </div>
                       <div className="flex items-center justify-between">
                         <span className="flex items-center gap-1.5 text-ink-faint">
@@ -257,14 +310,14 @@ export default function AptitudeHubPage() {
         {/* SCORE TREND (visible once 2+ attempts exist) */}
         {completedAttempts.length >= 2 && (() => {
           const ordered = [...completedAttempts].reverse();
-          const maxScore = Math.max(...ordered.map((a) => a.score), 100);
+          const maxScore = Math.max(...ordered.map((a) => a.score ?? 0), 100);
           const W = 560;
           const H = 120;
           const PAD = 24;
           const stepX = (W - PAD * 2) / (ordered.length - 1);
           const points = ordered.map((a, i) => {
             const x = PAD + i * stepX;
-            const y = H - PAD - (a.score / maxScore) * (H - PAD * 2);
+            const y = H - PAD - ((a.score ?? 0) / maxScore) * (H - PAD * 2);
             return [x, y];
           });
           const path = points.map(([x, y], i) => `${i === 0 ? 'M' : 'L'}${x.toFixed(1)},${y.toFixed(1)}`).join(' ');
@@ -309,7 +362,7 @@ export default function AptitudeHubPage() {
                 <div key={item} className="h-20 animate-pulse rounded-2xl border border-line bg-surface" />
               ))}
             </div>
-          ) : completedAttempts.length === 0 ? (
+          ) : completedAttempts.length === 0 && terminatedAttempts.length === 0 ? (
             <div className="p-8 rounded-2xl bg-surface border border-line text-center space-y-3">
               <Brain className="w-10 h-10 text-ink-faint mx-auto" />
               <h3 className="text-base font-semibold text-ink">No Completed Scorecards Yet</h3>
@@ -332,35 +385,69 @@ export default function AptitudeHubPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-line">
-                  {completedAttempts.map((att) => (
-                    <tr key={att.sessionId} className="hover:bg-surface-2/60 transition-colors">
-                      <td className="py-3.5 px-4 sm:px-6 font-medium text-ink">
-                        <div>{att.templateTitle}</div>
-                        <div className="text-[10px] text-ink-faint font-mono">
-                          {new Date(att.startedAt).toLocaleDateString()}
-                        </div>
-                      </td>
-                      <td className="py-3.5 px-4 font-bold text-accent-cyan">{att.score}%</td>
-                      <td className="py-3.5 px-4 text-accent-emerald font-semibold">{att.accuracy}%</td>
-                      <td className="py-3.5 px-4 font-bold text-accent-amber">{formatPercentile(att.percentile)}</td>
-                      <td className="py-3.5 px-4">
-                        <span className={`inline-flex items-center gap-1 font-semibold ${att.trustScore >= 80 ? 'text-accent-emerald' : 'text-rose-500'}`}>
-                          <ShieldCheck className="w-3.5 h-3.5" />
-                          {att.trustScore}%
-                        </span>
-                      </td>
-                      <td className="py-3.5 px-4 text-ink-muted">{att.speedIndex}</td>
-                      <td className="py-3.5 px-4 text-right">
-                        <Link
-                          href={`/candidate/aptitude/test/${att.sessionId}/report`}
-                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-surface-2 border border-line hover:border-cyan-500/40 text-accent-cyan font-medium text-xs transition-colors"
-                        >
-                          <span>Scorecard</span>
+                  {displayedAttempts.map((att) => {
+                    const isTerminated = att.status === 'terminated';
+                    return (
+                      <tr key={att.sessionId} className="hover:bg-surface-2/60 transition-colors">
+                        <td className="py-3.5 px-4 sm:px-6 font-medium text-ink">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span>{att.templateTitle}</span>
+                            {isTerminated && (
+                              <span
+                                className="text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full bg-amber-500/10 border border-amber-500/40 text-accent-amber"
+                                title={att.terminatedReason || 'Attempt terminated for integrity violations.'}
+                              >
+                                Terminated
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[10px] text-ink-faint font-mono">
+                            {new Date(att.startedAt).toLocaleDateString()}
+                          </div>
+                        </td>
+                        <td className={`py-3.5 px-4 font-bold ${isTerminated ? 'text-ink-faint' : 'text-accent-cyan'}`}>
+                          {isTerminated ? '—' : `${att.score}%`}
+                        </td>
+                        <td className={`py-3.5 px-4 font-semibold ${isTerminated ? 'text-ink-faint' : 'text-accent-emerald'}`}>
+                          {isTerminated ? '—' : `${att.accuracy}%`}
+                        </td>
+                        <td className={`py-3.5 px-4 font-bold ${isTerminated ? 'text-ink-faint' : 'text-accent-amber'}`}>
+                          {isTerminated ? '—' : formatPercentile(att.percentile)}
+                        </td>
+                        <td className="py-3.5 px-4">
+                          {isTerminated ? (
+                            <span className="text-ink-faint">—</span>
+                          ) : (
+                            <span className={`inline-flex items-center gap-1 font-semibold ${att.trustScore >= 80 ? 'text-accent-emerald' : 'text-rose-500'}`}>
+                              <ShieldCheck className="w-3.5 h-3.5" />
+                              {att.trustScore}%
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-3.5 px-4 text-ink-muted">{isTerminated ? '—' : att.speedIndex}</td>
+                        <td className="py-3.5 px-4 text-right">
+                          {isTerminated ? (
+                            <button
+                              type="button"
+                              disabled
+                              title={att.terminatedReason || 'Attempt terminated for integrity violations.'}
+                              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-surface-2 border border-line text-ink-faint font-medium text-xs opacity-70 cursor-not-allowed"
+                            >
+                              No scorecard
+                            </button>
+                          ) : (
+                            <Link
+                              href={`/candidate/aptitude/test/${att.sessionId}/report`}
+                              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-surface-2 border border-line hover:border-cyan-500/40 text-accent-cyan font-medium text-xs transition-colors"
+                            >
+                              <span>Scorecard</span>
 
-                        </Link>
-                      </td>
-                    </tr>
-                  ))}
+                            </Link>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

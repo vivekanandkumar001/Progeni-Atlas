@@ -40,6 +40,12 @@ jobs:
         working-directory: backend
         run: python -m pytest tests/ --tb=short -q --strict-markers
 
+      - name: Interviewer quality gate (offline)
+        working-directory: backend
+        run: |
+          python scripts/eval_interviewer.py --provider stub --gate
+          python scripts/eval_interviewer.py --provider stub --corpus tests/golden/interview_transcripts_hinglish.json --gate
+
       - name: Verify Docker build
         run: docker build -t progeni-atlas-backend:test ./backend
 

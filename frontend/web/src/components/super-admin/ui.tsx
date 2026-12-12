@@ -5,6 +5,15 @@ import Link from 'next/link';
 import { AlertTriangle, Inbox, Loader2, RefreshCw, Search, type LucideIcon } from 'lucide-react';
 import type { Verdict } from '@/lib/super-admin';
 
+/**
+ * Visual hierarchy (60-30-10) for every super-admin screen:
+ *   60% neutral base     – canvas / surface / surface-2 backgrounds
+ *   30% secondary layer  – ink typography, muted text and borders
+ *   10% accent           – cyan for actions and active state; semantic
+ *                          emerald / amber / rose only for real status
+ * Decorative colour is kept out of the neutral layers.
+ */
+
 /* ------------------------------------------------------------------ shells */
 
 export function PageHeader({
@@ -58,7 +67,7 @@ export function CardHeader({
     <div className="flex flex-col gap-3 border-b border-line pb-4 sm:flex-row sm:items-center sm:justify-between">
       <div className="flex items-start gap-2.5">
         {Icon && (
-          <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-cyan-500/20 bg-cyan-500/10 text-accent-cyan">
+          <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-line bg-surface-2 text-accent-cyan">
             <Icon className="h-4 w-4" />
           </span>
         )}
@@ -91,24 +100,20 @@ export function StatCard({
   href?: string;
   onClick?: () => void;
 }) {
-  const tones: Record<string, { badge: string; borderHover: string; text: string }> = {
+  const tones: Record<string, { borderHover: string; text: string }> = {
     cyan: {
-      badge: 'border-cyan-500/20 bg-cyan-500/10 text-accent-cyan',
       borderHover: 'hover:border-cyan-500/50 hover:shadow-cyan-500/10',
       text: 'text-accent-cyan',
     },
     violet: {
-      badge: 'border-violet-500/20 bg-violet-500/10 text-accent-violet',
       borderHover: 'hover:border-violet-500/50 hover:shadow-violet-500/10',
       text: 'text-accent-violet',
     },
     emerald: {
-      badge: 'border-emerald-500/20 bg-emerald-500/10 text-accent-emerald',
       borderHover: 'hover:border-emerald-500/50 hover:shadow-emerald-500/10',
       text: 'text-accent-emerald',
     },
     amber: {
-      badge: 'border-amber-500/20 bg-amber-500/10 text-accent-amber',
       borderHover: 'hover:border-amber-500/50 hover:shadow-amber-500/10',
       text: 'text-accent-amber',
     },
@@ -126,7 +131,7 @@ export function StatCard({
           </span>
         </div>
         <span
-          className={`rounded-xl border p-2.5 transition-transform duration-200 ${currentTone.badge} ${
+          className={`rounded-xl border border-line bg-surface-2 p-2.5 transition-transform duration-200 ${currentTone.text} ${
             isInteractive ? 'group-hover:scale-110 shadow-sm' : ''
           }`}
         >
@@ -185,23 +190,22 @@ export function StatSkeleton() {
 /* ------------------------------------------------------------------ tables */
 
 export function TableSkeleton({ rows, cols }: { rows: number; cols: number }) {
+  // Rendered inside an existing <tbody>: emit rows only, never a nested <table>.
   return (
-    <table className="w-full animate-pulse" aria-hidden="true">
-      <tbody>
-        {Array.from({ length: rows }).map((_, r) => (
-          <tr key={r} className="border-b border-line/50">
-            {Array.from({ length: cols }).map((__, c) => (
-              <td key={c} className="py-3.5">
-                <div
-                  className="h-3.5 animate-pulse rounded bg-surface-3"
-                  style={{ width: `${55 + ((r + c) % 4) * 12}%` }}
-                />
-              </td>
-            ))}
-          </tr>
-        ))}
-      </tbody>
-    </table>
+    <>
+      {Array.from({ length: rows }).map((_, r) => (
+        <tr key={r} className="border-b border-line/50">
+          {Array.from({ length: cols }).map((__, c) => (
+            <td key={c} className="py-3.5">
+              <div
+                className="h-3.5 animate-pulse rounded bg-surface-3"
+                style={{ width: `${55 + ((r + c) % 4) * 12}%` }}
+              />
+            </td>
+          ))}
+        </tr>
+      ))}
+    </>
   );
 }
 

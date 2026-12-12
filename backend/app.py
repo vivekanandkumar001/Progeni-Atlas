@@ -141,10 +141,11 @@ from routes.auth_routes import auth_bp
 from routes.candidate_routes import candidate_bp
 from routes.recruiter_routes import recruiter_bp
 from routes.billing_routes import billing_bp
-from routes.interview_routes import interview_bp
+from app.interview.routes import interview_bp
 from routes.super_admin_routes import super_admin_bp
-from routes.aptitude_routes import aptitude_bp
+from app.aptitude.routes import aptitude_bp
 from routes.cost_routes import cost_bp
+from app.interview.agent_routes import agent_bp
 
 app.register_blueprint(system_bp)
 app.register_blueprint(auth_bp)
@@ -155,6 +156,7 @@ app.register_blueprint(interview_bp)
 app.register_blueprint(super_admin_bp)
 app.register_blueprint(aptitude_bp)
 app.register_blueprint(cost_bp)
+app.register_blueprint(agent_bp)
 
 # 6. Register Companion Audio/Video Pairing Blueprint
 try:
@@ -164,10 +166,11 @@ except ImportError:
 
 init_companion_blueprint(app)
 
-# 6.5 Aptitude daily question-bank generator (5:00 AM IST). Daemon thread with an
-# atomic MongoDB claim so the two gunicorn workers cannot double-generate. If the
-# admin already generated today, the auto-run skips; when the bank is at the
-# 2000-item target, generation stays paused.
+# 6.5 Aptitude daily question-bank generator (10:00 PM IST by default;
+# APTITUDE_DAILY_GEN_HOURS_IST can list several hours, e.g. "5,22").
+# Daemon thread with an atomic MongoDB claim so the two gunicorn workers cannot
+# double-generate. If the admin already generated the current slot, the auto-run
+# skips; when the bank is at the 2000-item target, generation stays paused.
 def _start_aptitude_daily_gen():
     import threading
     import time as _time
@@ -180,13 +183,25 @@ def _start_aptitude_daily_gen():
         _time.sleep(60)  # defer out of the import/deploy critical path
         while True:
             try:
-                from core.aptitude_generator import run_daily_if_needed
+                from app.aptitude.generator import run_daily_if_needed
                 _db = get_mongo_db()
                 if _db is not None:
                     _result = run_daily_if_needed(_db)
                     _status = _result.get("status")
                     if _status in ("ok", "paused", "error", "skipped"):
                         print(f"[APTITUDE DAILY] {_result}")
+                    if _status == "ok":
+                        # Nightly calibration: item stats + reliability from real attempts.
+                        try:
+                            from app.aptitude.analytics import compute_item_stats
+                            _stats = compute_item_stats(_db)
+                            print(
+                                f"[APTITUDE ANALYTICS] items={_stats.get('items')} "
+                                f"flagged={_stats.get('flagged')} "
+                                f"avgDiscrimination={_stats.get('avgDiscrimination')}"
+                            )
+                        except Exception as _stats_err:
+                            print(f"[APTITUDE ANALYTICS] error: {type(_stats_err).__name__}: {_stats_err}")
             except Exception as _err:
                 print(f"[APTITUDE DAILY] error: {type(_err).__name__}: {_err}")
             _time.sleep(900)  # every 15 minutes; atomic claim inside run_daily_if_needed prevents duplicates
