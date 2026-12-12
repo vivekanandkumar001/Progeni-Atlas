@@ -231,6 +231,67 @@ class EdgeTTSAdapter:
             yield pcm
 
 
+class ElevenLabsTTSAdapter:
+    """Premium natural voice. Requests raw PCM16 16 kHz, so no ffmpeg step.
+
+    This is the "naturalness" tier: keep Edge as the free default and enable
+    this with an approved voice id when the customer pays for it.
+    """
+
+    name = "elevenlabs"
+    BASE = "https://api.elevenlabs.io/v1/text-to-speech"
+
+    def __init__(
+        self,
+        api_key: str,
+        voice_id: str,
+        model_id: str = "eleven_multilingual_v2",
+        *,
+        client=None,
+        output_format: str = "pcm_16000",
+    ):
+        if not str(api_key or "").strip():
+            raise ValueError("ElevenLabs API key is required")
+        if not str(voice_id or "").strip():
+            raise ValueError("ElevenLabs voice id is required")
+        self._api_key = str(api_key)
+        self._voice_id = str(voice_id)
+        self._model_id = str(model_id)
+        self._client = client
+        self._owns_client = client is None
+        self._output_format = str(output_format)
+        self._language = "en"
+
+    def set_language(self, language: str) -> None:
+        # The multilingual model detects the language from the text.
+        self._language = str(language or "en")
+
+    async def stream(self, text: str, *, cancel: asyncio.Event) -> AsyncIterator[bytes]:
+        client = self._client or httpx.AsyncClient(timeout=30.0)
+        try:
+            response = await client.post(
+                f"{self.BASE}/{self._voice_id}",
+                params={"output_format": self._output_format},
+                headers={"xi-api-key": self._api_key, "accept": "audio/pcm"},
+                json={
+                    "text": str(text)[:5000],
+                    "model_id": self._model_id,
+                    "voice_settings": {"stability": 0.5, "similarity_boost": 0.75},
+                },
+            )
+            if response.status_code >= 400:
+                raise TTSUnavailable(f"elevenlabs tts http {response.status_code}")
+            pcm = response.content
+        finally:
+            if self._owns_client:
+                await client.aclose()
+
+        for offset in range(0, len(pcm), FRAME_BYTES):
+            if cancel.is_set():
+                return
+            yield pcm[offset:offset + FRAME_BYTES]
+
+
 class AzureTTSAdapter:
     """Official Azure Neural TTS REST adapter (same voices as Edge-TTS).
 
