@@ -34,9 +34,13 @@ from agent_runtime.config import AgentConfig, load_config
 from agent_runtime.event_log import EventLog
 from agent_runtime.ratelimit import TokenBucket
 from agent_runtime.registry import SessionRegistry
+from agent_runtime.session_guard import LeaseRenewer, SocketOwnership
 from agent_runtime.telemetry import METRICS
 
 logger = logging.getLogger("progeni_atlas.agent_runtime")
+
+# One live socket per session; an authorized resume takes over and closes the old one.
+_SOCKET_OWNERSHIP = SocketOwnership()
 
 WS_CLOSE_UNAUTHORIZED = 4001
 WS_CLOSE_BAD_RESUME = 4002
@@ -411,6 +415,27 @@ async def interview_socket(ws: WebSocket, session_id: str) -> None:
         await ws.close(code=WS_CLOSE_SESSION_BUSY)
         return
 
+    # Exactly one live socket per session. An authorized resume takes over and
+    # closes the previous connection.
+    if not await _SOCKET_OWNERSHIP.register(session_id, ws, takeover=resumed):
+        await ws.send_text(proto.dump_control(proto.ErrorMsg(
+            code="SESSION_BUSY",
+            message="Another connection is already active for this interview.",
+            retryable=True,
+        )))
+        await ws.close(code=WS_CLOSE_SESSION_BUSY)
+        await services.registry.release(session_id)
+        return
+
+    # The short cross-pod lease must be renewed while this connection is live.
+    renewer = LeaseRenewer(
+        services.event_log,
+        session_id,
+        services.registry.owner_id,
+        services.registry.lease_ttl_seconds,
+    )
+    renewer.start()
+
     if resumed:
         # Cross-pod resume: the previous pod left its memory in the checkpoint.
         memory = services.event_log.get_checkpoint(session_id).get("memory")
@@ -521,9 +546,13 @@ async def interview_socket(ws: WebSocket, session_id: str) -> None:
         heartbeat.cancel()
         lag_stop.set()
         lag_task.cancel()
+        await renewer.stop()
         METRICS.inc("agent_disconnects")
         METRICS.gauge("agent_active_connections", 0)
-        await agent.on_disconnect_async()
+        # Only the current owner may tear down the shared voice loop; an old
+        # socket closed by a takeover must not kill the new connection.
+        if _SOCKET_OWNERSHIP.unregister(session_id, ws):
+            await agent.on_disconnect_async()
         await services.registry.release(session_id)
 
 

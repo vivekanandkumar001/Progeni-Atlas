@@ -36,6 +36,14 @@ class SessionRegistry:
         self._owner_id = f"pod-{os.getpid()}-{uuid.uuid4().hex[:8]}"
         self._lease_ttl_seconds = max(5, int(lease_ttl_seconds))
 
+    @property
+    def owner_id(self) -> str:
+        return self._owner_id
+
+    @property
+    def lease_ttl_seconds(self) -> int:
+        return self._lease_ttl_seconds
+
     async def acquire(self, session_id: str, *, takeover: bool = False) -> InterviewAgent | None:
         """Reserve the session; returns None when another connection owns it."""
         async with self._lock:
