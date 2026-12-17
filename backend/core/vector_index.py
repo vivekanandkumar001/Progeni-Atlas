@@ -88,6 +88,7 @@ def _ensure_collection(client) -> bool:
                 )
             for field, schema in (
                 ("candidate_id", qmodels.PayloadSchemaType.KEYWORD),
+                ("org_id", qmodels.PayloadSchemaType.KEYWORD),
                 ("is_active", qmodels.PayloadSchemaType.BOOL),
             ):
                 try:
@@ -134,6 +135,7 @@ def upsert_resume(
     file_name: str | None = None,
     candidate_email: str | None = None,
     updated_at: str | None = None,
+    org_id: str | None = None,
 ) -> bool:
     """Index one resume vector. Returns False (never raises) on any failure."""
     if not candidate_id or not resume_id or not vector:
@@ -155,6 +157,7 @@ def upsert_resume(
                     payload={
                         "candidate_id": candidate_id,
                         "resume_id": resume_id,
+                        "org_id": str(org_id or "") or None,
                         "skills": list(skills or [])[:40],
                         "file_name": file_name,
                         "candidate_email": candidate_email,
@@ -219,9 +222,16 @@ def delete_resume_vectors(candidate_id: str) -> bool:
         return False
 
 
-def search_resume_vectors(vector: list[float], *, limit: int = 10) -> list[dict]:
-    """ANN search returning hydrated payload hits; [] when Qdrant is unusable."""
-    if not vector or _cooling_down():
+def search_resume_vectors(
+    vector: list[float], *, limit: int = 10, org_id: str | None = None
+) -> list[dict]:
+    """ANN search returning hydrated payload hits; [] when Qdrant is unusable.
+
+    Tenant-scoped by design: without an ``org_id`` this returns [] rather than
+    searching every organization's resumes.
+    """
+    org = str(org_id or "").strip()
+    if not org or not vector or _cooling_down():
         return []
     client = _get_client()
     if client is None or not _ensure_collection(client):
@@ -231,7 +241,8 @@ def search_resume_vectors(vector: list[float], *, limit: int = 10) -> list[dict]
 
         flt = qmodels.Filter(
             must=[
-                qmodels.FieldCondition(key="is_active", match=qmodels.MatchValue(value=True))
+                qmodels.FieldCondition(key="is_active", match=qmodels.MatchValue(value=True)),
+                qmodels.FieldCondition(key="org_id", match=qmodels.MatchValue(value=org)),
             ]
         )
         if hasattr(client, "query_points"):

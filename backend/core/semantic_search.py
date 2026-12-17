@@ -114,6 +114,7 @@ def embed_resume_doc(doc: dict) -> bool:
         candidate_id = str(doc.get("candidate_id") or "").strip()
         if not candidate_id:
             return False
+        org_id = str(doc.get("org_id") or "").strip()
 
         text = text[:15000]
         text_hash = _hash_text(text)
@@ -138,6 +139,7 @@ def embed_resume_doc(doc: dict) -> bool:
                 "$set": {
                     "candidate_id": candidate_id,
                     "candidate_email": str(doc.get("candidate_email") or "").lower().strip(),
+                    "org_id": org_id or None,
                     "resume_id": resume_id,
                     "hash": text_hash,
                     "skills": list(doc.get("extracted_skills") or [])[:40],
@@ -165,6 +167,7 @@ def embed_resume_doc(doc: dict) -> bool:
             file_name=doc.get("file_name"),
             candidate_email=str(doc.get("candidate_email") or "").lower().strip(),
             updated_at=datetime.now(timezone.utc).isoformat(),
+            org_id=org_id or None,
         )
         return True
     except Exception as e:  # embedding must never break uploads
@@ -203,14 +206,22 @@ def reindex_active_resumes(*, limit: int = 100) -> dict:
 
 # ------------------------------------------------------------------ search
 
-def semantic_resume_search(query: str, *, limit: int = 10, skills: list[str] | None = None) -> list[dict]:
-    """Rank active resumes against a free-text query.
+def semantic_resume_search(
+    query: str,
+    *,
+    limit: int = 10,
+    skills: list[str] | None = None,
+    org_id: str | None = None,
+) -> list[dict]:
+    """Rank active resumes against a free-text query for ONE organization.
 
     Returns [{candidate_id, name, skills, score, file_name, uploaded_at}].
     Falls back to keyword matching when embeddings are unavailable/failing.
+    Fail-closed: without ``org_id`` nothing is searched or returned.
     """
     query = (query or "").strip()
-    if not query:
+    org = str(org_id or "").strip()
+    if not query or not org:
         return []
     limit = max(1, min(50, int(limit or 10)))
     skills_norm = [str(s).strip().lower() for s in (skills or []) if str(s).strip()]
@@ -225,9 +236,13 @@ def semantic_resume_search(query: str, *, limit: int = 10, skills: list[str] | N
 
         # ANN index first (Qdrant). Payloads carry the same fields _hydrate needs.
         try:
-            hits = vector_index.search_resume_vectors(qvec, limit=max(limit * 4, 20))
+            hits = vector_index.search_resume_vectors(qvec, limit=max(limit * 4, 20), org_id=org)
             filtered = []
             for h in hits:
+                # Defence in depth: never surface another tenant's hit even if
+                # the ANN payload/filter is stale.
+                if str(h.get("org_id") or "") != org:
+                    continue
                 have = {str(s).lower() for s in (h.get("skills") or [])}
                 if skills_norm and not all(any(sk in hv for hv in have) for sk in skills_norm):
                     continue
@@ -243,7 +258,7 @@ def semantic_resume_search(query: str, *, limit: int = 10, skills: list[str] | N
         # Fallback: brute-force over the Mongo source of truth.
         docs = list(
             db.resume_vectors.find(
-                {"is_active": True},
+                {"is_active": True, "org_id": org},
                 {"candidate_id": 1, "resume_id": 1, "skills": 1, "vector": 1, "file_name": 1, "candidate_email": 1, "updatedAt": 1},
             )
         )
@@ -269,7 +284,7 @@ def semantic_resume_search(query: str, *, limit: int = 10, skills: list[str] | N
     except Exception:
         rx = None
 
-    docs = list(db.candidate_resumes.find({"is_active": True}, {"parsed_text": 1, "extracted_skills": 1, "candidate_id": 1, "candidate_email": 1, "file_name": 1, "uploaded_at": 1}).limit(200))
+    docs = list(db.candidate_resumes.find({"is_active": True, "org_id": org}, {"parsed_text": 1, "extracted_skills": 1, "candidate_id": 1, "candidate_email": 1, "file_name": 1, "uploaded_at": 1}).limit(200))
     scored = []
     for d in docs:
         text = (d.get("parsed_text") or "")[:20000]

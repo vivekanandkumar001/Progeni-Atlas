@@ -192,7 +192,9 @@ def test_vector_index_upsert_and_search(fake_qdrant):
     # Older resumes of the same candidate are superseded.
     assert fake_qdrant.payload_calls[-1][0] == {"is_active": False}
 
-    hits = vector_index.search_resume_vectors([0.1, 0.2], limit=5)
+    # Tenant-scoped search: no org means no search (never a global pool).
+    assert vector_index.search_resume_vectors([0.1, 0.2], limit=5) == []
+    hits = vector_index.search_resume_vectors([0.1, 0.2], limit=5, org_id="org-a")
     assert hits[0]["candidate_id"] == "c1"
     assert hits[0]["score"] == pytest.approx(0.93)
 

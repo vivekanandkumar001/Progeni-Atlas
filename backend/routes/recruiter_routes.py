@@ -3376,8 +3376,18 @@ def semantic_search_candidates():
         skills_list = [s.strip() for s in skills_param.split(",") if s.strip()] or None
         limit = request.args.get("limit", 10, type=int) or 10
 
+        # Tenant scope is mandatory: resume vectors are only searchable inside
+        # the caller's organization (never a global candidate pool).
+        org_id = str(user.get("org_id") or user.get("orgId") or "").strip()
+        if not org_id:
+            return jsonify({
+                "success": False,
+                "error": "Your account is not attached to an organization workspace.",
+                "errorType": "org_scope_required",
+            }), 403
+
         from core.semantic_search import semantic_resume_search
-        results = semantic_resume_search(q, limit=limit, skills=skills_list)
+        results = semantic_resume_search(q, limit=limit, skills=skills_list, org_id=org_id)
 
         return jsonify({
             "success": True,

@@ -1097,6 +1097,10 @@ def candidate_resume_endpoint():
         if db is not None:
             candidate_id = str(user.get("id") or user.get("_id"))
             candidate_email = (user.get("email") or "").strip().lower()
+            # Tenant scope for every downstream search/vector copy. Individual
+            # candidates may have no org; such resumes are simply not returned
+            # to org-scoped recruiter search.
+            org_id = str(user.get("org_id") or user.get("orgId") or "").strip()
 
             db.candidate_resumes.update_many(
                 {"$or": [{"candidate_id": candidate_id}, {"candidate_email": candidate_email}]},
@@ -1108,6 +1112,7 @@ def candidate_resume_endpoint():
                 "id": res_id,
                 "candidate_id": candidate_id,
                 "candidate_email": candidate_email,
+                "org_id": org_id or None,
                 "file_name": file_name,
                 "file_size_bytes": file_size,
                 "file_url": file_url,
@@ -1125,6 +1130,7 @@ def candidate_resume_endpoint():
                     "id": res_id,
                     "candidate_id": candidate_id,
                     "candidate_email": candidate_email,
+                    "org_id": org_id or None,
                     "parsed_text": parsed_text,
                     "extracted_skills": extracted_skills,
                     "file_name": file_name,
