@@ -40,6 +40,9 @@ class TurnMetrics:
             "stt_final_ms": self.since("speech_end", "stt_final"),
             "llm_ttft_ms": self.since("llm_request", "llm_first_token"),
             "tts_ttfb_ms": self.since("tts_request", "tts_first_byte"),
+            # Question-speak path (B1): first audio out for the question itself.
+            "question_tts_ttfb_ms": self.since("question_tts_request", "question_first_audio"),
+            "question_first_audio_ms": self.since("question_ready", "question_first_audio"),
             # Server-side end of generation -> first audio frame on the wire.
             "e2e_ms": self.since("speech_end", "tts_first_byte"),
             # Client-confirmed playback: the number that matches what users hear.

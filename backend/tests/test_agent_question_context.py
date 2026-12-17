@@ -35,7 +35,34 @@ class FakeLLM:
         return "{}"
 
 
-def _loop(resolver=None) -> VoiceLoop:
+class RecordingTTS:
+    name = "recording-tts"
+
+    def __init__(self):
+        self.texts = []
+
+    async def stream(self, text, *, cancel):
+        self.texts.append(text)
+        for _ in range(2):
+            if cancel.is_set():
+                return
+            yield b"\x00\x01" * 320
+
+
+class BlockingQuestionTTS:
+    name = "blocking-tts"
+
+    def __init__(self):
+        self.started = False
+
+    async def stream(self, text, *, cancel):
+        self.started = True
+        yield b"\x00\x01" * 320
+        while not cancel.is_set():
+            await asyncio.sleep(0.005)
+
+
+def _loop(resolver=None, tts=None) -> VoiceLoop:
     async def factory(on_partial=None, language=None):
         return FakeSTT()
 
@@ -43,7 +70,7 @@ def _loop(resolver=None) -> VoiceLoop:
         vad=EnergyVad(),
         stt_service=STTService(factory, factory),
         llm=FakeLLM(),
-        tts=None,
+        tts=tts,
         question_resolver=resolver,
     )
 
@@ -149,6 +176,53 @@ def test_fetch_session_context_http_roundtrip():
 
     data = asyncio.run(run())
     assert data["contract"]["question_id"] == "q1"
+
+
+def test_question_speech_uses_server_text_and_records_first_audio():
+    tts = RecordingTTS()
+
+    async def resolver(question_id):
+        return {"question_id": question_id, "question": "SERVER QUESTION", "context": {}}
+
+    loop = _loop(resolver, tts)
+
+    async def scenario():
+        await loop.start_question(question_id="q1", question="CLIENT QUESTION")
+        for _ in range(200):
+            if tts.texts:
+                break
+            await asyncio.sleep(0)
+        summary = loop.turn.metrics.summary()
+        await loop.aclose()
+        return summary
+
+    summary = asyncio.run(scenario())
+    assert tts.texts == ["SERVER QUESTION"]
+    assert summary["question_first_audio_ms"] is not None
+    assert summary["question_tts_ttfb_ms"] is not None
+
+
+def test_interrupting_the_question_does_not_poison_the_reply_cancel():
+    tts = BlockingQuestionTTS()
+    loop = _loop(None, tts)
+    loud = b"\x10\x27" * 320
+
+    async def scenario():
+        await loop.start_question(question_id="q1", question="A long question")
+        for _ in range(5):
+            await asyncio.sleep(0.001)
+        assert tts.started
+        for _ in range(6):  # candidate speaks over the question
+            await loop.on_audio(loud, 0)
+        for _ in range(50):
+            if loop._question_cancel.is_set():
+                break
+            await asyncio.sleep(0.005)
+        poisoned = loop._cancel_tts.is_set()
+        await loop.aclose()
+        return poisoned
+
+    assert asyncio.run(scenario()) is False
 
 
 def test_fetch_session_context_rejects_http_error():

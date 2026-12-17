@@ -42,6 +42,8 @@ DISPLAY_KEYS = (
     "stt_final_ms",
     "llm_ttft_ms",
     "tts_ttfb_ms",
+    "question_tts_ttfb_ms",
+    "question_first_audio_ms",
     "playback_start_ms",
     "turn_total_ms",
 )

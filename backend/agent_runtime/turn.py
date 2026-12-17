@@ -199,6 +199,20 @@ class TurnManager:
                 self._metrics.mark("tts_first_byte", now)
         return []
 
+    def on_question_tts_request(self, now_ms: int | None = None) -> list[TurnEvent]:
+        """Mark the start of the question being spoken (before any answer)."""
+        now = int(now_ms if now_ms is not None else self._clock())
+        if self._metrics:
+            self._metrics.mark("question_tts_request", now)
+        return []
+
+    def on_question_tts_chunk(self, now_ms: int | None = None) -> list[TurnEvent]:
+        """First PCM chunk of the question -> first-audio latency for B1."""
+        now = int(now_ms if now_ms is not None else self._clock())
+        if self._metrics:
+            self._metrics.mark("question_first_audio", now)
+        return []
+
     def on_playback_ack(self, ack_seq: int, last_sent_seq: int, now_ms: int | None = None) -> list[TurnEvent]:
         """Record client-confirmed playback without changing the turn state.
 

@@ -102,6 +102,10 @@ class VoiceLoop:
         self._budget_exhausted = False
         # 300 ms of pre-interruption audio so barge-in does not lose the first words.
         self._preroll: deque[bytes] = deque(maxlen=15)
+        # Question speech has its own cancel token so interrupting the question
+        # can never poison the next reply's cancel event.
+        self._question_task: asyncio.Task | None = None
+        self._question_cancel = asyncio.Event()
 
     # ------------------------------------------------------------------ #
     # Wiring
@@ -187,6 +191,13 @@ class VoiceLoop:
             "turn_id": self._turn.turn_id,
             "question_id": question_id,
         })
+        if self._tts is not None:
+            # Speak the SERVER-resolved question text (never the client copy)
+            # without blocking the audio receive loop.
+            self._question_cancel = asyncio.Event()
+            self._question_task = asyncio.create_task(
+                self._speak_question_safe(question, self._turn.turn_id)
+            )
 
     async def on_audio(self, pcm: bytes, ts_ms: int) -> None:
         self._preroll.append(pcm)
@@ -194,6 +205,8 @@ class VoiceLoop:
         vad_event = self._vad.process(pcm, ts_ms)
         if vad_event is not None:
             if vad_event.type is VadEventType.SPEECH_START:
+                # Candidate started talking: stop the question narration.
+                self._cancel_question_speech()
                 await self._handle(self._turn.on_speech_start(ts_ms))
                 if was_speaking and self._stt is not None:
                     # Barge-in lookback: replay the audio leading up to the
@@ -236,6 +249,7 @@ class VoiceLoop:
 
     async def aclose(self) -> None:
         self._cancel_tts.set()
+        self._cancel_question_speech()
         if self._reply_task is not None:
             self._reply_task.cancel()
             await asyncio.gather(self._reply_task, return_exceptions=True)
@@ -257,6 +271,7 @@ class VoiceLoop:
             elif action is TurnAction.FINALIZE_STT:
                 await self._finalize_stt()
             elif action is TurnAction.REQUEST_LLM:
+                self._cancel_question_speech()
                 self._reply_task = asyncio.create_task(self._run_reply(event.turn_id))
             elif action in (TurnAction.CANCEL_LLM, TurnAction.CANCEL_TTS):
                 self._cancel_tts.set()
@@ -495,6 +510,8 @@ class VoiceLoop:
             "stt_final_ms",
             "llm_ttft_ms",
             "tts_ttfb_ms",
+            "question_tts_ttfb_ms",
+            "question_first_audio_ms",
             "e2e_ms",
             "playback_start_ms",
             "playback_end_ms",
@@ -702,15 +719,48 @@ class VoiceLoop:
         if turn_id == self._turn.turn_id:
             await self._handle(self._turn.force_complete(self._clock(), reason="fallback_line"))
 
-    async def _speak(self, text: str, turn_id: int) -> None:
-        if not text.strip() or turn_id != self._turn.turn_id or self._cancel_tts.is_set():
+    def _cancel_question_speech(self) -> None:
+        """Stop question narration without touching the reply cancel token."""
+        self._question_cancel.set()
+        task = self._question_task
+        self._question_task = None
+        if task is not None and not task.done():
+            task.cancel()
+
+    async def _speak_question_safe(self, text: str, turn_id: int) -> None:
+        try:
+            await self._speak(
+                text, turn_id, phase="question", cancel=self._question_cancel
+            )
+        except asyncio.CancelledError:
             return
-        await self._handle(self._turn.on_tts_request(self._clock()))
+        except Exception as exc:
+            logger.warning("question_tts_unavailable: %s", redact_secrets(str(exc)))
+            self._emit(self._tts_error_event())
+
+    async def _speak(
+        self,
+        text: str,
+        turn_id: int,
+        *,
+        phase: str = "reply",
+        cancel: asyncio.Event | None = None,
+    ) -> None:
+        cancel = cancel or self._cancel_tts
+        if not text.strip() or turn_id != self._turn.turn_id or cancel.is_set():
+            return
+        if phase == "question":
+            self._turn.on_question_tts_request(self._clock())
+        else:
+            await self._handle(self._turn.on_tts_request(self._clock()))
         self._utterance_id += 1
         utterance_id = self._utterance_id
-        async for pcm in self._tts.stream(text, cancel=self._cancel_tts):
-            if turn_id != self._turn.turn_id or self._cancel_tts.is_set():
+        async for pcm in self._tts.stream(text, cancel=cancel):
+            if turn_id != self._turn.turn_id or cancel.is_set():
                 return
-            await self._handle(self._turn.on_tts_chunk(self._clock()))
+            if phase == "question":
+                self._turn.on_question_tts_chunk(self._clock())
+            else:
+                await self._handle(self._turn.on_tts_chunk(self._clock()))
             self._emit({"type": "audio_out", "pcm": pcm, "utterance_id": utterance_id})
         self._usage.add_tts(len(text), provider=getattr(self._tts, "last_provider", None))
