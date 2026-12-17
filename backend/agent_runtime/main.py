@@ -430,6 +430,7 @@ async def interview_socket(ws: WebSocket, session_id: str) -> None:
     try:
         hello_ack = agent.on_connect(last_ack_seq=last_ack, resumed=resumed)
         hello_ack.replayed_until = services.event_log.get_checkpoint(session_id).get("last_event_seq", 0)
+        hello_ack.next_expected = agent.window.next_expected
         await ws.send_text(proto.dump_control(hello_ack))
         await ws.send_text(proto.dump_control(agent.state_message()))
         await ws.send_text(json.dumps({"type": "resume_token", "resume_token": new_resume_token}))

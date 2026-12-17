@@ -26,6 +26,7 @@ import {
 } from '@/lib/interview/audio/agentFrames';
 import { JitterBuffer } from '@/lib/interview/audio/jitterBuffer';
 import { startPcmCapture, type PcmCaptureHandle } from '@/lib/interview/audio/pcmCapture';
+import { alignMicSeq } from '@/lib/interview/micSeq';
 
 export type AgentSocketStatus = 'idle' | 'connecting' | 'connected' | 'reconnecting' | 'error';
 
@@ -67,6 +68,7 @@ const INITIAL_STATS: AgentSocketStats = {
 
 const RESUME_PREFIX = 'progeni_agent_resume_';
 const ACK_PREFIX = 'progeni_agent_last_ack_';
+const MIC_SEQ_PREFIX = 'progeni_agent_mic_seq_';
 
 function readStorage(key: string): string | null {
   try {
@@ -227,6 +229,10 @@ export function useAgentSocket(sessionId: string | null, options: UseAgentSocket
     setStatus('connecting');
     setError(null);
     ensurePlaybackContext();
+    // A refreshed client continues from the persisted mic seq; hello_ack will
+    // then align it to the server's authoritative next_expected.
+    const storedMicSeq = Number(readStorage(`${MIC_SEQ_PREFIX}${sessionId}`) ?? 0);
+    seqRef.current = alignMicSeq({ storedSeq: storedMicSeq, currentSeq: seqRef.current });
     try {
       const { token, ws_url } = await getTokenRef.current(sessionId);
       const resume = readStorage(`${RESUME_PREFIX}${sessionId}`);
@@ -248,6 +254,9 @@ export function useAgentSocket(sessionId: string | null, options: UseAgentSocket
               if (!active || active.readyState !== WebSocket.OPEN) return;
               active.send(encodeAudioFrame(AGENT_KIND_AUDIO_IN, seqRef.current, pcm));
               seqRef.current += 1;
+              if (seqRef.current % 25 === 0) {
+                writeStorage(`${MIC_SEQ_PREFIX}${sessionId}`, String(seqRef.current));
+              }
               countersRef.current.framesSent += 1;
             },
             onError: (err) => setError(err.message),
@@ -269,9 +278,18 @@ export function useAgentSocket(sessionId: string | null, options: UseAgentSocket
             return;
           }
           switch (message.type) {
-            case 'hello_ack':
+            case 'hello_ack': {
               setStatus('connected');
+              const nextExpected = Number(message.next_expected);
+              if (Number.isFinite(nextExpected) && nextExpected >= 0) {
+                seqRef.current = alignMicSeq({
+                  serverNextExpected: nextExpected,
+                  currentSeq: seqRef.current,
+                });
+                writeStorage(`${MIC_SEQ_PREFIX}${sessionId}`, String(seqRef.current));
+              }
               break;
+            }
             case 'resume_token':
               if (typeof message.resume_token === 'string') {
                 writeStorage(`${RESUME_PREFIX}${sessionId}`, message.resume_token);
@@ -413,6 +431,14 @@ export function useAgentSocket(sessionId: string | null, options: UseAgentSocket
       ws.close();
     }
   }, [stopLoops]);
+
+  // Persist the mic seq on page hide so a refresh continues the sequence.
+  useEffect(() => {
+    if (!sessionId) return;
+    const persist = () => writeStorage(`${MIC_SEQ_PREFIX}${sessionId}`, String(seqRef.current));
+    window.addEventListener('pagehide', persist);
+    return () => window.removeEventListener('pagehide', persist);
+  }, [sessionId]);
 
   return {
     status,

@@ -106,6 +106,9 @@ class HelloAck(BaseModel):
     state: str
     resumed: bool = False
     replayed_until: int = 0
+    # Next inbound audio seq the server will accept. The client aligns its
+    # seq counter to this after a refresh/reconnect instead of restarting at 0.
+    next_expected: int = 0
 
 
 class Ack(BaseModel):
