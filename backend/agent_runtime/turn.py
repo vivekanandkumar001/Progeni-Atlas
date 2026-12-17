@@ -243,10 +243,14 @@ class TurnManager:
         if self.state is not TurnState.SPEAKING:
             return []
         self.state = TurnState.INTERRUPTED
-        # The interrupted utterance needs its own STT stream.
+        # The interrupted utterance needs its own STT stream and its text is
+        # discarded: the next speech is a fresh answer to the same question.
         self._stt_started = False
+        self._finals = []
+        self._partial = ""
         if self._metrics:
             self._metrics.count("barge_ins")
+            self._metrics.count("discarded_utterances")
             self._metrics.mark("barge_in", now)
         return [
             self._event(TurnAction.CANCEL_TTS),

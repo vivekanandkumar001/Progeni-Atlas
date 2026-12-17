@@ -262,6 +262,7 @@ class VoiceLoop:
     # Action handling
     # ------------------------------------------------------------------ #
     async def _handle(self, events: list[TurnEvent]) -> None:
+        cancel_armed = False
         for event in events:
             if event.turn_id != self._turn.turn_id:
                 continue
@@ -274,12 +275,21 @@ class VoiceLoop:
                 self._cancel_question_speech()
                 self._reply_task = asyncio.create_task(self._run_reply(event.turn_id))
             elif action in (TurnAction.CANCEL_LLM, TurnAction.CANCEL_TTS):
-                self._cancel_tts.set()
-                if self._reply_task is not None and not self._reply_task.done():
-                    self._reply_task.cancel()
+                if not cancel_armed:
+                    # Stop the running stream, then arm a fresh token for the
+                    # next utterance. The running stream holds the old token,
+                    # so it stays cancelled while the next reply is not.
+                    self._cancel_tts.set()
+                    if self._reply_task is not None and not self._reply_task.done():
+                        self._reply_task.cancel()
+                    self._cancel_tts = asyncio.Event()
+                    cancel_armed = True
             elif action is TurnAction.FLUSH_PLAYBACK:
                 self._emit({"type": "cancel_audio", "reason": "barge_in"})
             elif action is TurnAction.TRIM_CONTEXT:
+                # B5 policy: the interrupted utterance is explicitly discarded
+                # (never scored); the next speech is a fresh answer.
+                self._emit({"type": "turn_discarded", "reason": "barge_in", "turn_id": event.turn_id})
                 self._emit({
                     "type": "context_trim",
                     "heard_chars": len(self._spoken_line),
@@ -534,6 +544,7 @@ class VoiceLoop:
         self._cancel_tts.set()
         if self._reply_task is not None and not self._reply_task.done():
             self._reply_task.cancel()
+        self._cancel_tts = asyncio.Event()
 
     def announce(self, text: str) -> None:
         """Queue a short system line without changing the turn state."""
