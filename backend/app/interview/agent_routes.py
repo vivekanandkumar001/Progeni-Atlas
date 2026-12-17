@@ -79,6 +79,18 @@ def _load_session(db, session_id: str):
     return db.interview_sessions.find_one(_session_query(session_id))
 
 
+def _resolve_next_turn(*, current_turn: int, total_turns: int, finished: bool) -> tuple[int, bool]:
+    """Advance one core turn, or finish when the arc is exhausted.
+
+    A pending probe is handled by the probe branch before this runs, so
+    ``next_turn`` past the last question always means the interview is over.
+    """
+    next_turn = current_turn if finished else current_turn + 1
+    if not finished and next_turn > int(total_turns):
+        return current_turn, True
+    return next_turn, bool(finished)
+
+
 @agent_bp.route("/api/internal/agent/session/<session_id>", methods=["GET"])
 @require_service_token
 def agent_session_context(session_id):
@@ -222,9 +234,11 @@ def agent_commit_turn(session_id):
                 "status": "in_progress",
             })
         else:
-            next_turn = current_turn if finished else current_turn + 1
-            if finished:
-                finished = True
+            next_turn, finished = _resolve_next_turn(
+                current_turn=current_turn,
+                total_turns=len(questions),
+                finished=finished,
+            )
             bridged = str(data.get("next_question_text") or "").strip()
             if bridged and not finished and next_turn - 1 < len(questions):
                 questions[next_turn - 1]["prompt_text"] = bridged

@@ -16,6 +16,7 @@ import { getInterviewState, type InterviewContract } from '@/lib/api';
 import { useAgentSocket } from '@/lib/interview/hooks/useAgentSocket';
 import { useInterviewProctoring } from '@/lib/interview/hooks/useInterviewProctoring';
 import { shouldRetryStaleTurn } from '@/lib/interview/staleTurnRetry';
+import { isLastTurn } from '@/lib/interview/turnPlan';
 
 const card: CSSProperties = {
   border: '1px solid #d0d5dd',
@@ -127,6 +128,9 @@ export default function AgentPracticeRoomPage() {
     const started = startTurn(contract.question_id, contract.question, {
       job_title: (contract as { job_title?: string }).job_title,
       candidate_name: (contract as { candidate_name?: string }).candidate_name,
+      // The agent uses this to end the interview on the final turn instead of
+      // repeating the last question until the session time cap.
+      is_last_turn: isLastTurn(contract.turn_index, contract.total_turns),
       ...memory,
     });
     if (started) startedTurnRef.current = key;
