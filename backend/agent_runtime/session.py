@@ -272,6 +272,22 @@ class InterviewAgent:
                 frames.append(raw)
         return frames
 
+    def audio_replay_status(self, seq: int) -> dict:
+        """Replayed vs irrecoverably lost interviewer audio after ``seq``.
+
+        The outbound ring is bounded, so a long disconnect (or a pod change)
+        can drop frames. The client must be told rather than silently missing
+        part of the question.
+        """
+        last = max(0, int(seq or 0))
+        replayed = sum(1 for meta in self._outbound_meta if meta["seq"] > last)
+        return {
+            "replayed": replayed,
+            "lost": max(0, self.out_seq - last - replayed),
+            "from_seq": last + 1,
+            "out_seq": self.out_seq,
+        }
+
     # ------------------------------------------------------------------ #
     # Control
     # ------------------------------------------------------------------ #

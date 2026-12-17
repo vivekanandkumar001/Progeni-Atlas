@@ -26,6 +26,7 @@ import {
 } from '@/lib/interview/audio/agentFrames';
 import { JitterBuffer } from '@/lib/interview/audio/jitterBuffer';
 import { startPcmCapture, type PcmCaptureHandle } from '@/lib/interview/audio/pcmCapture';
+import { pickResumeAck } from '@/lib/interview/agentResume';
 import { alignMicSeq } from '@/lib/interview/micSeq';
 
 export type AgentSocketStatus = 'idle' | 'connecting' | 'connected' | 'reconnecting' | 'error';
@@ -67,7 +68,9 @@ const INITIAL_STATS: AgentSocketStats = {
 };
 
 const RESUME_PREFIX = 'progeni_agent_resume_';
-const ACK_PREFIX = 'progeni_agent_last_ack_';
+// Inbound seq-window ack and playback ack are different sequence spaces.
+const INBOUND_ACK_PREFIX = 'progeni_agent_inbound_ack_';
+const PLAYBACK_ACK_PREFIX = 'progeni_agent_playback_ack_';
 const MIC_SEQ_PREFIX = 'progeni_agent_mic_seq_';
 
 function readStorage(key: string): string | null {
@@ -202,6 +205,7 @@ export function useAgentSocket(sessionId: string | null, options: UseAgentSocket
         }));
         lastSentPlaybackAckRef.current = lastPlayedSeqRef.current;
         lastPlaybackAckAtRef.current = Date.now();
+        writeStorage(`${PLAYBACK_ACK_PREFIX}${sessionId}`, String(lastPlayedSeqRef.current));
       }
       ticks += 1;
       if (ticks % 10 === 0) publishStats();
@@ -236,7 +240,10 @@ export function useAgentSocket(sessionId: string | null, options: UseAgentSocket
     try {
       const { token, ws_url } = await getTokenRef.current(sessionId);
       const resume = readStorage(`${RESUME_PREFIX}${sessionId}`);
-      const lastAck = Number(readStorage(`${ACK_PREFIX}${sessionId}`) ?? 0);
+      const lastAck = pickResumeAck({
+        playbackAck: Number(readStorage(`${PLAYBACK_ACK_PREFIX}${sessionId}`) ?? NaN),
+        inboundAck: Number(readStorage(`${INBOUND_ACK_PREFIX}${sessionId}`) ?? NaN),
+      });
       const socketUrl = new URL(buildSocketUrl(ws_url, sessionId, token));
       if (resume) socketUrl.searchParams.set('resume', resume);
       socketUrl.searchParams.set('last_ack', String(Number.isFinite(lastAck) ? lastAck : 0));
@@ -297,7 +304,12 @@ export function useAgentSocket(sessionId: string | null, options: UseAgentSocket
               break;
             case 'ack':
               countersRef.current.lastAck = Number(message.seq ?? 0);
-              writeStorage(`${ACK_PREFIX}${sessionId}`, String(message.seq ?? 0));
+              writeStorage(`${INBOUND_ACK_PREFIX}${sessionId}`, String(message.seq ?? 0));
+              break;
+            case 'audio_replay':
+              if (Number(message.lost ?? 0) > 0) {
+                setError('Some interviewer audio could not be replayed after reconnecting.');
+              }
               break;
             case 'partial_transcript':
               setTranscript((prev) => ({ ...prev, partial: String(message.text ?? '') }));

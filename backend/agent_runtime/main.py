@@ -469,6 +469,10 @@ async def interview_socket(ws: WebSocket, session_id: str) -> None:
             }))
         for raw in agent.replay_outbound_after(last_ack):
             await ws.send_bytes(raw)
+        # Explicitly report audio the bounded ring can no longer replay.
+        replay_status = agent.audio_replay_status(last_ack)
+        if replay_status["replayed"] or replay_status["lost"]:
+            await ws.send_text(json.dumps({"type": "audio_replay", **replay_status}))
 
         while True:
             message = await ws.receive()
