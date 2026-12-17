@@ -29,6 +29,12 @@ import { startPcmCapture, type PcmCaptureHandle } from '@/lib/interview/audio/pc
 
 export type AgentSocketStatus = 'idle' | 'connecting' | 'connected' | 'reconnecting' | 'error';
 
+export interface AgentError {
+  code: string;
+  retryable: boolean;
+  message: string;
+}
+
 export interface AgentSocketStats {
   framesSent: number;
   framesReceived: number;
@@ -97,6 +103,7 @@ export function useAgentSocket(sessionId: string | null, options: UseAgentSocket
   const [status, setStatus] = useState<AgentSocketStatus>('idle');
   const [stats, setStats] = useState<AgentSocketStats>(INITIAL_STATS);
   const [error, setError] = useState<string | null>(null);
+  const [agentError, setAgentError] = useState<AgentError | null>(null);
   const [transcript, setTranscript] = useState<{ partial: string; final: string }>({ partial: '', final: '' });
   const [agentState, setAgentState] = useState<string>('IDLE');
   const [turnMetrics, setTurnMetrics] = useState<Record<string, unknown> | null>(null);
@@ -301,6 +308,11 @@ export function useAgentSocket(sessionId: string | null, options: UseAgentSocket
               const code = String(message.code ?? 'ERROR');
               const detail = message.user_message ?? message.message;
               setError(detail ? `${code}: ${String(detail)}` : code);
+              setAgentError({
+                code,
+                retryable: Boolean(message.retryable),
+                message: detail ? String(detail) : '',
+              });
               break;
             }
             default:
@@ -406,6 +418,7 @@ export function useAgentSocket(sessionId: string | null, options: UseAgentSocket
     status,
     stats,
     error,
+    agentError,
     transcript,
     agentState,
     turnMetrics,

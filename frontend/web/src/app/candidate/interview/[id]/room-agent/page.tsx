@@ -15,6 +15,7 @@ import { useParams, useRouter } from 'next/navigation';
 import { getInterviewState, type InterviewContract } from '@/lib/api';
 import { useAgentSocket } from '@/lib/interview/hooks/useAgentSocket';
 import { useInterviewProctoring } from '@/lib/interview/hooks/useInterviewProctoring';
+import { shouldRetryStaleTurn } from '@/lib/interview/staleTurnRetry';
 
 const card: CSSProperties = {
   border: '1px solid #d0d5dd',
@@ -42,11 +43,13 @@ export default function AgentPracticeRoomPage() {
   const [micActive, setMicActive] = useState(false);
   const [stream, setStream] = useState<MediaStream | null>(null);
   const startedTurnRef = useRef<string | null>(null);
+  const staleRetriesRef = useRef<number>(0);
   const lastMetricsRef = useRef<unknown>(null);
 
   const {
     status,
     stats,
+    agentError,
     transcript,
     agentState,
     turnMetrics,
@@ -128,6 +131,21 @@ export default function AgentPracticeRoomPage() {
     });
     if (started) startedTurnRef.current = key;
   }, [status, contract, startTurn, sendMemory]);
+
+  // QUESTION_STALE means the server advanced between renders: refetch the
+  // contract, then the start-turn effect re-sends start_turn with the new id.
+  // Capped so a permanently stale server cannot loop the client forever.
+  useEffect(() => {
+    if (!shouldRetryStaleTurn(agentError?.code, staleRetriesRef.current)) return;
+    staleRetriesRef.current += 1;
+    startedTurnRef.current = null;
+    void loadState();
+  }, [agentError, loadState]);
+
+  // A new contract (turn/question) resets the retry budget.
+  useEffect(() => {
+    staleRetriesRef.current = 0;
+  }, [contract?.question_id, contract?.turn_index]);
 
   // A completed turn means the server advanced: refresh the contract.
   useEffect(() => {
