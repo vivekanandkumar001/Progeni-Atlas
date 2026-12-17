@@ -2338,6 +2338,17 @@ def save_recruiter_integration(provider):
             return jsonify({"success": False, "error": "Your account is not attached to an organization workspace."}), 400
         data = request.get_json() or {}
 
+        # Validate the webhook target before persisting it: it will be called
+        # server-side later, so a private/metadata address is an SSRF vector.
+        incoming_webhook = str(data.get("webhookUrl") or "").strip()
+        if incoming_webhook:
+            from core.url_safety import UnsafeUrlError, validate_outbound_webhook_url
+
+            try:
+                validate_outbound_webhook_url(incoming_webhook)
+            except UnsafeUrlError as exc:
+                return jsonify({"success": False, "error": f"Invalid webhook URL: {exc}"}), 400
+
         db = get_mongo_db()
         provider_key = provider.lower()
 
@@ -2429,12 +2440,17 @@ def test_recruiter_integration(provider):
                 return jsonify({"success": False, "error": f"Greenhouse rejected handshake (HTTP {resp.status_code}).", "latencyMs": latency}), 502
             msg = f"Greenhouse Harvest API handshake verified (HTTP {resp.status_code}) in {latency}ms."
         elif webhook_url:
-            if not webhook_url.startswith(("https://", "http://")):
-                return jsonify({"success": False, "error": "Invalid webhook URL scheme"}), 400
+            from core.url_safety import UnsafeUrlError, validate_outbound_webhook_url
+
+            try:
+                validate_outbound_webhook_url(webhook_url)
+            except UnsafeUrlError as exc:
+                return jsonify({"success": False, "error": f"Invalid webhook URL: {exc}"}), 400
             resp = httpx.post(
                 webhook_url,
                 json={"event": "progeni.ping", "provider": provider_key, "timestamp": datetime.now(timezone.utc).isoformat()},
                 timeout=6.0,
+                follow_redirects=False,
             )
             latency = max(1, int((time.perf_counter() - start) * 1000))
             if resp.status_code >= 400:
@@ -2491,6 +2507,12 @@ def export_candidate_to_ats():
                 "success": False,
                 "error": f"No active webhook URL configured for {provider.capitalize()}. Configure and test an integration endpoint first."
             }), 400
+        from core.url_safety import UnsafeUrlError, validate_outbound_webhook_url
+
+        try:
+            validate_outbound_webhook_url(webhook_url)
+        except UnsafeUrlError as exc:
+            return jsonify({"success": False, "error": f"Invalid webhook URL: {exc}"}), 400
 
         import httpx
 
@@ -2508,7 +2530,7 @@ def export_candidate_to_ats():
         status_label = "FAILED"
         http_code = 502
         try:
-            resp = httpx.post(webhook_url, json=payload, timeout=8.0)
+            resp = httpx.post(webhook_url, json=payload, timeout=8.0, follow_redirects=False)
             http_code = resp.status_code
             status_label = "DELIVERED" if 200 <= resp.status_code < 300 else "FAILED"
         except httpx.RequestError:
@@ -2863,26 +2885,11 @@ def _empty_dossier_webhook_config():
 
 
 def _is_safe_external_url(url: str) -> bool:
-    """SSRF guard: only allow public http(s) URLs — no loopback/private/link-local/metadata hosts."""
+    """SSRF guard: https only, DNS-resolved, public addresses only."""
     try:
-        from urllib.parse import urlparse
-        import ipaddress
-        parsed = urlparse(url if "://" in url else f"https://{url}")
-        if parsed.scheme not in ("http", "https"):
-            return False
-        host = (parsed.hostname or "").strip().lower()
-        if not host:
-            return False
-        if host in ("localhost", "127.0.0.1", "0.0.0.0", "::1", "metadata.google.internal"):
-            return False
-        try:
-            ip = ipaddress.ip_address(host)
-            if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast:
-                return False
-        except ValueError:
-            for bad in (".internal", ".local", ".corp", ".lan", ".intranet"):
-                if host.endswith(bad):
-                    return False
+        from core.url_safety import validate_outbound_webhook_url
+
+        validate_outbound_webhook_url(url if "://" in url else f"https://{url}")
         return True
     except Exception:
         return False
@@ -2996,7 +3003,7 @@ def test_dossier_webhook():
                 sig = hmac.new(secret.encode("utf-8"), json.dumps(payload).encode("utf-8"), hashlib.sha256).hexdigest()
                 headers["X-Progeni-Atlas-Signature"] = sig
 
-            r = requests.post(webhook_url, json=payload, headers=headers, timeout=4)
+            r = requests.post(webhook_url, json=payload, headers=headers, timeout=4, allow_redirects=False)
             http_code = r.status_code
             latency_ms = int((time.time() - start_time) * 1000)
             delivered = 200 <= http_code < 300
@@ -3082,7 +3089,7 @@ def dispatch_candidate_dossier_webhook():
                 import hmac, hashlib
                 sig = hmac.new(webhook_secret.encode("utf-8"), json.dumps(payload).encode("utf-8"), hashlib.sha256).hexdigest()
                 headers["X-Progeni-Atlas-Signature"] = sig
-            r = requests.post(webhook_url, json=payload, headers=headers, timeout=4)
+            r = requests.post(webhook_url, json=payload, headers=headers, timeout=4, allow_redirects=False)
             http_code = r.status_code
             latency_ms = int((time.time() - start_time) * 1000)
         except Exception:
