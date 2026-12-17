@@ -3664,10 +3664,45 @@ def get_interview_room_data(session_id):
         return jsonify({"error": "An unexpected error occurred"}), 500
 
 
+CODE_RUN_LANGUAGES = frozenset({"python", "py", "python3", "javascript", "js"})
+
+
 @interview_bp.route("/api/v1/interview-sessions/<session_id>/code-run", methods=["POST"])
 @require_session_access
 def run_interview_code(session_id):
     """Execute candidate code submission in real isolated sandbox (delegated to CodeExecutionService)."""
+    from core.simple_limiter import allow
+
+    user = getattr(g, "user", {}) or {}
+    user_key = str(user.get("id") or user.get("_id") or session_id)
+    try:
+        per_minute = max(1, int(os.environ.get("CODE_RUN_RATE_LIMIT_PER_MIN", "10") or 10))
+    except ValueError:
+        per_minute = 10
+    if not allow(f"code-run:{user_key}", per_minute, 60):
+        return jsonify({
+            "success": False,
+            "stdout": "",
+            "stderr": "Too many code runs. Please wait a minute and try again.",
+            "executionTimeMs": 0,
+            "passedCount": 0,
+            "totalCount": 0,
+            "status": "Rate Limited",
+        }), 429
+
+    data = request.get_json(silent=True) or {}
+    language = str(data.get("language") or "python").strip().lower()
+    if language not in CODE_RUN_LANGUAGES:
+        return jsonify({
+            "success": False,
+            "stdout": "",
+            "stderr": f"Language '{language}' is not enabled in this interview.",
+            "executionTimeMs": 0,
+            "passedCount": 0,
+            "totalCount": 0,
+            "status": "Unsupported Language",
+        }), 200
+
     return execute_sandbox_code(session_id, request, get_or_generate_session_coding_problem)
 
 

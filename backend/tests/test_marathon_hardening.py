@@ -612,25 +612,23 @@ def test_code_execution_sandbox_mode_and_production_warning(monkeypatch, caplog)
     monkeypatch.delenv("ALLOW_HOST_CODE_FALLBACK", raising=False)
 
     app = Flask(__name__)
-    # Production without JUDGE0_URL and without explicit ALLOW_HOST_CODE_FALLBACK fails closed (503)
-    with caplog.at_level("WARNING", logger="progeni_atlas.services.code_execution"):
-        with app.test_request_context(json={"code": "print(123)", "language": "python", "mode": "custom"}):
-            from flask import request as flask_req
-            resp, code = code_execution_service.execute_sandbox_code("sess-mode-1", flask_req, lambda *a: {})
-            payload = resp.get_json()
-            assert code == 503
-            assert payload["success"] is False
-            assert payload["sandboxMode"] == "blocked"
-    assert any("JUDGE0_URL is not configured in production" in r.message for r in caplog.records)
+    # Production without JUDGE0_URL fails closed (503)
+    with app.test_request_context(json={"code": "print(123)", "language": "python", "mode": "custom"}):
+        from flask import request as flask_req
+        resp, code = code_execution_service.execute_sandbox_code("sess-mode-1", flask_req, lambda *a: {})
+        payload = resp.get_json()
+        assert code == 503
+        assert payload["success"] is False
+        assert payload["sandboxMode"] == "blocked"
 
-    # Explicit opt-in ALLOW_HOST_CODE_FALLBACK=true permits host_subprocess
+    # The legacy ALLOW_HOST_CODE_FALLBACK opt-in no longer permits host execution.
     monkeypatch.setenv("ALLOW_HOST_CODE_FALLBACK", "true")
     with app.test_request_context(json={"code": "print(123)", "language": "python", "mode": "custom"}):
         from flask import request as flask_req
         resp, code = code_execution_service.execute_sandbox_code("sess-mode-1", flask_req, lambda *a: {})
         payload = resp.get_json()
-        assert code == 200
-        assert payload["sandboxMode"] == "host_subprocess"
+        assert code == 503
+        assert payload["sandboxMode"] == "blocked"
 
     # Judge0 active -> sandboxMode == "judge0"
     monkeypatch.delenv("ALLOW_HOST_CODE_FALLBACK", raising=False)

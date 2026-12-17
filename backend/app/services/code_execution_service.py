@@ -27,23 +27,41 @@ def _is_production_env() -> bool:
     return app_env in ("production", "prod")
 
 
-def _warn_if_production_judge0_unconfigured() -> None:
-    """Emit a startup/execution warning in production if JUDGE0_URL is missing or placeholder."""
-    if not _is_production_env():
-        return
+def _is_development_env() -> bool:
+    """Host subprocess execution is allowed only in non-deployed environments.
+
+    ``test`` is included because the unit suite exercises the fallback with
+    ``APP_ENV=test`` (conftest) and has no real candidate traffic; production,
+    staging and every other deployed environment stay blocked.
+    """
+    app_env = (os.environ.get("APP_ENV") or os.environ.get("FLASK_ENV") or "development").strip().lower()
+    return app_env in ("development", "dev", "local", "test", "testing")
+
+
+def _judge0_configured() -> bool:
     try:
         from sandbox import judge0_client as j0
-        configured = bool(j0.configured())
+        return bool(j0.configured())
     except Exception:
-        configured = False
-    if not configured:
-        logger.warning(
-            "[CodeExecutionService] JUDGE0_URL is not configured in production; "
-            "code execution will fall back to host_subprocess."
+        return False
+
+
+def _require_judge0_outside_development() -> None:
+    """Fail startup outside development when no isolated sandbox is configured.
+
+    Host subprocess execution is not a sandbox; a deployment without Judge0 must
+    not boot and silently expose the application host to candidate code.
+    """
+    if _is_development_env():
+        return
+    if not _judge0_configured():
+        raise RuntimeError(
+            "JUDGE0_URL must point at a real isolated sandbox outside development; "
+            "refusing to start with host code execution available."
         )
 
 
-_warn_if_production_judge0_unconfigured()
+_require_judge0_outside_development()
 
 try:
     import resource as _resource
@@ -117,7 +135,9 @@ def _build_marked_exec_code(code: str, problem: dict, language: str):
     harness_key = "python" if is_python else "javascript"
     test_harness = (problem.get("testHarness") or {}).get(harness_key, "")
     marker = uuid.uuid4().hex[:12]
-    if test_harness and test_harness not in code:
+    # Always append: a candidate pasting the (visible) harness must not be able
+    # to suppress the marked copy that actually decides pass/fail.
+    if test_harness:
         marked_harness = re.sub(r"\bPASSED\b", f"{marker}_PASS", test_harness)
         marked_harness = re.sub(r"\bFAILED\b", f"{marker}_FAIL", marked_harness)
         exec_code = f"{code}\n\n# --- Test Verification Harness ---\n{marked_harness}"
@@ -373,7 +393,9 @@ def execute_sandbox_code(session_id: str, request_obj, problem_resolver_fn) -> t
                     else:
                         status, ok, pass_count = "Wrong Answer", False, passed_count
                 elif result.status_id == j0.STATUS_ACCEPTED:
-                    status, ok, total_count, pass_count = "Unverified Run (harness produced no results)", True, 1, 1
+                    # Exit 0 without a single harness marker means the tests
+                    # never ran (early exit, pasted harness, broken harness).
+                    status, ok, total_count, pass_count = "NO_TESTS_RAN", False, 0, 0
                 else:
                     status, ok, total_count, pass_count = "Runtime Error", False, 1, 0
                 return jsonify({
@@ -391,14 +413,14 @@ def execute_sandbox_code(session_id: str, request_obj, problem_resolver_fn) -> t
                     "customInput": custom_input if run_mode == "custom" else None,
                 }), 200
 
-        # Subprocess execution for development/test or when explicitly opted in via ALLOW_HOST_CODE_FALLBACK=true
-        _warn_if_production_judge0_unconfigured()
-        allow_host_fallback = (os.environ.get("ALLOW_HOST_CODE_FALLBACK") or "").strip().lower() in ("1", "true", "yes")
-        if _is_production_env() and not allow_host_fallback:
+        # Subprocess execution is a development-only convenience: it is not a
+        # sandbox (no namespaces, no network isolation, no seccomp). Every other
+        # environment must use Judge0 or fail closed.
+        if not _is_development_env():
             return jsonify({
                 "success": False,
                 "stdout": "",
-                "stderr": "Isolated Judge0 code sandbox is required in production (host subprocess fallback disabled).",
+                "stderr": "Isolated Judge0 code sandbox is required outside development (host subprocess fallback disabled).",
                 "executionTimeMs": 0,
                 "passedCount": 0,
                 "totalCount": 1,
@@ -450,10 +472,11 @@ def execute_sandbox_code(session_id: str, request_obj, problem_resolver_fn) -> t
                             success = (failed_count == 0 and proc.returncode == 0)
                             status = "Accepted" if success else "Wrong Answer"
                         else:
-                            success = (proc.returncode == 0)
-                            passed_count = 1 if success else 0
-                            total_count = 1
-                            status = "Runs Successfully" if success else "Runtime Error"
+                            # No harness markers: never report a test pass.
+                            success = False
+                            passed_count = 0
+                            total_count = 0
+                            status = "NO_TESTS_RAN"
 
                     return jsonify({
                         "success": success,
@@ -537,10 +560,11 @@ def execute_sandbox_code(session_id: str, request_obj, problem_resolver_fn) -> t
                             success = (failed_count == 0 and proc.returncode == 0)
                             status = "Accepted" if success else "Wrong Answer"
                         else:
-                            success = (proc.returncode == 0)
-                            passed_count = 1 if success else 0
-                            total_count = 1
-                            status = "Runs Successfully" if success else "Runtime Error"
+                            # No harness markers: never report a test pass.
+                            success = False
+                            passed_count = 0
+                            total_count = 0
+                            status = "NO_TESTS_RAN"
 
                     return jsonify({
                         "success": success,
