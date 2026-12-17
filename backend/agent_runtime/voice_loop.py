@@ -408,6 +408,10 @@ class VoiceLoop:
                 await self._speak(FALLBACK_LINE, turn_id)
             if self._turn.state is TurnState.SPEAKING:
                 await self._handle(self._turn.on_playback_done(self._clock()))
+            elif self._turn.state is TurnState.THINKING and turn_id == self._turn.turn_id:
+                # TTS produced no audio at all (provider returned nothing). End
+                # the turn instead of leaving the interview stuck in THINKING.
+                await self._handle(self._turn.force_complete(self._clock(), reason="no_tts_audio"))
         except asyncio.CancelledError:
             return
         except Exception as exc:
@@ -644,8 +648,6 @@ class VoiceLoop:
     async def _speak_fallback(self, turn_id: int) -> None:
         try:
             await self._speak(FALLBACK_LINE, turn_id)
-            if self._turn.state is TurnState.SPEAKING:
-                await self._handle(self._turn.on_playback_done(self._clock()))
         except asyncio.CancelledError:
             return
         except Exception as exc:
@@ -657,12 +659,11 @@ class VoiceLoop:
                 "message": str(exc),
                 "retryable": True,
             })
-            self._turn.state = TurnState.LISTENING
-            self._emit({
-                "type": "state",
-                "state": self._turn.state.value,
-                "turn_id": self._turn.turn_id,
-            })
+        # Always end the turn: on_error already moved the state to LISTENING,
+        # so the old `if state is SPEAKING` check could never complete it and
+        # the client stayed on the same question forever.
+        if turn_id == self._turn.turn_id:
+            await self._handle(self._turn.force_complete(self._clock(), reason="fallback_line"))
 
     async def _speak(self, text: str, turn_id: int) -> None:
         if not text.strip() or turn_id != self._turn.turn_id or self._cancel_tts.is_set():

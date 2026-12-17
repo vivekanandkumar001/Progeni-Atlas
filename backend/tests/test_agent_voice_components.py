@@ -57,14 +57,22 @@ def test_silero_wrapper_with_fake_session():
     class FakeSession:
         def __init__(self, probs):
             self.probs = iter(probs)
+            self.shapes = []
 
         def run(self, output_names, inputs):
+            self.shapes.append(tuple(inputs["input"].shape))
             return np.array([[next(self.probs)]]), np.zeros((2, 1, 128), dtype="float32")
 
     vad = create_vad("silero")
-    vad._session = FakeSession([0.9, 0.1])  # noqa: SLF001 - injected test double
-    assert vad.process(LOUD, 0).type == VadEventType.SPEECH_START
-    assert vad.process(LOUD, 20).type == VadEventType.SPEECH_END
+    session = FakeSession([0.9, 0.1])
+    vad._session = session  # noqa: SLF001 - injected test double
+    # 20 ms frames are buffered into 512-sample windows; the model receives
+    # 512 new samples + 64 samples of rolling context = 576.
+    assert vad.process(LOUD, 0) is None
+    assert vad.process(LOUD, 20).type == VadEventType.SPEECH_START
+    assert vad.process(LOUD, 40) is None
+    assert vad.process(LOUD, 60).type == VadEventType.SPEECH_END
+    assert session.shapes == [(1, 576), (1, 576)]
 
 
 # --------------------------------------------------------------- endpointing

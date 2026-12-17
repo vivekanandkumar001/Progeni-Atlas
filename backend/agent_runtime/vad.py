@@ -91,12 +91,19 @@ class EnergyVad:
 class SileroVad:
     """Silero VAD v5 ONNX wrapper with an energy fallback.
 
+    v5 is stateful and expects exactly 512 new samples plus the previous 64
+    samples as context (576 total). Incoming 20 ms frames (320 samples) are
+    therefore buffered into 512-sample windows; feeding a padded 320-sample
+    frame without context makes the model output ~0.03 on clear speech.
+
     The inference graph is deliberately thin and injectable: tests pass a fake
     ``session`` object, production passes the real ONNX session.
     """
 
     engine = "silero"
     WINDOW_SAMPLES = 512
+    CONTEXT_SAMPLES = 64
+    _WINDOW_BYTES = WINDOW_SAMPLES * 2
 
     def __init__(
         self,
@@ -111,6 +118,8 @@ class SileroVad:
         self._session = session
         self._sr = 16_000
         self._state: Any = None
+        self._pending = b""
+        self._context: Any = None
         if self._session is None and model_path:
             self._session = self._load_session(model_path)
 
@@ -139,18 +148,14 @@ class SileroVad:
         out, self._state = self._session.run(None, {"input": audio, "state": self._state, "sr": sr})
         return float(out[0][0])
 
-    def process(self, pcm: bytes, ts_ms: int) -> VadEvent | None:
-        if self._session is None:
-            return self._fallback.process(pcm, ts_ms)
-        try:
-            import numpy as np  # type: ignore
+    def _consume_window(self, chunk: bytes, ts_ms: int) -> VadEvent | None:
+        import numpy as np  # type: ignore
 
-            samples = np.frombuffer(pcm, dtype="<i2").astype("float32") / 32768.0
-            if samples.size < self.WINDOW_SAMPLES:
-                samples = np.pad(samples, (0, self.WINDOW_SAMPLES - samples.size))
-            probability = self._infer(samples[: self.WINDOW_SAMPLES])
-        except Exception:
-            return self._fallback.process(pcm, ts_ms)
+        if self._context is None:
+            self._context = np.zeros(self.CONTEXT_SAMPLES, dtype="float32")
+        samples = np.frombuffer(chunk, dtype="<i2").astype("float32") / 32768.0
+        probability = self._infer(np.concatenate([self._context, samples]))
+        self._context = samples[-self.CONTEXT_SAMPLES:]
         speaking = probability >= self.threshold
         was_speaking = self._fallback.in_speech
         if speaking and not was_speaking:
@@ -161,6 +166,20 @@ class SileroVad:
             return VadEvent(VadEventType.SPEECH_END, ts_ms)
         return None
 
+    def process(self, pcm: bytes, ts_ms: int) -> VadEvent | None:
+        if self._session is None:
+            return self._fallback.process(pcm, ts_ms)
+        try:
+            self._pending += pcm
+            event = None
+            while len(self._pending) >= self._WINDOW_BYTES:
+                chunk, self._pending = self._pending[: self._WINDOW_BYTES], self._pending[self._WINDOW_BYTES:]
+                event = self._consume_window(chunk, ts_ms) or event
+            return event
+        except Exception:
+            self._pending = b""
+            return self._fallback.process(pcm, ts_ms)
+
     @property
     def in_speech(self) -> bool:
         return self._fallback.in_speech
@@ -168,6 +187,8 @@ class SileroVad:
     def reset(self) -> None:
         self._fallback.reset()
         self._state = None
+        self._pending = b""
+        self._context = None
 
 
 def create_vad(engine: str = "energy", *, model_path: str | Path | None = None) -> EnergyVad | SileroVad:

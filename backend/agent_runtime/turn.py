@@ -279,5 +279,25 @@ class TurnManager:
             self._event(TurnAction.FALLBACK_LINE),
         ]
 
+    def force_complete(self, now_ms: int | None = None, *, reason: str = "forced") -> list[TurnEvent]:
+        """End the turn after a failed/empty reply so the client always advances.
+
+        Idempotent: a turn that already emitted TURN_COMPLETE returns nothing.
+        Used by the fallback line and by a reply that produced no TTS audio.
+        """
+        now = int(now_ms if now_ms is not None else self._clock())
+        if self._metrics and "turn_complete" in self._metrics.marks:
+            return []
+        if self._metrics:
+            self._metrics.count("forced_completions")
+        self.state = TurnState.LISTENING
+        self._last_activity_ms = now
+        if self._metrics:
+            self._metrics.mark("turn_complete", now)
+        return [self._event(
+            TurnAction.TURN_COMPLETE,
+            {"metrics": self._metrics.summary() if self._metrics else {}, "forced_reason": reason},
+        )]
+
     def _event(self, action: TurnAction, detail: dict | None = None) -> TurnEvent:
         return TurnEvent(action=action, turn_id=self.turn_id, detail=detail or {})
