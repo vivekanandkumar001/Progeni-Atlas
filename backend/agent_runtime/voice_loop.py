@@ -13,6 +13,7 @@ control events to the client.
 from __future__ import annotations
 
 import asyncio
+import inspect
 import json
 import logging
 import time
@@ -56,6 +57,7 @@ class VoiceLoop:
         clock: Callable[[], int] = _now_ms,
         question_deadline_ms: int = 120_000,
         session_budget_inr: float = 5.0,
+        question_resolver: Callable[[str], Any] | None = None,
     ) -> None:
         self._vad = vad
         self._stt_service = stt_service
@@ -65,6 +67,9 @@ class VoiceLoop:
         self._tools = tools
         self._clock = clock
         self._question_deadline_ms = int(question_deadline_ms)
+        # When set, the server (not the browser) is the source of the active
+        # question and its grading context.
+        self._question_resolver = question_resolver
         self._emit_fn: Emit = lambda event: None
         self._stt: ResilientSTTStream | None = None
         self._reply_task: asyncio.Task | None = None
@@ -123,6 +128,32 @@ class VoiceLoop:
         now_ms: int | None = None,
     ) -> None:
         now = int(now_ms if now_ms is not None else self._clock())
+        if self._question_resolver is not None:
+            # Server-authoritative: the browser-supplied question/context is
+            # ignored for assessment. A question_id the server does not
+            # consider active is rejected instead of graded.
+            try:
+                resolved = self._question_resolver(question_id)
+                if inspect.isawaitable(resolved):
+                    resolved = await resolved
+            except Exception:
+                resolved = None
+            if (
+                not isinstance(resolved, dict)
+                or str(resolved.get("question_id") or "") != str(question_id)
+                or not str(resolved.get("question") or "").strip()
+            ):
+                logger.warning("question context rejected for question_id=%s", question_id)
+                self._emit({
+                    "type": "error",
+                    "code": "QUESTION_STALE",
+                    "message": "The active question could not be verified. Reload the interview and retry.",
+                    "retryable": True,
+                    "user_message": "This question is no longer active. Please reload the interview.",
+                })
+                return
+            question = str(resolved.get("question") or "")
+            context = dict(resolved.get("context") or {})
         self._cancel_tts = asyncio.Event()
         self._context = dict(context or {})
         self._language = str(self._context.get("language") or "en").strip().lower() or "en"

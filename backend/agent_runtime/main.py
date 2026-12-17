@@ -215,6 +215,25 @@ def _build_voice_loop_factory(config: AgentConfig):
             tool_handlers = AgentToolHandlers(session_id)
             tools = tool_handlers.dispatcher()
 
+        # The browser is never trusted for the active question or its grading
+        # context: resolve them from the Flask internal API when configured.
+        question_resolver = None
+        service_token = (os.environ.get("AGENT_SERVICE_TOKEN") or "").strip()
+        if service_token:
+            from agent_runtime.context_client import resolve_question_context
+
+            internal_api_url = (
+                os.environ.get("AGENT_INTERNAL_API_URL") or "http://127.0.0.1:8406"
+            )
+
+            async def question_resolver(question_id: str):
+                return await resolve_question_context(
+                    session_id,
+                    question_id,
+                    base_url=internal_api_url,
+                    service_token=service_token,
+                )
+
         loop = VoiceLoop(
             vad=vad,
             stt_service=stt_service,
@@ -222,6 +241,7 @@ def _build_voice_loop_factory(config: AgentConfig):
             tts=CachedTTSAdapter(FallbackTTSAdapter(tts_adapters)),
             tools=tools,
             session_budget_inr=config.session_budget_inr,
+            question_resolver=question_resolver,
         )
         if tool_handlers is not None:
             tool_handlers.attach(loop)

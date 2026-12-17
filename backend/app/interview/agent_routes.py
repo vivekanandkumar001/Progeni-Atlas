@@ -98,6 +98,8 @@ def agent_session_context(session_id):
             "session_id": session_id,
             "contract": contract,
             "config": session.get("config") or {},
+            "candidate_name": session.get("candidate_name") or session.get("full_name"),
+            "job_title": session.get("job_title") or session.get("role_title"),
             "pending_probe": session.get("pending_probe"),
             "probe_counts": session.get("probe_counts") or {},
             "clarification_counts": session.get("clarification_counts") or {},
