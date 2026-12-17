@@ -71,12 +71,12 @@ def interviewer_system_prompt(
         "use robotic phrases like \"Let us proceed to the next topic\" or \"Good, I have noted that\".\n\n"
         "Respond ONLY with valid json for this schema:\n"
         "{\n"
+        '  "interviewer_line": "1-2 natural spoken sentences",\n'
         '  "intent": "answer|clarification|off_topic|insufficient",\n'
         '  "relevance": 0-10, "depth": 0-10, "correctness": 0-10,\n'
         '  "notes": "internal note for the hiring report; never spoken",\n'
         '  "missing_concepts": ["..."], "red_flags": ["..."],\n'
         '  "decision": "PASS|PROBE_FURTHER|SWITCH_TOPIC|CLARIFY",\n'
-        '  "interviewer_line": "1-2 natural spoken sentences",\n'
         f"{bridge}"
         '  "follow_up": null | {\n'
         '    "question": "one investigative question on code edge cases, scaling limits or architectural trade-offs",\n'
