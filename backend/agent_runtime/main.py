@@ -15,6 +15,7 @@ import asyncio
 import json
 import logging
 import os
+import time
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 
@@ -28,6 +29,7 @@ from agent_runtime.auth import (
     MongoReplayStore,
     verify_audio_token,
 )
+from agent_runtime.checkpoint import CheckpointPolicy
 from agent_runtime.config import AgentConfig, load_config
 from agent_runtime.event_log import EventLog
 from agent_runtime.ratelimit import TokenBucket
@@ -333,6 +335,19 @@ async def _heartbeat(ws: WebSocket, services: AgentServices) -> None:
         return
 
 
+async def _monitor_event_loop_lag(stop: asyncio.Event, *, interval: float = 0.5) -> None:
+    """Record how late the event loop wakes up; blocking DB calls show up here."""
+    while not stop.is_set():
+        started = time.perf_counter()
+        try:
+            await asyncio.wait_for(stop.wait(), timeout=interval)
+            return
+        except asyncio.TimeoutError:
+            pass
+        lag_ms = max(0.0, (time.perf_counter() - started - interval) * 1000.0)
+        METRICS.observe("agent_event_loop_lag_ms", lag_ms)
+
+
 @app.websocket("/ws/interview/{session_id}")
 async def interview_socket(ws: WebSocket, session_id: str) -> None:
     services = _services(ws)
@@ -408,6 +423,9 @@ async def interview_socket(ws: WebSocket, session_id: str) -> None:
         )
 
     heartbeat = asyncio.create_task(_heartbeat(ws, services))
+    lag_stop = asyncio.Event()
+    lag_task = asyncio.create_task(_monitor_event_loop_lag(lag_stop))
+    checkpoint_policy = CheckpointPolicy()
     frame_bucket = TokenBucket(rate_per_sec=config.max_frame_rate, burst=config.max_frame_rate * 2)
     try:
         hello_ack = agent.on_connect(last_ack_seq=last_ack, resumed=resumed)
@@ -450,12 +468,16 @@ async def interview_socket(ws: WebSocket, session_id: str) -> None:
                 for outgoing in await agent.handle_audio_in(frame):
                     await _send_emission(ws, outgoing)
                 await ws.send_text(proto.dump_control(agent.ack_message()))
-                services.event_log.checkpoint(
-                    session_id,
-                    last_client_seq=agent.window.ack,
-                    state=agent.state,
-                    turn_index=agent.turn_index,
-                )
+                # Durability metadata, not per-frame state: never a synchronous
+                # Mongo write on every 20 ms frame.
+                if checkpoint_policy.should_checkpoint(agent.state):
+                    await asyncio.to_thread(
+                        services.event_log.checkpoint,
+                        session_id,
+                        last_client_seq=agent.window.ack,
+                        state=agent.state,
+                        turn_index=agent.turn_index,
+                    )
                 continue
             text = message.get("text")
             if not text:
@@ -496,6 +518,8 @@ async def interview_socket(ws: WebSocket, session_id: str) -> None:
         pass
     finally:
         heartbeat.cancel()
+        lag_stop.set()
+        lag_task.cancel()
         METRICS.inc("agent_disconnects")
         METRICS.gauge("agent_active_connections", 0)
         await agent.on_disconnect_async()
