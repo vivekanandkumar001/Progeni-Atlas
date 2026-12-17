@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import time
 from collections import deque
 from typing import Any, Callable
@@ -28,8 +29,11 @@ from agent_runtime.tts import TTSAdapter
 from agent_runtime.turn import TurnAction, TurnEvent, TurnManager, TurnState
 from agent_runtime.usage import UsageMeter
 from agent_runtime.vad import VadEventType
+from core.redaction import redact_secrets
 
 Emit = Callable[[dict], None]
+
+logger = logging.getLogger("progeni_atlas.agent_voice_loop")
 
 
 def _now_ms() -> int:
@@ -632,18 +636,24 @@ class VoiceLoop:
                 "error": result.error,
             })
 
+    @staticmethod
+    def _tts_error_event() -> dict:
+        """Client-safe TTS failure: never carries provider exception text."""
+        return {
+            "type": "error",
+            "code": "TTS_UNAVAILABLE",
+            "retryable": True,
+            "user_message": "Voice is temporarily unavailable.",
+        }
+
     async def _speak_line(self, text: str, turn_id: int) -> None:
         try:
             await self._speak(text, turn_id)
         except asyncio.CancelledError:
             return
         except Exception as exc:
-            self._emit({
-                "type": "error",
-                "code": "tts_unavailable",
-                "message": str(exc),
-                "retryable": True,
-            })
+            logger.warning("tts_unavailable: %s", redact_secrets(str(exc)))
+            self._emit(self._tts_error_event())
 
     async def _speak_fallback(self, turn_id: int) -> None:
         try:
@@ -653,12 +663,8 @@ class VoiceLoop:
         except Exception as exc:
             # Never re-enter on_error here: that would schedule another fallback
             # line and loop forever when TTS itself is down.
-            self._emit({
-                "type": "error",
-                "code": "tts_unavailable",
-                "message": str(exc),
-                "retryable": True,
-            })
+            logger.warning("tts_unavailable: %s", redact_secrets(str(exc)))
+            self._emit(self._tts_error_event())
         # Always end the turn: on_error already moved the state to LISTENING,
         # so the old `if state is SPEAKING` check could never complete it and
         # the client stayed on the same question forever.

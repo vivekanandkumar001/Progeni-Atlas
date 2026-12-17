@@ -296,9 +296,13 @@ export function useAgentSocket(sessionId: string | null, options: UseAgentSocket
             case 'ping':
               ws.send(JSON.stringify({ type: 'pong', ts_ms: message.ts_ms ?? Date.now() }));
               break;
-            case 'error':
-              setError(`${String(message.code ?? 'ERROR')}: ${String(message.message ?? '')}`);
+            case 'error': {
+              // Prefer the server's candidate-safe text; never render raw provider errors.
+              const code = String(message.code ?? 'ERROR');
+              const detail = message.user_message ?? message.message;
+              setError(detail ? `${code}: ${String(detail)}` : code);
               break;
+            }
             default:
               break;
           }

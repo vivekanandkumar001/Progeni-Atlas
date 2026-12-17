@@ -32,6 +32,7 @@ import httpx
 
 from agent_runtime.resilience import CircuitBreaker
 from agent_runtime.telemetry import METRICS
+from core.redaction import redact_secrets
 
 TARGET_RATE = 16_000
 FRAME_BYTES = 640  # 20 ms
@@ -306,19 +307,24 @@ class GeminiTTSAdapter:
         self._client = client or httpx.AsyncClient(timeout=30.0)
 
     async def stream(self, text: str, *, cancel: asyncio.Event) -> AsyncIterator[bytes]:
-        response = await self._client.post(
-            f"{self.URL}?key={self._api_key}",
-            json={
-                "contents": [{"parts": [{"text": text[:4096]}]}],
-                "generationConfig": {
-                    "responseModalities": ["AUDIO"],
-                    "speechConfig": {
-                        "voiceConfig": {"prebuiltVoiceConfig": {"voiceName": self._voice}}
+        try:
+            response = await self._client.post(
+                f"{self.URL}?key={self._api_key}",
+                json={
+                    "contents": [{"parts": [{"text": text[:4096]}]}],
+                    "generationConfig": {
+                        "responseModalities": ["AUDIO"],
+                        "speechConfig": {
+                            "voiceConfig": {"prebuiltVoiceConfig": {"voiceName": self._voice}}
+                        },
                     },
                 },
-            },
-        )
-        response.raise_for_status()
+            )
+        except Exception as exc:
+            # httpx errors embed the request URL (which carries the API key).
+            raise TTSUnavailable(f"gemini tts request failed ({type(exc).__name__})") from None
+        if response.status_code >= 400:
+            raise TTSUnavailable(f"gemini tts http {response.status_code}")
         pcm = wav_to_pcm16(extract_inline_audio(response.json()))
         for offset in range(0, len(pcm), FRAME_BYTES):
             if cancel.is_set():
@@ -500,6 +506,7 @@ class FallbackTTSAdapter:
                 breaker.record_failure()
                 failures += 1
                 METRICS.inc("tts_provider_failures", provider=str(adapter.name))
-                errors.append(f"{adapter.name}: {exc}")
+                # Provider exceptions can embed request URLs / credentials.
+                errors.append(f"{adapter.name}: {redact_secrets(str(exc))}")
                 continue
         raise TTSUnavailable("; ".join(errors) or "no TTS provider available")

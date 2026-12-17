@@ -11,8 +11,11 @@ can trace it without disclosing it to end users.
 import hashlib
 import hmac
 import logging
+import traceback
 import uuid
 from typing import Optional
+
+from core.redaction import redact_secrets
 
 logger = logging.getLogger(__name__)
 
@@ -29,9 +32,13 @@ def safe_log_tag(value: Optional[str]) -> str:
 
 
 def generic_500(exc: Optional[BaseException] = None, hint: str = "An unexpected error occurred") -> str:
-    """Generic public-facing message (the server logs the real one)."""
+    """Generic public-facing message; the redacted detail is logged server-side."""
     rid = new_request_id()
-    logger.error("[safe_error] rid=%s exception=%s", rid, exc, exc_info=True)
+    try:
+        detail = "".join(traceback.format_exception(exc)) if exc is not None else "no exception"
+    except Exception:
+        detail = str(exc)
+    logger.error("[safe_error] rid=%s exception=%s", rid, redact_secrets(detail))
     return f"{hint} (reference {rid})"
 
 

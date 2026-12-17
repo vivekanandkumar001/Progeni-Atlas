@@ -29,6 +29,8 @@ import os
 import re
 from typing import Any
 
+from core.http_utils import safe_log_tag
+
 logger = logging.getLogger("progeni_atlas.email")
 
 
@@ -139,17 +141,17 @@ def send_transactional_email(
             )
             if response.status_code >= 400:
                 body = response.text[:300]
-                logger.error("[Email] Resend rejected message to %s: %s %s", addr, response.status_code, body)
+                logger.error("[Email] Resend rejected message to %s: %s %s", safe_log_tag(addr), response.status_code, body)
                 return False, f"Resend rejected the email ({response.status_code}). Verify your domain and sender address."
             email_id = None
             try:
                 email_id = response.json().get("id")
             except Exception:
                 pass
-            logger.info("[Email] Resend accepted message id=%s to=%s", email_id, addr)
+            logger.info("[Email] Resend accepted message id=%s to=%s", email_id, safe_log_tag(addr))
             return True, None
         except Exception as exc:
-            logger.exception("[Email] Resend send failed for %s", addr)
+            logger.exception("[Email] Resend send failed for %s", safe_log_tag(addr))
             return False, f"Resend send failed: {exc}"
 
     # Legacy SMTP fallback (Gmail) — kept for backwards compatibility only
