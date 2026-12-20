@@ -97,6 +97,8 @@ def build_turn_context(data: dict | None, question_id: str) -> dict | None:
             "expected_concepts": list(probe.get("expected_concepts") or [])
             if is_follow_up
             else [],
+            "skills": list(payload.get("skills") or config.get("skills") or []),
+            "resume_skills": list(payload.get("resume_skills") or payload.get("skills") or []),
             "difficulty_level": payload.get("difficulty_level"),
             "language": contract.get("language") or "en",
             "answered_turns": payload.get("answered_turns"),

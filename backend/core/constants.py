@@ -11,6 +11,21 @@ BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEFAULT_UPLOAD_DIR = os.path.join(BASE_DIR, "uploads")
 DEFAULT_RECORDING_DIR = os.path.join(BASE_DIR, "recordings")
 
+# Canonical USD -> INR rate for cost, billing and usage code. Change it HERE
+# only: every rate card, ledger default and display derives from this value.
+USD_TO_INR = 92.5
+
+# Proctoring events shown to the candidate in the live counter. Shared by the
+# counter endpoint, the agent runtime and the scorecard so they cannot drift.
+DISCLOSED_PROCTORING_EVENTS = (
+    "tab_switch",
+    "paste_event",
+    "window_blur",
+    "fullscreen_exit",
+    "mic_disabled",
+    "camera_disabled",
+)
+
 def _resolve_writable_dir(preferred_path: str, fallback_name: str) -> str:
     try:
         os.makedirs(preferred_path, exist_ok=True)

@@ -26,8 +26,11 @@ from __future__ import annotations
 
 import hashlib
 import math
+import os
 import re
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 
 import httpx
@@ -37,6 +40,42 @@ from core import vector_index
 from core.db import get_mongo_db
 
 _EMBED_DIM_CACHE: dict[str, int] = {}
+_HTTP_CLIENT: httpx.Client | None = None
+_HTTP_CLIENT_LOCK = threading.Lock()
+
+# Uploads must not pay the ~2 s embedding round-trip on the request path.
+# A small bounded pool keeps the process safe under upload bursts; every
+# failure is already swallowed by embed_resume_doc.
+_EMBED_EXECUTOR = ThreadPoolExecutor(max_workers=2, thread_name_prefix="resume-embed")
+
+
+def schedule_resume_embedding(doc: dict) -> bool:
+    """Queue a resume embedding off the request path (best-effort, never raises).
+
+    Serverless hosts can freeze background threads once the response is sent,
+    so there we keep the inline behaviour; on long-running servers (VPS /
+    gunicorn) the embedding finishes in the background.
+    """
+    try:
+        if os.environ.get("VERCEL"):
+            return embed_resume_doc(doc)
+        _EMBED_EXECUTOR.submit(embed_resume_doc, dict(doc))
+        return True
+    except Exception:
+        return False
+
+
+def _get_http_client() -> httpx.Client:
+    global _HTTP_CLIENT
+    if _HTTP_CLIENT is not None:
+        return _HTTP_CLIENT
+    with _HTTP_CLIENT_LOCK:
+        if _HTTP_CLIENT is None:
+            _HTTP_CLIENT = httpx.Client(
+                timeout=60.0,
+                limits=httpx.Limits(max_connections=20, max_keepalive_connections=10),
+            )
+        return _HTTP_CLIENT
 
 
 # --------------------------------------------------------------------- utils
@@ -80,7 +119,7 @@ def embed_texts(texts: list[str], *, timeout: float = 60.0) -> list[list[float]]
     if not any(clean):
         return [[0.0] for _ in clean]
 
-    resp = httpx.post(
+    resp = _get_http_client().post(
         f"{_base_url()}/embeddings",
         json={"model": _embedding_model(), "input": clean},
         headers={
@@ -255,14 +294,14 @@ def semantic_resume_search(
         except Exception as ann_err:
             print(f"[SemanticSearch] ANN path skipped: {ann_err}")
 
-        # Fallback: brute-force over the Mongo source of truth.
+        # Fallback: brute-force over the Mongo source of truth (vectorized with numpy when available).
         docs = list(
             db.resume_vectors.find(
                 {"is_active": True, "org_id": org},
                 {"candidate_id": 1, "resume_id": 1, "skills": 1, "vector": 1, "file_name": 1, "candidate_email": 1, "updatedAt": 1},
             )
         )
-        scored = []
+        candidates_filtered = []
         for d in docs:
             vec = d.get("vector") or []
             if not vec:
@@ -271,7 +310,28 @@ def semantic_resume_search(
                 have = {str(s).lower() for s in (d.get("skills") or [])}
                 if not all(any(sk in h for h in have) for sk in skills_norm):
                     continue
-            scored.append((cosine(qvec, vec), d))
+            candidates_filtered.append(d)
+
+        scored = []
+        if candidates_filtered:
+            try:
+                import numpy as np
+
+                q_arr = np.asarray(qvec, dtype=np.float32)
+                q_norm = float(np.linalg.norm(q_arr))
+                if q_norm > 0.0:
+                    dim = len(qvec)
+                    same_dim = [d for d in candidates_filtered if len(d["vector"]) == dim]
+                    if same_dim:
+                        mat = np.asarray([d["vector"] for d in same_dim], dtype=np.float32)
+                        norms = np.linalg.norm(mat, axis=1) * q_norm
+                        sims = np.where(norms > 0.0, (mat @ q_arr) / np.where(norms > 0.0, norms, 1.0), 0.0)
+                        scored = list(zip(sims.tolist(), same_dim))
+                    for d in candidates_filtered:
+                        if len(d["vector"]) != dim:
+                            scored.append((cosine(qvec, d["vector"]), d))
+            except Exception:
+                scored = [(cosine(qvec, d["vector"]), d) for d in candidates_filtered]
         scored.sort(key=lambda item: item[0], reverse=True)
         top = [s for s in scored if s[0] > 0.0][:limit]
         return _hydrate(db, [d for _, d in top], [s for s, _ in top])
@@ -296,12 +356,17 @@ def semantic_resume_search(
         if count or rx is None:
             scored.append((min(1.0, count / 12.0), d))
     scored.sort(key=lambda item: item[0], reverse=True)
+    top_keyword = scored[:limit]
+    kw_ids = [str(d.get("candidate_id") or "") for _, d in top_keyword if d.get("candidate_id")]
+    users_by_id = _load_users_map(db, kw_ids)
     out = []
-    for score, d in scored[:limit]:
+    for score, d in top_keyword:
         cid = str(d.get("candidate_id") or "")
+        u = users_by_id.get(cid) or {}
+        name = (u.get("full_name") or u.get("name") or (d.get("candidate_email") or "").split("@")[0]).strip() or "Candidate"
         out.append({
             "candidate_id": cid,
-            "name": _display_name(db, cid),
+            "name": name,
             "skills": list(d.get("extracted_skills") or [])[:15],
             "score": round(score, 4),
             "match_type": "keyword",
@@ -311,10 +376,23 @@ def semantic_resume_search(
     return out
 
 
+def _load_users_map(db, ids: list[str]) -> dict[str, dict]:
+    clean_ids = [i for i in ids if i]
+    if not clean_ids:
+        return {}
+    return {
+        str(u.get("id") or u.get("_id")): u
+        for u in db.users.find(
+            {"$or": [{"id": {"$in": clean_ids}}, {"_id": {"$in": clean_ids}}]},
+            {"name": 1, "full_name": 1, "email": 1, "role": 1},
+        )
+    }
+
+
 def _hydrate(db, docs: list[dict], scores: list[float]) -> list[dict]:
     out = []
     ids = [str(d.get("candidate_id") or "") for d in docs]
-    users = {str(u.get("id") or u.get("_id")): u for u in db.users.find({"$or": [{"id": {"$in": ids}}, {"_id": {"$in": ids}}]}, {"name": 1, "full_name": 1, "email": 1, "role": 1})}
+    users = _load_users_map(db, ids)
     for d, score in zip(docs, scores):
         cid = str(d.get("candidate_id") or "")
         u = users.get(cid) or {}

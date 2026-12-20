@@ -1,8 +1,10 @@
-# 24x7 production stack: one image, three long-running processes.
-#
-#   web    - Flask API (port 8406)
-#   agent  - realtime interviewer WebSocket service (port 8001)
-#   worker - async scorecard job queue
+# 24x7 production stack:
+#   redis   - LiveKit coordination & rate-limit state
+#   livekit - Self-hosted WebRTC SFU (network_mode: host)
+#   coturn  - Self-hosted TURN/STUN relay (network_mode: host)
+#   web     - Flask API (port 8406, stateless Gunicorn workers)
+#   agent   - realtime interviewer WebSocket service (port 8001)
+#   worker  - async scorecard job queue + aptitude daily scheduler
 #
 # Usage:
 #   docker compose -f docker-compose.prod.yml up -d --build
@@ -31,12 +33,62 @@ x-common: &common
       max-file: "5"
 
 services:
+  redis:
+    image: redis:7-alpine
+    container_name: progeni-redis
+    restart: unless-stopped
+    network_mode: host
+    mem_limit: 768m
+    command: ["redis-server", "--save", "60", "1", "--loglevel", "warning"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 15s
+      timeout: 3s
+      retries: 5
+
+  coturn:
+    image: coturn/coturn:4.6-alpine
+    container_name: progeni-coturn
+    restart: unless-stopped
+    network_mode: host
+    mem_limit: 256m
+    env_file:
+      - ./backend/.env
+    volumes:
+      - ./deploy/coturn/turnserver.conf:/etc/coturn/turnserver.conf:ro
+    command:
+      - -c
+      - /etc/coturn/turnserver.conf
+      - --static-auth-secret=${TURN_SHARED_SECRET:-change-me-turn-secret}
+      - --realm=${TURN_REALM:-progeni.live}
+
+  livekit:
+    image: livekit/livekit-server:v1.8
+    container_name: progeni-livekit
+    restart: unless-stopped
+    network_mode: host
+    mem_limit: 2g
+    depends_on:
+      redis:
+        condition: service_healthy
+    env_file:
+      - ./backend/.env
+    volumes:
+      - ./deploy/livekit/livekit.yaml:/etc/livekit.yaml:ro
+    command: ["--config", "/etc/livekit.yaml"]
+
   web:
     <<: *common
     container_name: progeni-web
+    mem_limit: 2g
+    depends_on:
+      redis:
+        condition: service_healthy
+    environment:
+      LEGACY_INTERVIEW_ROOM_ENABLED: "false"
+      AGENT_VOICE_LOOP: "true"
+      APTITUDE_DAILY_GEN_ENABLED: "false"
     volumes:
-      - ./backend/uploads:/app/uploads
-      - ./backend/recordings:/app/recordings
       - ./backend/data:/app/data
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8406/health || exit 1"]
@@ -49,6 +101,10 @@ services:
   agent:
     <<: *common
     container_name: progeni-agent
+    mem_limit: 2g
+    depends_on:
+      redis:
+        condition: service_healthy
     command:
       - uvicorn
       - agent_runtime.main:app
@@ -58,8 +114,22 @@ services:
       - "8001"
       - --proxy-headers
     environment:
+      AGENT_ENV: prod
       # Model is downloaded on the host by scripts/fetch_silero_vad.py.
       AGENT_SILERO_MODEL_PATH: /app/models/silero_vad.onnx
+      AGENT_VOICE_LOOP: "true"
+      # Refuse to start in echo-only mode: a real interviewer needs the loop.
+      AGENT_REQUIRE_VOICE_LOOP: "1"
+      AGENT_VAD_ENGINE: silero
+      # Fail loudly if the Silero model is missing - never grade a candidate
+      # with the energy fallback (it misreads low-volume speech).
+      AGENT_VAD_STRICT: "1"
+      AGENT_STT_PRIMARY: groq
+      AGENT_TTS_AZURE_PRIMARY: "false"
+      AGENT_MODEL_ROUTINE: gemini-2.0-flash
+      AGENT_SESSION_BUDGET_INR: "3.50"
+      AGENT_WRAPUP_SECONDS: "600"
+      AGENT_HARD_DISCONNECT_SECONDS: "630"
     volumes:
       - ./backend/models:/app/models:ro
     healthcheck:
@@ -73,4 +143,10 @@ services:
   worker:
     <<: *common
     container_name: progeni-worker
+    mem_limit: 1g
+    depends_on:
+      redis:
+        condition: service_healthy
+    environment:
+      APTITUDE_DAILY_GEN_ENABLED: "true"
     command: ["python", "-m", "app.interview.worker"]

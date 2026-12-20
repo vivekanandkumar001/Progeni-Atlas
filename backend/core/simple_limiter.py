@@ -82,6 +82,7 @@ def allow(key: str, limit: int, window_sec: int, *, bucket: Optional[int] = None
         if redis_verdict is not None:
             return redis_verdict
 
+        from pymongo import ReturnDocument
         from core.db import get_mongo_db
 
         db = get_mongo_db()
@@ -89,21 +90,16 @@ def allow(key: str, limit: int, window_sec: int, *, bucket: Optional[int] = None
             return True  # fail open — DB outage is handled by the app itself
 
         try:
-            db.rate_limits.update_one(
+            doc = db.rate_limits.find_one_and_update(
                 {"_id": key_id},
                 {"$inc": {"count": 1}, "$setOnInsert": {"created_at": time.time()}},
                 upsert=True,
+                return_document=ReturnDocument.AFTER,
+                projection={"count": 1},
             )
         except Exception:
             return True  # write failed — fail open, log via caller
-        doc = db.rate_limits.find_one({"_id": key_id}, {"count": 1})
         count = int((doc or {}).get("count", 1))
-        # Opportunistic GC: buckets expire after 2 windows (ignore failures).
-        if count == 1:
-            try:
-                db.rate_limits.create_index("created_at", expireAfterSeconds=window_sec * 2)
-            except Exception:
-                pass
         return count <= limit
     except Exception:
         return True  # fail open — never take auth down because of the limiter

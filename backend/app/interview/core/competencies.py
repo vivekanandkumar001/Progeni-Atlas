@@ -65,6 +65,16 @@ CANONICAL_COMPETENCIES: list[dict[str, Any]] = [
 
 _BY_ID = {row["id"]: row for row in CANONICAL_COMPETENCIES}
 
+# The scorecard's own competency keys (core/scoring.py) mapped onto canonical
+# ids. scoring.py consumes this - the taxonomy owns the vocabulary, the scoring
+# contract owns the weights.
+SCORING_KEY_TO_CANONICAL: dict[str, str] = {
+    "technicalDepth": "technical_depth",
+    "systemArchitecture": "system_design",
+    "communication": "communication",
+    "problemSolving": "problem_solving",
+}
+
 _EXPLICIT_ALIASES = {
     "technicaldepth": "technical_depth",
     "technical depth": "technical_depth",

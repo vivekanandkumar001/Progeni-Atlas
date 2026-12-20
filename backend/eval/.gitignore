@@ -1,0 +1,4 @@
+# Downloaded / derived audio (licensed third-party data is never committed)
+.cache/
+# Generated reports from local or CI runs
+results/

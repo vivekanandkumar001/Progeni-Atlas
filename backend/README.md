@@ -43,12 +43,9 @@ Enterprise Flask API powering the **Progeni Atlas** (Crewbase) technical intervi
   - [8. Live Turn Flow: Start, Audio & Answers](#8-live-turn-flow-start-audio--answers)
   - [9. Proctoring Event Ingestion](#9-proctoring-event-ingestion)
   - [10. Code Execution Sandbox](#10-code-execution-sandbox)
-  - [11. Companion Phone WebRTC Pairing](#11-companion-phone-webrtc-pairing)
-  - [12. Practice Drills & Readiness](#12-practice-drills--readiness)
-- [9. Database & Alembic Migrations](#9-database--alembic-migrations)
-  - [Database Schema & Core Models](#database-schema--core-models)
-  - [Alembic Migration Chain](#alembic-migration-chain)
-  - [MongoDB Collections](#mongodb-collections)
+  - [11. Practice Drills & Readiness](#11-practice-drills--readiness)
+- [9. Database Architecture (MongoDB & Qdrant)](#9-database-architecture-mongodb--qdrant)
+  - [MongoDB Collections & Indexes](#mongodb-collections--indexes)
   - [Qdrant Collections & Vector Cache](#qdrant-collections--vector-cache)
 - [10. AI & Interview Pipeline](#10-ai--interview-pipeline)
   - [Execution Flow](#execution-flow)
@@ -70,7 +67,6 @@ The Progeni Atlas backend is an enterprise-grade service engineered to conduct a
 * **Zero-Fabrication AI Architecture**: AI question generation, speech synthesis, speech-to-text, and answer evaluation operate strictly with real providers (or verified fallback providers). Silent heuristic score fabrication is strictly prohibited.
 * **Real-Time Proctoring Ingestion**: Ingests webcam, tab-switch, and multi-face telemetry with server-side deduplication, session rate limiting, and threshold evaluation.
 * **Code Execution Sandbox**: Execution of candidate Python, JavaScript, and TypeScript code submissions via Judge0.
-* **Companion Phone WebRTC Pairing**: LiveKit WebRTC token generation and ephemeral pairing workflows allowing candidates to stream smartphone camera/mic feeds.
 
 ---
 
@@ -93,10 +89,10 @@ Verified from `requirements.txt`, lockfiles, and active runtime modules:
 | **Redis** | Redis-py | `>=5.0.0` | Key-value storage for distributed rate limiting in production |
 | **HTTP Client** | HTTPX | `0.28.1` | Asynchronous/synchronous HTTP client for OpenAI, Gemini, and Judge0 calls |
 | **WebRTC SDK** | LiveKit API | `>=1.0.0, <2.0.0` | Access token issuance and WebRTC video room grants |
-| **Media Storage** | Cloudinary | `1.46.2` | Persistent cloud asset storage for candidate resumes and media |
+| **Media Storage** | Cloudflare R2 / S3 (`boto3`) | `object_store.py` | Presigned URLs for `.webm` recordings and candidate resumes |
 | **PDF Generation** | ReportLab | `>=4.2.5, <5.0.0` | Server-side candidate evaluation dossier (print-optimized HTML, browser print-to-PDF) |
 | **Document Parsing** | PyMuPDF (`fitz`) & python-docx | Latest | Text and structure extraction from candidate resume files |
-| **Schema Validation Script** | `scripts/check_migrations.py` | Built-in | Automated schema drift and linear revision integrity checker |
+| **Schema Indexing** | `core/db.py` (`ensure_indexes`) | Built-in | Automated MongoDB collection and TTL index management |
 
 ---
 
@@ -118,26 +114,14 @@ Before installing the backend, ensure the following services and runtimes are av
 
 ```
 backend/
-├── alembic.ini                   # Alembic migration configuration
-├── alembic/
-│   ├── env.py                    # Alembic runtime environment
-│   └── versions/                 # 24 linear migration revision scripts
-├── app/                          # Application package
-│   ├── __init__.py
-│   ├── config.py                 # Pydantic Settings & fail-fast validation
-│   ├── database.py               # SQLAlchemy engine & session factory
-│   ├── models/                   # SQLAlchemy declarative models
-│   │   └── __init__.py           # Users, Orgs, Sessions, Questions, Rubrics
-│   └── services/                 # Business logic & external service integrations
-│       ├── interview_engine.py   # State machine, turn transitions, scorecards
-│       ├── interview_orchestrator.py # High-level interview coordinator
-│       ├── llm_service.py        # Question generation & multi-metric evaluation
-│       ├── voice_service.py      # OpenAI/Gemini TTS and STT transcription
-│       ├── rubric_service.py     # Competency weighting and scorecard calculations
-│       ├── resume_parser.py      # PDF/DOCX text parsing and skill extraction
-│       ├── vector_service.py     # Qdrant client & in-memory embedding cache
-│       ├── otp_service.py        # HMAC-SHA256 OTP generation and verification
-│       ├── cloudinary_service.py # Cloudinary upload and asset signing
+├── wsgi.py                       # Flask WSGI entry point (create_app)
+├── app/                          # Application package & interview runtime
+│   ├── factory.py                # Flask app creation & CORS/upload handlers
+│   ├── interview/                # Session lifecycle, agent API & scorecard worker
+│   └── services/                 # ObjectStore (R2/S3), Judge0 sandbox, LLM & recording
+├── agent_runtime/                # FastAPI realtime voice loop (/ws/interview/<id>)
+├── core/                         # MongoDB connection/indexes, security, wallet, STT/TTS
+├── routes/                       # Blueprints (auth, billing, candidate, recruiter, super_admin)
 │       ├── audit.py              # Security audit logging
 │       ├── pii.py                # PII sanitization for LLM prompts
 │       ├── security.py           # Token parsing & password utilities
@@ -154,7 +138,6 @@ backend/
 ├── scripts/
 │   └── check_migrations.py      # Automated schema drift and head verification
 ├── uploads/                      # Temporary local upload cache
-├── companion.py                  # LiveKit WebRTC & phone pairing Blueprint
 ├── app.py                        # Master Flask application entry point
 ├── wsgi.py                       # WSGI entry point resolving module ambiguity
 └── requirements.txt              # Production dependency manifest
@@ -217,16 +200,12 @@ Ensure critical variables are provided in `backend/.env`:
 - `OPENAI_API_KEY` or `GEMINI_API_KEY`: Required for LLM evaluation and speech processing.
 - `CLOUDINARY_URL` (or Cloudinary credentials): Required for persistent resume uploads.
 
-### 4. Database Migration
+### 4. Database Index Initialization
 
-Run Alembic to apply all migrations up to the latest revision (`0030_performance_indexes`):
+Indexes and TTL collections are bootstrapped automatically by `core.db.ensure_indexes()` against MongoDB Atlas (`MONGODB_URI` / `MONGO_URI`):
 
 ```bash
-# Schema is verified automatically against MongoDB Atlas
-alembic upgrade head
-
-# Verify migration integrity and schema alignment
-python scripts/check_migrations.py
+python -c "from core.db import init_mongo_db; init_mongo_db()"
 ```
 
 ### 5. Running the Application
@@ -263,15 +242,15 @@ curl http://localhost:5000/api/health
 
 ### 7. Test & Verification Workflow
 
-- **Backend Schema & Migration Integrity**:
-  The backend includes a dedicated gate script verifying that all migrations form a single linear chain and that the live database matches the ORM model definitions:
+- **Backend & Agent Runtime Unit Tests**:
   ```bash
-  python scripts/check_migrations.py
+  cd backend
+  pytest eval/test_eval_units.py tests/ -v
   ```
 - **End-to-End Interview State Machine Tests**:
   The complete automated test suite for the interview state machine, speech preview logic, audio handling, and auto-submit contracts is maintained in the frontend workspace:
   ```bash
-  cd ../frontend/web
+  cd ../users
   npm run test
   ```
   *(See [Frontend README](../frontend/README.md) for details on the 31 passing unit tests).*
@@ -304,8 +283,6 @@ curl http://localhost:5000/api/health
 | `MONGODB_URI` | **Required** | *None* | MongoDB Atlas connection string (`mongodb+srv://...`). This is the **canonical** connection key. |
 | `DB_POOL_MIN` | Optional | `3` | Minimum persistent database pool connections in `core/db.py`. |
 | `DB_POOL_MAX` | Optional | `25` | Maximum database pool connections in `core/db.py`. |
-| `SQLALCHEMY_POOL_SIZE` | Optional | `5` | SQLAlchemy engine connection pool size. |
-| `SQLALCHEMY_MAX_OVERFLOW` | Optional | `5` | SQLAlchemy engine max overflow connections. |
 | `MONGO_URI` | Optional | *None* | **Legacy alias** for `MONGODB_URI`, kept for backward compatibility. `MONGODB_URI` always wins when both are set; no default value is applied. |
 | `QDRANT_URL` / `QDRANT_HOST` | Optional | `http://localhost:6333` | Qdrant vector database URL or hostname. |
 | `QDRANT_API_KEY` | Optional | *None* | API key for authenticated Qdrant Cloud clusters. |
@@ -546,6 +523,8 @@ stateDiagram-v2
 | :--- | :--- | :---: | :--- |
 | `POST` | `/api/interview/<id>/preflight` | Candidate | Verifies proctoring and media capability, moving the session to `MEDIA_READY`. Body: `{ "camera": boolean, "microphone": boolean }`. |
 | `POST` | `/api/interview/<id>/media-state` | Candidate | Heartbeat endpoint reporting WebRTC and media readiness during the interview. |
+| `POST` | `/api/v1/interview-sessions/<id>/candidate-media-token` | Candidate | Issues a primary candidate media token for direct desktop WebRTC publishing. |
+| `GET` | `/api/v1/interview-sessions/<id>/experience` | Candidate / Recruiter | Returns the unified interviewer health snapshot (media, voice, proctoring, sandbox) and the all-or-nothing experience gate. |
 | `POST` | `/api/interview/<id>/start` | Candidate | Starts the interview, generates the initial question, and transitions state to `QUESTION_READY`. |
 | `POST` | `/api/interview/<id>/speak` | Candidate | Generates synthesized interviewer voice audio. Request text must belong to dialogue from the active session. Returns binary audio. |
 | `POST` | `/api/interview/<id>/transcribe` | Candidate | Accepts multipart audio recording (`audio`), transcribes speech via Gemini or Whisper, and returns `{ "transcript": string }`. |
@@ -568,19 +547,7 @@ stateDiagram-v2
 | `POST` | `/api/code/run` | Authenticated | Executes standalone code snippets in Judge0. Limited to 10 requests/minute. Body: `{ "code": string, "language": "python" \| "javascript" \| "typescript" }`. |
 | `POST` | `/api/v1/interview-sessions/<id>/code-run` | Candidate | Executes code submitted within an interview coding stage, returning `stdout`, `stderr`, and execution time. |
 
-### 11. Companion Phone WebRTC Pairing
-
-Registered under `/api/v1` by `backend/companion.py`:
-
-| Method | Endpoint | Auth | Purpose & Details |
-| :--- | :--- | :---: | :--- |
-| `POST` | `/api/v1/interview-sessions/<id>/companion/pair` | Candidate | Generates a 5-minute single-use pairing token stored as SHA-256 in `companion_pairings`. Returns pairing URL for QR display. |
-| `POST` | `/api/v1/companion/redeem` | Public (Rate-Limited) | Redeems pairing token from smartphone, marks pairing used, and returns LiveKit WebRTC AccessToken with publish-only video grants. Body: `{ "token": string }`. |
-| `POST` | `/api/v1/interview-sessions/<id>/companion/viewer-token` | Candidate | Issues a subscribe-only LiveKit AccessToken for the desktop client to display the phone's camera feed. |
-| `POST` | `/api/v1/interview-sessions/<id>/candidate-media-token` | Candidate | Issues a primary candidate media token for direct desktop WebRTC publishing. |
-| `POST` | `/api/v1/interview-sessions/<id>/companion/event` | Companion Token | Ingests telemetry and connectivity status updates from the companion phone. |
-
-### 12. Practice Drills & Readiness
+### 11. Practice Drills & Readiness
 
 | Method | Endpoint | Auth | Purpose & Details |
 | :--- | :--- | :---: | :--- |
@@ -590,63 +557,15 @@ Registered under `/api/v1` by `backend/companion.py`:
 
 ---
 
-## 9. Database & Alembic Migrations
+## 9. Database Architecture (MongoDB & Qdrant)
 
-### Database Schema & Core Models
+### MongoDB Collections & Indexes
 
-Defined using SQLAlchemy 2.0 declarative models in `app/models/__init__.py`:
-
-* `organizations`: Multi-tenant organization boundaries and tier configurations (`starter`, `growth`, `enterprise`).
-* `users`: User identity, password hashes, verified roles (`candidate`, `recruiter`, `admin`, `super_admin`), and profile columns (`course`, `branch`, `academic_year`).
-* `jobs`: Hiring requisitions tied to organizations.
-* `rubric_versions`: Competency weights and scoring criteria.
-* `interview_sessions`: Authoritative interview session state, mode (`real` vs `practice`), duration, total turns, and `state_version` concurrency counter.
-* `interview_questions`: Questions presented to candidates with turn indices and competency targets.
-* `interview_responses`: Candidate answers, relevance/depth/correctness scores, evaluator notes, and spoken interviewer replies.
-* `scorecards`: Final evaluations, overall scores, hire recommendations (`STRONG_HIRE`, `HIRE`, `LEAN_HIRE`, `LEAN_REJECT`, `REJECT`), and executive summaries.
-* `competency_scores`: Detailed category scores linked to scorecards.
-* `proctoring_events`: Recorded integrity signals with severity ratings (`INFO`, `WARNING`, `CRITICAL`).
-* `companion_pairings`: Ephemeral SHA-256 pairing hashes and expiration timestamps.
-* `refresh_tokens`: Single-use refresh token hashes.
-* `otp_codes`: HMAC-SHA256 hashed 6-digit verification codes.
-
-### Alembic Migration Chain
-
-The migration graph is verified linear across 24 revisions with head at **`0030_performance_indexes`**:
-
-1. `0007_interview_conversation_state`
-2. `0008_align_staging_schema`
-3. `0009_create_otp_codes`
-4. `0010_add_profile_columns`
-5. `0011_rubric_versions`
-6. `0012_notifications_type`
-7. `0013_org_invites_and_profile_fields`
-8. `0014_add_interview_session_mode`
-9. `0015_relax_legacy_interview_columns`
-10. `0016_drop_legacy_session_xor_check`
-11. `0017_add_coding_stage_label`
-12. `0018_interview_invitations`
-13. `0019_interview_response_idempotency`
-14. `0020_proctoring_signal_types`
-15. `0021_canonical_schema_consistency`
-16. `0022_final_hardening`
-17. `0023_final_blockers`
-18. `0024_schema_convergence`
-19. `0025_interviewer_voice`
-20. `0026_interview_lifecycle`
-21. `0027_lifecycle_authorization_version`
-22. `0028_add_transition_metadata_json`
-23. `0029_runtime_proctoring_event_types`
-24. `0030_performance_indexes`
-
-To apply or verify migrations:
-```bash
-# Upgrade database to head
-alembic upgrade head
-
-# Validate schema drift against models
-python scripts/check_migrations.py
-```
+All application state lives in MongoDB (`core/db.py:ensure_indexes`), including:
+* `organizations`, `users`, `jobs`, `rubric_versions`
+* `interview_sessions`, `scorecard_jobs`, `proctoring_events`
+* `wallets`, `wallet_transactions`, `billing_orders`, `billing_accounts`
+* `revoked_tokens`, `refresh_tokens`, `otp_codes`, `platform_leases`
 
 ### MongoDB Collections
 
@@ -749,11 +668,10 @@ The backend enforces strict data integrity rules:
   python -c "from core.db import check_mongo_connection; print(check_mongo_connection())"
   ```
 
-### 2. Migration Drift Error (`check_migrations.py FAILED`)
-* **Symptom**: Startup or CI check reports: `Live DB is at '...' but the code head is '0030_performance_indexes'`.
-* **Resolution**: Apply pending Alembic migrations:
+### 2. MongoDB Index Sync (`ensure_indexes`)
+* **Resolution**: Re-run index creation safely via:
   ```bash
-  alembic upgrade head
+  python -c "from core.db import init_mongo_db; init_mongo_db()"
   ```
 
 ### 3. JWT Secret Startup Rejection (`SecretConfigurationError`)
@@ -865,7 +783,7 @@ Execute these checks before routing production traffic:
    ```
 2. **Run Frontend Contract Test Suite**:
    ```bash
-   cd ../frontend/web && npm run test
+   cd ../users && npm run test
    ```
 3. **Verify Health Subsystems**:
    ```bash

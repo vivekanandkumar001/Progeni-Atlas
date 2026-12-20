@@ -15,9 +15,11 @@ _BOUNDARY = re.compile(r"[.!?;:]\s|[.!?;:]$|\n")
 
 
 class SentenceChunker:
-    def __init__(self, *, min_chars: int = 40, max_chars: int = 180) -> None:
+    def __init__(self, *, min_chars: int = 40, max_chars: int = 180, first_min_chars: int | None = None) -> None:
         self.min_chars = max(1, int(min_chars))
         self.max_chars = max(self.min_chars, int(max_chars))
+        self.first_min_chars = max(1, int(first_min_chars)) if first_min_chars is not None else self.min_chars
+        self._emitted = False
         self._buffer = ""
         self._in_code = False
         self._flushed = False
@@ -52,15 +54,18 @@ class SentenceChunker:
 
     def _drain_text(self) -> list[str]:
         chunks: list[str] = []
+        # The first chunk may be shorter: waiting for 40 chars delays the very
+        # first audio byte of every turn.
+        min_chars = self.min_chars if self._emitted else self.first_min_chars
         while True:
             text = self._buffer
             best = None
             for match in _BOUNDARY.finditer(text):
-                if match.end() >= self.min_chars:
+                if match.end() >= min_chars:
                     best = match.end()
                     break
             if best is None and len(text) > self.max_chars:
-                space = text.rfind(" ", self.min_chars, self.max_chars)
+                space = text.rfind(" ", min_chars, self.max_chars)
                 best = space if space > 0 else self.max_chars
             if best is None:
                 break
@@ -68,6 +73,8 @@ class SentenceChunker:
             self._buffer = text[best:].lstrip()
             if piece:
                 chunks.append(piece)
+                self._emitted = True
+                min_chars = self.min_chars
         return chunks
 
     def flush(self) -> str | None:

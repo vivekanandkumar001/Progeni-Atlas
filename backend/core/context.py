@@ -171,7 +171,7 @@ def get_current_recruiter(req=None) -> dict | None:
     # 1. Use flask.g if already verified by @require_auth decorator
     if hasattr(g, "user") and g.user:
         role = str(g.user.get("role", "")).lower()
-        if role in ("recruiter", "admin", "super_admin", "employer", "hr"):
+        if role in ("recruiter", "admin", "org_admin", "super_admin", "employer", "hr"):
             if str(g.user.get("status", "")).lower() not in ("active", "1", "true"):
                 return None
             return g.user
@@ -189,7 +189,7 @@ def get_current_recruiter(req=None) -> dict | None:
     # Verify role permissions and account status
     if user:
         role = str(user.get("role", "")).lower()
-        if role not in ("recruiter", "admin", "super_admin", "employer", "hr"):
+        if role not in ("recruiter", "admin", "org_admin", "super_admin", "employer", "hr"):
             return None
         if str(user.get("status", "")).lower() not in ("active", "1", "true"):
             return None

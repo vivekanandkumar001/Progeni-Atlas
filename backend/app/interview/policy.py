@@ -41,7 +41,8 @@ from __future__ import annotations
 import logging
 
 from app.services import llm_service
-from app.interview.core.persona import INTERVIEWER_NAME
+from core.text_utils import head_tail
+from app.interview.core.persona import INTERVIEWER_NAME, INTERVIEWER_TITLE
 from app.interview.core.rules import (
     _RULES_BLOCK,
     interviewer_system_prompt,
@@ -142,7 +143,7 @@ def _build_user_message(
     )
     if code and code.strip():
         parts.append(
-            f"CANDIDATE'S CURRENT CODE IN IDE ({code_language or 'code'}):\n```{code_language or ''}\n{code[:3500]}\n```"
+            f"CANDIDATE'S CURRENT CODE IN IDE ({code_language or 'code'}):\n```{code_language or ''}\n{head_tail(code, 3500)}\n```"
         )
     if bridge_context and isinstance(bridge_context, dict):
         planned = str(bridge_context.get("planned_focus") or "").strip()
@@ -155,7 +156,7 @@ def _build_user_message(
             )
     # 2,000 chars is enough evidence for a probe anchor; the full answer stays
     # in Mongo history. Longer prompts cost tokens on every single turn.
-    parts.append(f"CANDIDATE'S LATEST MESSAGE:\n{answer[:2000]}")
+    parts.append(f"CANDIDATE'S LATEST MESSAGE:\n{head_tail(answer, 2000)}")
     return "\n\n".join(parts)
 
 
@@ -259,7 +260,7 @@ def answer_candidate_question(
         "discussed at offer stage with the People team."
     )
     system = (
-        f"You are {INTERVIEWER_NAME}, Staff Systems Engineer and hiring lead. "
+        f"You are {INTERVIEWER_NAME}, {INTERVIEWER_TITLE}. "
         "The candidate just asked you a question. Answer it warmly, specifically, and briefly (under 70 words), "
         "using ONLY the facts below. If the facts do not contain the answer, say so plainly and promise a follow-up — never invent. "
         "No markdown. Speak aloud. Do not gush or hedge more than once.\n\n"
@@ -346,11 +347,15 @@ def fallback_assessment(
     lowered = cleaned.lower()
     matched = [concept for concept in expected if concept.lower() in lowered]
     match_ratio = len(matched) / max(1, len(expected)) if expected else 0.5
-    length_factor = min(1.0, len(words) / 35.0)
 
-    relevance = round(max(5.0, min(9.5, 5.5 + (match_ratio * 3.0) + (length_factor * 1.0))), 1)
-    depth = round(max(4.5, min(9.2, 5.0 + (length_factor * 3.0) + (match_ratio * 1.2))), 1)
-    correctness = round(max(5.0, min(9.5, 5.5 + (match_ratio * 2.8) + (length_factor * 1.2))), 1)
+    # Concept coverage is the only evidence the heuristic actually has.
+    # Length and fluency are deliberately ignored - verbosity is a known
+    # LLM-judge bias and must not sneak in through the fallback - and scores
+    # are capped at 7.0 so a degraded judge can never mint a strong-hire signal.
+    coverage = match_ratio if expected else 0.0
+    relevance = round(min(7.0, 4.0 + coverage * 3.0), 1)
+    depth = round(min(6.5, 3.5 + coverage * 3.0), 1)
+    correctness = round(min(7.0, 4.0 + coverage * 3.0), 1)
 
     return TurnAssessment(
         intent="answer",
@@ -358,8 +363,9 @@ def fallback_assessment(
         depth=depth,
         correctness=correctness,
         notes=(
-            "Heuristic assessment (LLM unavailable). Concepts covered: "
-            + (", ".join(matched[:3]) if matched else "fundamental engineering patterns")
+            "Heuristic assessment (LLM unavailable) - low-confidence scores, flagged for "
+            "human review. Concepts covered: "
+            + (", ".join(matched[:3]) if matched else "none of the expected concepts")
         ),
         missing_concepts=[concept for concept in expected if concept not in matched],
         decision="PASS",

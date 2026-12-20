@@ -87,27 +87,35 @@ def chain_append(coll, doc: dict) -> dict:
             ts = ts.astimezone(timezone.utc).replace(tzinfo=None)
         doc["created_at"] = ts.replace(microsecond=(ts.microsecond // 1000) * 1000)
     _ensure_chain_index(coll)
-    last = coll.find_one(
-        {"auditHash": {"$exists": True}},
-        sort=[("seq", -1)],
-        projection={"seq": 1, "auditHash": 1},
-    )
-    seq = (int(last.get("seq")) if last else 0) + 1
-    prev_hash = str(last.get("auditHash")) if last else "GENESIS"
+    from pymongo.errors import DuplicateKeyError
 
-    payload = _payload(seq, doc)
-    digest = hashlib.sha256(
-        (json.dumps(payload, sort_keys=True, default=str) + prev_hash).encode("utf-8")
-    ).hexdigest()
+    for attempt in range(4):
+        last = coll.find_one(
+            {"auditHash": {"$exists": True}},
+            sort=[("seq", -1)],
+            projection={"seq": 1, "auditHash": 1},
+        )
+        seq = (int(last.get("seq")) if last else 0) + 1
+        prev_hash = str(last.get("auditHash")) if last else "GENESIS"
 
-    doc = {
-        **doc,
-        "seq": seq,
-        "prev_hash": prev_hash,
-        "auditHash": digest,
-        "chained_at": datetime.now(timezone.utc).isoformat(),
-    }
-    coll.insert_one(doc)
+        payload = _payload(seq, doc)
+        digest = hashlib.sha256(
+            (json.dumps(payload, sort_keys=True, default=str) + prev_hash).encode("utf-8")
+        ).hexdigest()
+
+        candidate = {
+            **doc,
+            "seq": seq,
+            "prev_hash": prev_hash,
+            "auditHash": digest,
+            "chained_at": datetime.now(timezone.utc).isoformat(),
+        }
+        try:
+            coll.insert_one(candidate)
+            return candidate
+        except DuplicateKeyError:
+            if attempt == 3:
+                raise
     return doc
 
 

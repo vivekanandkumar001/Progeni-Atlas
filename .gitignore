@@ -33,7 +33,8 @@ venv.bak/
 .env.test.local
 .env.production.local
 backend/.env
-frontend/web/.env
+users/.env
+admin/.env
 *.pem
 
 # Logs

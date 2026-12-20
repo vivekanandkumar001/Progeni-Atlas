@@ -16,6 +16,7 @@ import asyncio
 import inspect
 import json
 import logging
+import os
 import time
 from collections import deque
 from typing import Any, Callable
@@ -24,7 +25,8 @@ from agent_runtime.chunker import SentenceChunker
 from agent_runtime.endpointing import EndpointPolicy
 from agent_runtime.llm import LLMAdapter
 from agent_runtime.partial_json import extract_string_field
-from agent_runtime.stt import STTService, ResilientSTTStream
+from agent_runtime.stt import STTService, ResilientSTTStream, build_stt_hotwords
+from agent_runtime.transcript_guard import is_low_quality_transcript
 from agent_runtime.tools import ToolDispatcher, decide_tool_calls
 from agent_runtime.tts import TTSAdapter
 from agent_runtime.turn import TurnAction, TurnEvent, TurnManager, TurnState
@@ -42,6 +44,7 @@ def _now_ms() -> int:
 
 
 FALLBACK_LINE = "Sorry, I didn't catch that. Could you say a bit more?"
+SILENCE_PROMPT_LINE = "Are you there? Take your time - I'm listening."
 
 
 class VoiceLoop:
@@ -58,20 +61,36 @@ class VoiceLoop:
         question_deadline_ms: int = 120_000,
         session_budget_inr: float = 5.0,
         question_resolver: Callable[[str], Any] | None = None,
+        http_client: Any = None,
     ) -> None:
         self._vad = vad
         self._stt_service = stt_service
         self._llm = llm
         self._tts = tts
-        self._turn = turn_manager or TurnManager(endpoint_policy=EndpointPolicy())
+        self._turn = turn_manager or TurnManager(
+            endpoint_policy=EndpointPolicy(
+                min_wait_ms=max(0, int(os.environ.get("AGENT_ENDPOINT_MIN_WAIT_MS", "300"))),
+                # Semantic rules finalize complete thoughts at ~min_wait; the cap
+                # only bounds odd/incomplete endings. 1.8s (was 2.5s) trims the
+                # worst-case turn latency without changing normal turns.
+                max_wait_ms=max(500, int(os.environ.get("AGENT_ENDPOINT_MAX_WAIT_MS", "1800"))),
+            )
+        )
         self._tools = tools
+        self._http_client = http_client
         self._clock = clock
         self._question_deadline_ms = int(question_deadline_ms)
         # When set, the server (not the browser) is the source of the active
         # question and its grading context.
         self._question_resolver = question_resolver
         self._emit_fn: Emit = lambda event: None
+        self._capability_reporter: Callable[[str, str, str], None] | None = None
         self._stt: ResilientSTTStream | None = None
+        self._stt_open_lock = asyncio.Lock()
+        self._stt_preopen_task: asyncio.Task | None = None
+        self._resolved_questions: dict[str, dict] = {}
+        # Sustained-speech frames needed before noise can steal question audio.
+        self._question_barge_frames = 0
         self._reply_task: asyncio.Task | None = None
         self._cancel_tts = asyncio.Event()
         self._context: dict[str, Any] = {}
@@ -95,6 +114,8 @@ class VoiceLoop:
         self._provider_output_tokens = 0
         self._routing_model = ""
         self._routing_arm = ""
+        self._routing_escalated = False
+        self._routing_reason = ""
         # Cost guardrail: once the session budget is spent, stop escalating and
         # stop the verification pass. The interview itself keeps going.
         self._budget_inr = max(0.0, float(session_budget_inr))
@@ -102,6 +123,8 @@ class VoiceLoop:
         self._budget_exhausted = False
         # 300 ms of pre-interruption audio so barge-in does not lose the first words.
         self._preroll: deque[bytes] = deque(maxlen=15)
+        self._attached_code: str = ""
+        self._attached_whiteboard: str = ""
         # Question speech has its own cancel token so interrupting the question
         # can never poison the next reply's cancel event.
         self._question_task: asyncio.Task | None = None
@@ -112,6 +135,20 @@ class VoiceLoop:
     # ------------------------------------------------------------------ #
     def set_emit(self, emit: Emit) -> None:
         self._emit_fn = emit
+
+    def set_capability_reporter(
+        self, reporter: Callable[[str, str, str], None] | None
+    ) -> None:
+        """Receive (capability, status, reason) health reports for the gate."""
+        self._capability_reporter = reporter
+
+    def _report_capability(self, capability: str, status: str, reason: str = "") -> None:
+        if self._capability_reporter is None:
+            return
+        try:
+            self._capability_reporter(capability, status, reason)
+        except Exception:
+            logger.debug("capability reporter failed", exc_info=True)
 
     def _emit(self, event: dict) -> None:
         self._emit_fn(event)
@@ -136,12 +173,26 @@ class VoiceLoop:
             # Server-authoritative: the browser-supplied question/context is
             # ignored for assessment. A question_id the server does not
             # consider active is rejected instead of graded.
-            try:
-                resolved = self._question_resolver(question_id)
-                if inspect.isawaitable(resolved):
-                    resolved = await resolved
-            except Exception:
-                resolved = None
+            cached = self._resolved_questions.get(str(question_id))
+            if cached is not None:
+                resolved = cached
+            else:
+                try:
+                    resolved = self._question_resolver(question_id)
+                    if inspect.isawaitable(resolved):
+                        resolved = await resolved
+                except Exception:
+                    resolved = None
+                if (
+                    isinstance(resolved, dict)
+                    and str(resolved.get("question_id") or "") == str(question_id)
+                    and str(resolved.get("question") or "").strip()
+                ):
+                    # Cache per question_id: reconnects and retries never pay
+                    # the resolver round-trip again.
+                    self._resolved_questions[str(question_id)] = resolved
+                    while len(self._resolved_questions) > 20:
+                        self._resolved_questions.pop(next(iter(self._resolved_questions)))
             if (
                 not isinstance(resolved, dict)
                 or str(resolved.get("question_id") or "") != str(question_id)
@@ -176,6 +227,7 @@ class VoiceLoop:
             setter(self._language)
         self._spoken_line = ""
         self._generated_line = ""
+        self._question_barge_frames = 0
         self._llm_calls = 0
         self._provider_llm_calls = 0
         self._provider_input_tokens = 0
@@ -184,6 +236,10 @@ class VoiceLoop:
         self._deadline_reported = False
         self._question_deadline_at = now + self._question_deadline_ms
         self._vad.reset()
+        # Pre-open STT while the question is narrated: the provider handshake
+        # then leaves the speech-start critical path.
+        if self._stt is None and (self._stt_preopen_task is None or self._stt_preopen_task.done()):
+            self._stt_preopen_task = asyncio.create_task(self._preopen_stt())
         await self._handle(self._turn.start_turn(question_id=question_id, question=question, now_ms=now))
         self._emit({
             "type": "state",
@@ -205,8 +261,8 @@ class VoiceLoop:
         vad_event = self._vad.process(pcm, ts_ms)
         if vad_event is not None:
             if vad_event.type is VadEventType.SPEECH_START:
-                # Candidate started talking: stop the question narration.
-                self._cancel_question_speech()
+                # Barge-in is confirmed after sustained speech (see below): a
+                # single noise blip must not steal the interviewer's question.
                 await self._handle(self._turn.on_speech_start(ts_ms))
                 if was_speaking and self._stt is not None:
                     # Barge-in lookback: replay the audio leading up to the
@@ -221,19 +277,40 @@ class VoiceLoop:
                 await self._handle(self._turn.on_speech_end(ts_ms))
                 self._preroll.clear()
 
+        # Noise guard: cancel question narration only after sustained speech
+        # (~400 ms), so ambient noise cannot steal the intro/question audio.
+        if (
+            self._question_task is not None
+            and not self._question_task.done()
+            and getattr(self._vad, "in_speech", False)
+        ):
+            self._question_barge_frames += 1
+            if self._question_barge_frames >= max(1, int(os.environ.get("AGENT_BARGE_CONFIRM_FRAMES", "20"))):
+                self._cancel_question_speech()
+                self._question_barge_frames = 0
+        else:
+            self._question_barge_frames = 0
+
         if self._stt is not None and self._turn.state in (
             TurnState.CANDIDATE_SPEAKING,
             TurnState.ENDPOINT_PENDING,
         ):
-            try:
-                await self._stt.send(pcm)
-                # 16 kHz mono PCM16: 32 bytes per millisecond.
-                self._usage.add_stt(len(pcm) // 32)
-            except Exception:
-                pass
+            # Strict VAD silence gating: never stream silence frames to STT.
+            if getattr(self._vad, "in_speech", False):
+                try:
+                    await self._stt.send(pcm)
+                    # 16 kHz mono PCM16: 32 bytes per millisecond.
+                    self._usage.add_stt(len(pcm) // 32)
+                except Exception:
+                    pass
 
-        if self._turn.state is TurnState.ENDPOINT_PENDING:
-            await self._handle(self._turn.tick(ts_ms, vad_speaking=self._vad.in_speech))
+        if self._turn.state in (TurnState.ENDPOINT_PENDING, TurnState.CANDIDATE_SPEAKING):
+            await self._handle(self._turn.tick(
+                ts_ms,
+                vad_speaking=self._vad.in_speech,
+                max_wait_ms=self._endpoint_wait_cap_ms(),
+                max_utterance_ms=self._max_utterance_ms(),
+            ))
 
         if self._turn.state is TurnState.LISTENING:
             await self._handle(self._turn.on_silence(ts_ms))
@@ -250,6 +327,10 @@ class VoiceLoop:
     async def aclose(self) -> None:
         self._cancel_tts.set()
         self._cancel_question_speech()
+        if self._stt_preopen_task is not None and not self._stt_preopen_task.done():
+            self._stt_preopen_task.cancel()
+            await asyncio.gather(self._stt_preopen_task, return_exceptions=True)
+            self._stt_preopen_task = None
         if self._reply_task is not None:
             self._reply_task.cancel()
             await asyncio.gather(self._reply_task, return_exceptions=True)
@@ -257,6 +338,15 @@ class VoiceLoop:
         if self._stt is not None:
             await self._stt.cancel()
             self._stt = None
+        for resource in (self._llm, self._tts, self._http_client):
+            closer = getattr(resource, "aclose", None)
+            if callable(closer):
+                try:
+                    res = closer()
+                    if inspect.isawaitable(res):
+                        await res
+                except Exception:
+                    pass
 
     # ------------------------------------------------------------------ #
     # Action handling
@@ -298,12 +388,14 @@ class VoiceLoop:
             elif action is TurnAction.SILENCE_REPROMPT:
                 self._cancel_tts = asyncio.Event()
                 self._reply_task = asyncio.create_task(
-                    self._speak_line("Are you there? Take your time - I'm listening.", event.turn_id)
+                    self._speak_line(SILENCE_PROMPT_LINE, event.turn_id)
                 )
             elif action is TurnAction.SILENCE_WRAPUP:
                 self._emit({"type": "silence_wrapup", "turn_id": event.turn_id})
             elif action is TurnAction.TURN_COMPLETE:
                 self._remember_turn()
+                # A completed turn is proof the voice pipeline recovered.
+                self._report_capability("voice", "healthy", "turn_complete")
                 summary = dict(event.detail.get("metrics") or {})
                 if self._llm_calls and self._provider_llm_calls == self._llm_calls:
                     # Every call reported provider usage: replace the estimate.
@@ -318,10 +410,14 @@ class VoiceLoop:
                 summary["budget_exhausted"] = self._budget_exhausted
                 summary["model_used"] = self._routing_model
                 summary["routing_arm"] = self._routing_arm
+                summary["routing_escalated"] = self._routing_escalated
+                summary["routing_reason"] = self._routing_reason
                 self._usage = UsageMeter()
                 self._observe_turn_metrics(summary)
                 self._routing_model = ""
                 self._routing_arm = ""
+                self._routing_escalated = False
+                self._routing_reason = ""
                 self._emit({"type": "turn_complete", "metrics": summary})
             elif action is TurnAction.FALLBACK_LINE:
                 # A prior CANCEL_TTS event may have set the old cancellation
@@ -334,10 +430,60 @@ class VoiceLoop:
                 "turn_id": self._turn.turn_id,
             })
 
+    def _max_utterance_ms(self) -> int:
+        """Cap one utterance; noise-only 'speech' is cut much earlier.
+
+        If the STT has produced no text at all after a short window, the VAD is
+        almost certainly reacting to ambient noise, not to an answer: finalize
+        early so the interviewer can re-prompt instead of waiting a full minute.
+        """
+        hard_cap = max(10, int(os.environ.get("AGENT_MAX_UTTERANCE_SEC", "60"))) * 1000
+        no_text_cap = max(5, int(os.environ.get("AGENT_MAX_UTTERANCE_NO_TEXT_SEC", "20"))) * 1000
+        has_text = bool((self._turn.transcript or "").strip())
+        return hard_cap if has_text else no_text_cap
+
+    def _endpoint_wait_cap_ms(self) -> int | None:
+        """Batch STT emits no partials, so semantic endpointing is blind to the
+        answer text: cap the wait instead of always burning the full budget."""
+        provider = str(getattr(self._stt, "provider", "") or "").lower()
+        if "deepgram" in provider:
+            return None
+        return max(0, int(os.environ.get("AGENT_ENDPOINT_BATCH_MAX_WAIT_MS", "1200")))
+
+    async def _preopen_stt(self) -> None:
+        """Open the STT stream ahead of speech; failures surface at speech start."""
+        try:
+            await self._start_stt()
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            pass
+
     async def _start_stt(self) -> None:
-        self._stt = await self._stt_service.open(
-            on_partial=self._on_partial, language=self._language
-        )
+        # Idempotent: a pre-open at question start and the turn's START_STT can
+        # race, and only one provider handshake may happen.
+        async with self._stt_open_lock:
+            if self._stt is not None:
+                return
+            hotwords = build_stt_hotwords(self._context)
+            try:
+                params = inspect.signature(self._stt_service.open).parameters
+            except (TypeError, ValueError):
+                params = {}
+            try:
+                if "prompt" in params:
+                    self._stt = await self._stt_service.open(
+                        on_partial=self._on_partial,
+                        language=self._language,
+                        prompt=hotwords or None,
+                    )
+                else:
+                    self._stt = await self._stt_service.open(
+                        on_partial=self._on_partial, language=self._language
+                    )
+            except Exception as exc:
+                self._report_capability("voice", "failed", f"stt_open_failed: {exc}")
+                raise
 
     def memory_snapshot(self) -> dict:
         """Small, Mongo-safe memory image for resume across pods."""
@@ -345,6 +491,8 @@ class VoiceLoop:
             "recent_turns": list(self._recent_turns),
             "asked_questions": list(self._asked_questions),
             "language": self._language,
+            "attached_code": self._attached_code,
+            "attached_whiteboard": self._attached_whiteboard,
         }
 
     def restore_memory(self, memory) -> None:
@@ -359,6 +507,10 @@ class VoiceLoop:
         language = memory.get("language")
         if language:
             self._language = str(language)
+        if isinstance(memory.get("attached_code"), str):
+            self._attached_code = memory["attached_code"][:4000]
+        if isinstance(memory.get("attached_whiteboard"), str):
+            self._attached_whiteboard = memory["attached_whiteboard"][:4000]
 
     def _remember_turn(self) -> None:
         """Fold the finished turn into the rolling window used by later turns."""
@@ -383,14 +535,26 @@ class VoiceLoop:
         text, provider = await stream.finish()
         self._stt_provider = str(provider or "")
         self._usage.add_stt(0, provider=self._stt_provider)
-        self._emit({"type": "final_transcript", "text": text, "provider": provider})
+        rejected = False
+        if is_low_quality_transcript(text):
+            # Noise hallucination: never score it as an answer.
+            rejected = True
+            if self._turn.metrics is not None:
+                self._turn.metrics.count("stt_low_quality_rejected")
+            text = ""
+        self._emit({
+            "type": "final_transcript",
+            "text": text,
+            "provider": provider,
+            **({"rejected": True} if rejected else {}),
+        })
         await self._handle(self._turn.on_stt_final(text, self._clock()))
 
     # ------------------------------------------------------------------ #
     # Reply generation
     # ------------------------------------------------------------------ #
     async def _run_reply(self, turn_id: int) -> None:
-        from app.services.interviewer_policy import _build_user_message
+        from app.interview.policy import _build_user_message
         from app.interview.core.rules import interviewer_system_prompt
 
         try:
@@ -416,6 +580,10 @@ class VoiceLoop:
                 clarifications_used=0,
                 language=self._language,
             )
+            if self._attached_code:
+                user += f"\n\n[Attached Candidate Code]\n{self._attached_code[:2000]}"
+            if self._attached_whiteboard:
+                user += f"\n\n[Attached Architecture Whiteboard]\n{self._attached_whiteboard[:2000]}"
             self._usage.add_llm(input_chars=len(system) + len(user))
             setter = getattr(self._llm, "set_turn_context", None)
             if callable(setter):
@@ -427,40 +595,82 @@ class VoiceLoop:
                     "pending_probe": self._context.get("pending_probe"),
                     "budget_exhausted": self._budget_exhausted,
                 })
-            chunker = SentenceChunker(min_chars=40, max_chars=180)
+            chunker = SentenceChunker(min_chars=40, max_chars=180, first_min_chars=12)
             buffer = ""
             heard = ""
             first_token = True
+            # Decouple synthesis from generation: the LLM stream keeps filling
+            # the chunker while a single consumer speaks the chunks in order.
+            speak_queue: asyncio.Queue = asyncio.Queue()
+            speak_errors: list[BaseException] = []
+
+            async def _tts_consumer() -> None:
+                try:
+                    while True:
+                        item = await speak_queue.get()
+                        if item is None:
+                            return
+                        await self._speak(item, turn_id)
+                except asyncio.CancelledError:
+                    raise
+                except BaseException as exc:  # surfaced after the stream ends
+                    speak_errors.append(exc)
+
+            speak_task = asyncio.create_task(_tts_consumer())
+            aborted = False
+            stream_failed = False
             self._llm_calls += 1
-            async for delta in self._llm.stream(system, user):
-                if turn_id != self._turn.turn_id or self._cancel_tts.is_set():
-                    return
-                if first_token:
-                    first_token = False
-                    await self._handle(self._turn.on_llm_first_token(self._clock()))
-                buffer += delta
-                self._usage.add_llm(output_chars=len(delta))
-                line = extract_string_field(buffer, "interviewer_line")
-                if line and len(line) > len(heard):
-                    self._generated_line = line
-                    self._spoken_line = line
-                    new_text = line[len(heard):]
-                    heard = line
-                    for chunk in chunker.push(new_text):
-                        await self._speak(chunk, turn_id)
-            self._capture_provider_usage()
-            tail = chunker.flush()
-            if tail:
-                await self._speak(tail, turn_id)
+            try:
+                async for delta in self._llm.stream(system, user):
+                    if turn_id != self._turn.turn_id or self._cancel_tts.is_set():
+                        aborted = True
+                        break
+                    if first_token:
+                        first_token = False
+                        await self._handle(self._turn.on_llm_first_token(self._clock()))
+                    buffer += delta
+                    self._usage.add_llm(output_chars=len(delta))
+                    line = extract_string_field(buffer, "interviewer_line")
+                    if line and len(line) > len(heard):
+                        self._generated_line = line
+                        self._spoken_line = line
+                        new_text = line[len(heard):]
+                        heard = line
+                        for chunk in chunker.push(new_text):
+                            await speak_queue.put(chunk)
+                if not aborted:
+                    self._capture_provider_usage()
+                    self._capture_routing_decision()
+                    tail = chunker.flush()
+                    if tail:
+                        await speak_queue.put(tail)
+            except BaseException:
+                stream_failed = True
+                raise
+            finally:
+                await speak_queue.put(None)
+                if aborted or stream_failed:
+                    await speak_task
+
+            if aborted:
+                return
+
             assessment = self._parse_assessment(buffer)
+            second_task = None
             if self._second_pass_reason(assessment):
-                corrected = await self._run_second_pass(assessment, turn_id)
+                # Overlap the verification call with the remaining speech drain
+                # instead of blocking the turn after it.
+                second_task = asyncio.create_task(self._run_second_pass(assessment, turn_id))
+
+            await speak_task
+            if speak_errors:
+                if second_task is not None:
+                    second_task.cancel()
+                raise speak_errors[0]
+            if second_task is not None:
+                corrected = await second_task
                 if corrected is not None:
                     assessment = corrected
-            decision = getattr(self._llm, "last_decision", None)
-            if decision is not None:
-                self._routing_model = str(getattr(decision, "model", "") or "")
-                self._routing_arm = str(getattr(decision, "arm", "") or "")
             await self._dispatch_tools(assessment, turn_id)
             if not heard.strip():
                 if self._turn.metrics is not None:
@@ -475,6 +685,7 @@ class VoiceLoop:
         except asyncio.CancelledError:
             return
         except Exception as exc:
+            self._report_capability("voice", "degraded", f"reply_failed: {exc}")
             await self._handle(self._turn.on_error(str(exc), self._clock()))
 
     def _accumulate_cost(self, cost: float) -> None:
@@ -485,6 +696,11 @@ class VoiceLoop:
             prefer_free = getattr(self._tts, "prefer_free", None)
             if callable(prefer_free):
                 prefer_free()
+            self._emit({
+                "type": "budget_capped",
+                "session_cost_inr": round(self._session_cost_inr, 4),
+                "budget_inr": self._budget_inr,
+            })
             try:
                 from agent_runtime.telemetry import METRICS
 
@@ -499,6 +715,41 @@ class VoiceLoop:
         self._provider_llm_calls += 1
         self._provider_input_tokens += int(usage.get("input_tokens") or 0)
         self._provider_output_tokens += int(usage.get("output_tokens") or 0)
+
+    def _capture_routing_decision(self) -> None:
+        """Record the router's decision for the LLM call that just finished.
+
+        Counted per call (main reply + verification pass) with the full
+        arm/model/escalated/reason label set, so an A/B ramp can be analysed
+        from /metrics alone. The turn summary keeps the LAST decision, which is
+        the model that produced the final assessment the client sees.
+        """
+        decision = getattr(self._llm, "last_decision", None)
+        if decision is None:
+            return
+        arm = str(getattr(decision, "arm", "") or "")
+        model = str(getattr(decision, "model", "") or "")
+        escalated = bool(getattr(decision, "escalated", False))
+        reason = str(getattr(decision, "reason", "") or "")
+        self._routing_model = model
+        self._routing_arm = arm
+        self._routing_escalated = self._routing_escalated or escalated
+        if reason:
+            self._routing_reason = (
+                reason if not self._routing_reason else f"{self._routing_reason}+{reason}"
+            )
+        try:
+            from agent_runtime.telemetry import METRICS
+
+            METRICS.inc(
+                "agent_routing_decision",
+                arm=arm or "unknown",
+                model=model or "unknown",
+                escalated=str(escalated).lower(),
+                reason=reason or "none",
+            )
+        except Exception:
+            pass
 
     def on_playback_ack(self, ack_seq: int, last_sent_seq: int) -> None:
         """Client told us what it actually played; feed the turn metrics."""
@@ -626,6 +877,7 @@ class VoiceLoop:
                     return None
                 buffer += delta
             self._capture_provider_usage()
+            self._capture_routing_decision()
         except Exception:
             if metrics is not None:
                 metrics.count("second_pass_failed")
@@ -712,6 +964,7 @@ class VoiceLoop:
             return
         except Exception as exc:
             logger.warning("tts_unavailable: %s", redact_secrets(str(exc)))
+            self._report_capability("voice", "degraded", "tts_unavailable")
             self._emit(self._tts_error_event())
 
     async def _speak_fallback(self, turn_id: int) -> None:
@@ -723,6 +976,7 @@ class VoiceLoop:
             # Never re-enter on_error here: that would schedule another fallback
             # line and loop forever when TTS itself is down.
             logger.warning("tts_unavailable: %s", redact_secrets(str(exc)))
+            self._report_capability("voice", "failed", "tts_fallback_failed")
             self._emit(self._tts_error_event())
         # Always end the turn: on_error already moved the state to LISTENING,
         # so the old `if state is SPEAKING` check could never complete it and
@@ -747,6 +1001,7 @@ class VoiceLoop:
             return
         except Exception as exc:
             logger.warning("question_tts_unavailable: %s", redact_secrets(str(exc)))
+            self._report_capability("voice", "degraded", "question_tts_unavailable")
             self._emit(self._tts_error_event())
 
     async def _speak(

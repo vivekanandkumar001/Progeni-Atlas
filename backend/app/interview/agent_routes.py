@@ -21,13 +21,16 @@ from datetime import datetime, timezone
 from functools import wraps
 
 from flask import Blueprint, jsonify, request
+from pydantic import ValidationError
 
 from core.db import get_mongo_db
-from app.interview.routes import (
+from core.wallet import settle_interview_billing_completion
+from app.interview.services.agent_payloads import AgentTurnPayload
+from app.interview.services.contract import build_interview_contract
+from app.interview.services.scorecard import generate_dynamic_scorecard
+from app.interview.session_helpers import (
     _requested_question_mismatch,
     _turn_deadline_exceeded,
-    build_interview_contract,
-    generate_dynamic_scorecard,
     terminal_session_error,
 )
 
@@ -35,14 +38,9 @@ agent_bp = Blueprint("agent_bp", __name__)
 
 logger = logging.getLogger("progeni_atlas.agent_routes")
 
-DISCLOSED_COUNTER_EVENTS = (
-    "tab_switch",
-    "paste_event",
-    "window_blur",
-    "fullscreen_exit",
-    "mic_disabled",
-    "camera_disabled",
-)
+from core.constants import DISCLOSED_PROCTORING_EVENTS
+
+DISCLOSED_COUNTER_EVENTS = DISCLOSED_PROCTORING_EVENTS
 
 
 def async_scorecard_enabled() -> bool:
@@ -112,6 +110,8 @@ def agent_session_context(session_id):
             "config": session.get("config") or {},
             "candidate_name": session.get("candidate_name") or session.get("full_name"),
             "job_title": session.get("job_title") or session.get("role_title"),
+            "skills": list(session.get("skills") or session.get("resume_skills") or []),
+            "resume_skills": list(session.get("resume_skills") or session.get("skills") or []),
             "pending_probe": session.get("pending_probe"),
             "probe_counts": session.get("probe_counts") or {},
             "clarification_counts": session.get("clarification_counts") or {},
@@ -129,6 +129,14 @@ def agent_commit_turn(session_id):
     try:
         db = get_mongo_db()
         data = request.get_json(silent=True) or {}
+        try:
+            AgentTurnPayload.model_validate(data)
+        except ValidationError as exc:
+            return jsonify({
+                "error": "Invalid agent turn payload.",
+                "error_code": "INVALID_AGENT_PAYLOAD",
+                "details": exc.errors(include_url=False)[:5],
+            }), 400
         session = _load_session(db, session_id)
         if not session:
             return jsonify({"error": "Interview session not found."}), 404
@@ -202,6 +210,8 @@ def agent_commit_turn(session_id):
             "is_follow_up": is_follow_up,
             "idempotency_key": idempotency_key or None,
             "agent": True,
+            "telemetry": data.get("telemetry") if isinstance(data.get("telemetry"), dict) else None,
+            "model_used": (str(data.get("model_used") or "").strip() or None),
             "server_timings": data.get("server_timings") or None,
         }
 
@@ -268,10 +278,15 @@ def agent_commit_turn(session_id):
         )
         session = _load_session(db, session_id)
         if finished:
+            try:
+                if session:
+                    settle_interview_billing_completion(session_id, session)
+            except Exception as settle_err:
+                logger.warning("agent_commit_turn: billing settlement failed: %s", settle_err)
             async_scorecard = async_scorecard_enabled()
             if async_scorecard and db is not None:
                 try:
-                    from agent_worker import enqueue_scorecard_job
+                    from app.interview.worker import enqueue_scorecard_job
 
                     enqueue_scorecard_job(db, session_id, reason="agent_turn_final")
                 except Exception:
@@ -311,15 +326,20 @@ def agent_record_proctoring(session_id):
         db = get_mongo_db()
         data = request.get_json(silent=True) or {}
         event_type = str(data.get("event_type") or "unknown")[:64]
-        if db is not None and event_type in DISCLOSED_COUNTER_EVENTS:
-            db.proctoring_events.insert_one({
-                "session_id": session_id,
-                "event_type": event_type,
-                "detail": str(data.get("detail") or "")[:500],
-                "metadata": data.get("metadata") if isinstance(data.get("metadata"), dict) else None,
-                "source": "agent",
-                "timestamp": datetime.now(timezone.utc).isoformat(),
-            })
+        if db is not None:
+            if event_type in DISCLOSED_COUNTER_EVENTS:
+                db.proctoring_events.insert_one({
+                    "session_id": session_id,
+                    "event_type": event_type,
+                    "detail": str(data.get("detail") or "")[:500],
+                    "metadata": data.get("metadata") if isinstance(data.get("metadata"), dict) else None,
+                    "source": "agent",
+                    "timestamp": datetime.now(timezone.utc).isoformat(),
+                })
+            # Mirror the event into the unified interviewer experience gate.
+            from core.experience import record_proctoring_capability
+
+            record_proctoring_capability(db, session_id, event_type, source="agent")
         count = 0
         if db is not None:
             count = db.proctoring_events.count_documents({
@@ -358,6 +378,11 @@ def agent_end_session(session_id):
             upsert=False,
         )
         session = _load_session(db, session_id)
+        try:
+            if session:
+                settle_interview_billing_completion(session_id, session)
+        except Exception as settle_err:
+            logger.warning("agent_end_session: billing settlement failed: %s", settle_err)
         generate_dynamic_scorecard(session_id, session, request)
         return jsonify({"finished": True, "already_terminal": False}), 200
     except Exception:

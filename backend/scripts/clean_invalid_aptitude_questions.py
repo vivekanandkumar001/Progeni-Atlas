@@ -27,7 +27,7 @@ if os.path.exists(os.path.join(ROOT_DIR, ".env")):
 else:
     load_dotenv(os.path.join(BASE_DIR, ".env"))
 
-from core.aptitude_generator import validate_question_item  # noqa: E402
+from app.aptitude.generator import validate_question_item  # noqa: E402
 from core.db import get_mongo_db  # noqa: E402
 
 

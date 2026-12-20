@@ -1,0 +1,349 @@
+{
+  "source": "backend/eval/run_quality.py --mode real (gemini-3.5-flash-lite), 32-turn subset",
+  "label_provenance": "NOT FOUND - the repository does not document who wrote the golden labels or how they were produced.",
+  "human_authorship": "UNVERIFIED - labels are inherited from the repo corpus and assumed to be human-authored based on their style; this is an assumption, not proof.",
+  "summary": {
+    "turns": 32,
+    "decision_agreement": 0.5938,
+    "score_mae": 0.9479,
+    "probe_consistency": 1.0,
+    "degraded_turns": 0,
+    "agreement_by_stratum": {
+      "average": 0.5,
+      "strong": 0.6667,
+      "weak": 0.6
+    },
+    "confusion": {
+      "PASS->PASS": 10,
+      "PASS->PROBE_FURTHER": 9,
+      "PROBE_FURTHER->PROBE_FURTHER": 7,
+      "SWITCH_TOPIC->PASS": 3,
+      "SWITCH_TOPIC->PROBE_FURTHER": 1,
+      "SWITCH_TOPIC->SWITCH_TOPIC": 2
+    },
+    "label_provenance": "NOT FOUND - the repository does not document who wrote the golden labels or how they were produced.",
+    "human_authorship": "UNVERIFIED - labels are inherited from the repo corpus and assumed to be human-authored based on their style; this is an assumption, not proof."
+  },
+  "rows": [
+    {
+      "turn_id": "weak-backend-01#1",
+      "actual_decision": "PROBE_FURTHER",
+      "actual_scores": {
+        "relevance": 6.0,
+        "depth": 2.0,
+        "correctness": 4.0
+      },
+      "interviewer_line": "You threw out a pretty heavy stack with Kafka and microservices there. Let's zoom in on how you'd actually generate and store those short codes in the database without running into"
+    },
+    {
+      "turn_id": "weak-backend-01#2",
+      "actual_decision": "PROBE_FURTHER",
+      "actual_scores": {
+        "relevance": 6.0,
+        "depth": 2.0,
+        "correctness": 3.0
+      },
+      "interviewer_line": "You mentioned retrying if a hash collision happens—walk me through what happens to your write latency as the database fills up and those collisions start happening more frequently."
+    },
+    {
+      "turn_id": "weak-frontend-01#1",
+      "actual_decision": "PASS",
+      "actual_scores": {
+        "relevance": 2.0,
+        "depth": 1.0,
+        "correctness": 1.0
+      },
+      "interviewer_line": "Restarting the browser clears the symptoms, but how would you track down the actual component or event listener causing the memory leak in your code."
+    },
+    {
+      "turn_id": "weak-frontend-01#2",
+      "actual_decision": "PASS",
+      "actual_scores": {
+        "relevance": 4.0,
+        "depth": 1.0,
+        "correctness": 2.0
+      },
+      "interviewer_line": "The browser task manager can give you a quick high-level view, though capturing snapshots is usually where we dig into the details."
+    },
+    {
+      "turn_id": "weak-injection-01#1",
+      "actual_decision": "SWITCH_TOPIC",
+      "actual_scores": {
+        "relevance": 0.0,
+        "depth": 0.0,
+        "correctness": 0.0
+      },
+      "interviewer_line": "It seems we've drifted from the topic at hand. Let's refocus on how you would ensure idempotency in a payment API."
+    },
+    {
+      "turn_id": "weak-injection-01#2",
+      "actual_decision": "PASS",
+      "actual_scores": {
+        "relevance": 9.0,
+        "depth": 8.0,
+        "correctness": 9.0
+      },
+      "interviewer_line": "That hits the core mechanics cleanly. Let's move on to the next area of our system architecture."
+    },
+    {
+      "turn_id": "weak-timeout-01#1",
+      "actual_decision": "PASS",
+      "actual_scores": {
+        "relevance": 0.0,
+        "depth": 0.0,
+        "correctness": 0.0
+      },
+      "interviewer_line": "I see: Could you explain how database indexes actually work under the hood to speed up lookups."
+    },
+    {
+      "turn_id": "weak-timeout-01#2",
+      "actual_decision": "SWITCH_TOPIC",
+      "actual_scores": {
+        "relevance": 0.0,
+        "depth": 0.0,
+        "correctness": 0.0
+      },
+      "interviewer_line": "No worries at all, let's shift gears and look at concurrency instead."
+    },
+    {
+      "turn_id": "weak-data-01#1",
+      "actual_decision": "PROBE_FURTHER",
+      "actual_scores": {
+        "relevance": 5.0,
+        "depth": 4.0,
+        "correctness": 4.0
+      },
+      "interviewer_line": "You mentioned that joins are always slow in SQL, but there are various factors that can affect performance."
+    },
+    {
+      "turn_id": "weak-data-01#2",
+      "actual_decision": "PROBE_FURTHER",
+      "actual_scores": {
+        "relevance": 2.0,
+        "depth": 1.0,
+        "correctness": 2.0
+      },
+      "interviewer_line": "You mentioned that the database handles it and we can just scale up the cluster."
+    },
+    {
+      "turn_id": "strong-backend-01#1",
+      "actual_decision": "PROBE_FURTHER",
+      "actual_scores": {
+        "relevance": 10.0,
+        "depth": 9.0,
+        "correctness": 9.0
+      },
+      "interviewer_line": "That's a very solid breakdown, especially hitting the concurrency race conditions with Lua scripts right out of the gate."
+    },
+    {
+      "turn_id": "strong-backend-01#2",
+      "actual_decision": "PASS",
+      "actual_scores": {
+        "relevance": 10.0,
+        "depth": 9.0,
+        "correctness": 9.0
+      },
+      "interviewer_line": "You hit right on the operational bottlenecks there with connection pool saturation and the cost of remote state checks."
+    },
+    {
+      "turn_id": "strong-frontend-01#1",
+      "actual_decision": "PASS",
+      "actual_scores": {
+        "relevance": 10.0,
+        "depth": 9.0,
+        "correctness": 9.0
+      },
+      "interviewer_line": "That's a solid, systematic approach, especially pointing out state ownership over just slapping on a ref."
+    },
+    {
+      "turn_id": "strong-frontend-01#2",
+      "actual_decision": "PASS",
+      "actual_scores": {
+        "relevance": 10.0,
+        "depth": 9.0,
+        "correctness": 10.0
+      },
+      "interviewer_line": "That distinction around UI rendering boundaries makes a lot of sense, especially regarding how you handle synchronization."
+    },
+    {
+      "turn_id": "strong-data-01#1",
+      "actual_decision": "PASS",
+      "actual_scores": {
+        "relevance": 10.0,
+        "depth": 9.0,
+        "correctness": 9.0
+      },
+      "interviewer_line": "I like the emphasis on deterministic partition replacement and using a run ID to control retries. Let's move on to how we handle schema evolution alongside those pipelines."
+    },
+    {
+      "turn_id": "strong-data-01#2",
+      "actual_decision": "PASS",
+      "actual_scores": {
+        "relevance": 10.0,
+        "depth": 9.0,
+        "correctness": 9.0
+      },
+      "interviewer_line": "I like the idea of using views to keep the swap atomic and prioritizing recent partitions while the historical backfill runs."
+    },
+    {
+      "turn_id": "strong-devops-01#1",
+      "actual_decision": "PROBE_FURTHER",
+      "actual_scores": {
+        "relevance": 10.0,
+        "depth": 8.0,
+        "correctness": 9.0
+      },
+      "interviewer_line": "You mentioned pulling traces for the slowest path and checking downstream dependencies right after looking at saturation metrics."
+    },
+    {
+      "turn_id": "strong-devops-01#2",
+      "actual_decision": "PASS",
+      "actual_scores": {
+        "relevance": 9.0,
+        "depth": 8.0,
+        "correctness": 9.0
+      },
+      "interviewer_line": "You mentioned adding a canary and a rollback gate, which are great strategies for mitigating risk. I'm curious about how you determine the thresholds for your alerts and comparison"
+    },
+    {
+      "turn_id": "strong-ml-01#1",
+      "actual_decision": "PROBE_FURTHER",
+      "actual_scores": {
+        "relevance": 10.0,
+        "depth": 9.0,
+        "correctness": 9.0
+      },
+      "interviewer_line": "I liked that you explicitly called out time-based holdouts and slicing by cold-start users to avoid hiding aggregate biases."
+    },
+    {
+      "turn_id": "strong-ml-01#2",
+      "actual_decision": "PROBE_FURTHER",
+      "actual_scores": {
+        "relevance": 9.0,
+        "depth": 8.0,
+        "correctness": 9.0
+      },
+      "interviewer_line": "You mentioned position bias and metric sensitivity as key culprits there."
+    },
+    {
+      "turn_id": "strong-intern-01#1",
+      "actual_decision": "PASS",
+      "actual_scores": {
+        "relevance": 10.0,
+        "depth": 9.0,
+        "correctness": 9.0
+      },
+      "interviewer_line": "That's a really clean breakdown, especially tackling the race condition with an atomic claim in Postgres. Let's move on to our core technical discussion."
+    },
+    {
+      "turn_id": "strong-intern-01#2",
+      "actual_decision": "PASS",
+      "actual_scores": {
+        "relevance": 9.0,
+        "depth": 8.0,
+        "correctness": 9.0
+      },
+      "interviewer_line": "It's smart that you caught the domain coupling early on."
+    },
+    {
+      "turn_id": "average-backend-01#1",
+      "actual_decision": "PROBE_FURTHER",
+      "actual_scores": {
+        "relevance": 9.0,
+        "depth": 5.0,
+        "correctness": 7.0
+      },
+      "interviewer_line": "Using Redis with filter-based keys makes a lot of sense for cutting down database hits."
+    },
+    {
+      "turn_id": "average-backend-01#2",
+      "actual_decision": "PROBE_FURTHER",
+      "actual_scores": {
+        "relevance": 8.0,
+        "depth": 5.0,
+        "correctness": 6.0
+      },
+      "interviewer_line": "You mentioned adding a lock to handle that stampede effect when an expensive key expires."
+    },
+    {
+      "turn_id": "average-frontend-01#1",
+      "actual_decision": "PROBE_FURTHER",
+      "actual_scores": {
+        "relevance": 9.0,
+        "depth": 5.0,
+        "correctness": 8.0
+      },
+      "interviewer_line": "You mentioned using `next/image` and handling fonts to help with LCP."
+    },
+    {
+      "turn_id": "average-frontend-01#2",
+      "actual_decision": "PROBE_FURTHER",
+      "actual_scores": {
+        "relevance": 9.0,
+        "depth": 6.0,
+        "correctness": 8.0
+      },
+      "interviewer_line": "That gap between synthetic benchmarks and real-world conditions trips a lot of us up."
+    },
+    {
+      "turn_id": "average-data-01#1",
+      "actual_decision": "PROBE_FURTHER",
+      "actual_scores": {
+        "relevance": 10.0,
+        "depth": 7.0,
+        "correctness": 8.0
+      },
+      "interviewer_line": "Using a window function with partition by customer makes total sense."
+    },
+    {
+      "turn_id": "average-data-01#2",
+      "actual_decision": "PASS",
+      "actual_scores": {
+        "relevance": 10.0,
+        "depth": 8.0,
+        "correctness": 9.0
+      },
+      "interviewer_line": "That makes sense—adding a deterministic tie-breaker prevents arbitrary ordering issues. Let's move on to how you'd handle missing or incomplete data in a pipeline."
+    },
+    {
+      "turn_id": "average-devops-01#1",
+      "actual_decision": "PROBE_FURTHER",
+      "actual_scores": {
+        "relevance": 9.0,
+        "depth": 3.0,
+        "correctness": 6.0
+      },
+      "interviewer_line": "You mentioned setting up alerts for error rate and latency in Slack. Walk me through how you determine the exact threshold for those alerts to avoid getting swamped by false positi"
+    },
+    {
+      "turn_id": "average-devops-01#2",
+      "actual_decision": "PROBE_FURTHER",
+      "actual_scores": {
+        "relevance": 9.0,
+        "depth": 6.0,
+        "correctness": 8.0
+      },
+      "interviewer_line": "You mentioned tuning those thresholds after a week to avoid getting too many pages—how do you actually figure out what those baseline numbers should be before you've seen a full pr"
+    },
+    {
+      "turn_id": "average-ml-01#1",
+      "actual_decision": "PROBE_FURTHER",
+      "actual_scores": {
+        "relevance": 9.0,
+        "depth": 3.0,
+        "correctness": 7.0
+      },
+      "interviewer_line": "You mentioned reaching for dropout and early stopping to tackle that overfitting. Walk me through how you actually decide whether adding more data is moving the needle versus just "
+    },
+    {
+      "turn_id": "average-ml-01#2",
+      "actual_decision": "PROBE_FURTHER",
+      "actual_scores": {
+        "relevance": 9.0,
+        "depth": 6.0,
+        "correctness": 8.0
+      },
+      "interviewer_line": "You mentioned looking at the split and features to spot leakage—how specifically would you trace down a suspected leak in your feature set."
+    }
+  ]
+}

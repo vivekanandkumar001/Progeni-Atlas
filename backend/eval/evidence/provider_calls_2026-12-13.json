@@ -1,0 +1,1194 @@
+{
+  "source": "python -m eval.run_latency --mode real --turns 30 --realtime --vad-engine silero",
+  "date": "2026-12-13",
+  "vad_engine": "silero",
+  "turns_requested": 30,
+  "turns_completed": 30,
+  "failures": [],
+  "provider_summary": {
+    "stt": {
+      "calls": 30,
+      "ok": 30,
+      "errors": [],
+      "providers": [
+        "batch"
+      ],
+      "duration_ms": {
+        "n": 30,
+        "p50": 774.09,
+        "p95": 1029.22,
+        "min": 546.7,
+        "max": 4191.06,
+        "mean": 889.29
+      }
+    },
+    "llm": {
+      "calls": 32,
+      "ok": 31,
+      "errors": [
+        {
+          "provider": "gemini",
+          "error": "HTTPStatusError: Server error '503 Service Unavailable' for url 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:streamGenerateContent?alt=sse&key=[REDACTED]'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/503"
+        }
+      ],
+      "providers": [
+        "gemini"
+      ],
+      "duration_ms": {
+        "n": 32,
+        "p50": 4355.2,
+        "p95": 8244.81,
+        "min": 776.54,
+        "max": 19595.13,
+        "mean": 4698.36
+      }
+    },
+    "tts": {
+      "calls": 49,
+      "ok": 49,
+      "errors": [],
+      "providers": [
+        "edge"
+      ],
+      "duration_ms": {
+        "n": 49,
+        "p50": 1576.13,
+        "p95": 2675.46,
+        "min": 0.55,
+        "max": 4087.28,
+        "mean": 1664.09
+      }
+    }
+  },
+  "provider_calls": [
+    {
+      "kind": "stt",
+      "started_at_s": 23493.1461,
+      "duration_ms": 4191.06,
+      "ok": true,
+      "provider": "batch",
+      "error": "",
+      "chars": 347
+    },
+    {
+      "kind": "tts",
+      "started_at_s": 23498.6021,
+      "duration_ms": 4087.28,
+      "ok": true,
+      "provider": "edge",
+      "error": "",
+      "chunks": 46,
+      "chars": 65,
+      "cancelled": false
+    },
+    {
+      "kind": "tts",
+      "started_at_s": 23502.6895,
+      "duration_ms": 1379.88,
+      "ok": true,
+      "provider": "edge",
+      "error": "",
+      "chunks": 43,
+      "chars": 60,
+      "cancelled": false
+    },
+    {
+      "kind": "llm",
+      "started_at_s": 23497.3713,
+      "duration_ms": 6699.36,
+      "ok": true,
+      "provider": "gemini",
+      "error": "",
+      "chunks": 9,
+      "model": "gemini-3.5-flash-lite"
+    },
+    {
+      "kind": "stt",
+      "started_at_s": 23558.9018,
+      "duration_ms": 722.43,
+      "ok": true,
+      "provider": "batch",
+      "error": "",
+      "chars": 347
+    },
+    {
+      "kind": "tts",
+      "started_at_s": 23560.8585,
+      "duration_ms": 2039.81,
+      "ok": true,
+      "provider": "edge",
+      "error": "",
+      "chunks": 117,
+      "chars": 137,
+      "cancelled": false
+    },
+    {
+      "kind": "llm",
+      "started_at_s": 23559.6247,
+      "duration_ms": 3274.34,
+      "ok": true,
+      "provider": "gemini",
+      "error": "",
+      "chunks": 9,
+      "model": "gemini-3.5-flash-lite"
+    },
+    {
+      "kind": "stt",
+      "started_at_s": 23596.4914,
+      "duration_ms": 546.7,
+      "ok": true,
+      "provider": "batch",
+      "error": "",
+      "chars": 351
+    },
+    {
+      "kind": "tts",
+      "started_at_s": 23598.3186,
+      "duration_ms": 1775.14,
+      "ok": true,
+      "provider": "edge",
+      "error": "",
+      "chunks": 33,
+      "chars": 51,
+      "cancelled": false
+    },
+    {
+      "kind": "tts",
+      "started_at_s": 23600.0937,
+      "duration_ms": 1487.3,
+      "ok": true,
+      "provider": "edge",
+      "error": "",
+      "chunks": 67,
+      "chars": 97,
+      "cancelled": false
+    },
+    {
+      "kind": "llm",
+      "started_at_s": 23597.0384,
+      "duration_ms": 4543.9,
+      "ok": true,
+      "provider": "gemini",
+      "error": "",
+      "chunks": 9,
+      "model": "gemini-3.5-flash-lite"
+    },
+    {
+      "kind": "stt",
+      "started_at_s": 23652.2333,
+      "duration_ms": 799.11,
+      "ok": true,
+      "provider": "batch",
+      "error": "",
+      "chars": 356
+    },
+    {
+      "kind": "tts",
+      "started_at_s": 23654.576,
+      "duration_ms": 2232.99,
+      "ok": true,
+      "provider": "edge",
+      "error": "",
+      "chunks": 67,
+      "chars": 98,
+      "cancelled": false
+    },
+    {
+      "kind": "tts",
+      "started_at_s": 23656.8094,
+      "duration_ms": 1560.0,
+      "ok": true,
+      "provider": "edge",
+      "error": "",
+      "chunks": 73,
+      "chars": 105,
+      "cancelled": false
+    },
+    {
+      "kind": "llm",
+      "started_at_s": 23653.0327,
+      "duration_ms": 5337.5,
+      "ok": true,
+      "provider": "gemini",
+      "error": "",
+      "chunks": 11,
+      "model": "gemini-3.5-flash-lite"
+    },
+    {
+      "kind": "stt",
+      "started_at_s": 23698.8951,
+      "duration_ms": 559.65,
+      "ok": true,
+      "provider": "batch",
+      "error": "",
+      "chars": 342
+    },
+    {
+      "kind": "tts",
+      "started_at_s": 23700.7442,
+      "duration_ms": 1209.12,
+      "ok": true,
+      "provider": "edge",
+      "error": "",
+      "chunks": 39,
+      "chars": 60,
+      "cancelled": false
+    },
+    {
+      "kind": "tts",
+      "started_at_s": 23701.9537,
+      "duration_ms": 1900.86,
+      "ok": true,
+      "provider": "edge",
+      "error": "",
+      "chunks": 68,
+      "chars": 85,
+      "cancelled": false
+    },
+    {
+      "kind": "llm",
+      "started_at_s": 23699.4551,
+      "duration_ms": 4400.18,
+      "ok": true,
+      "provider": "gemini",
+      "error": "",
+      "chunks": 10,
+      "model": "gemini-3.5-flash-lite"
+    },
+    {
+      "kind": "stt",
+      "started_at_s": 23756.1576,
+      "duration_ms": 716.35,
+      "ok": true,
+      "provider": "batch",
+      "error": "",
+      "chars": 347
+    },
+    {
+      "kind": "tts",
+      "started_at_s": 23758.4499,
+      "duration_ms": 1576.13,
+      "ok": true,
+      "provider": "edge",
+      "error": "",
+      "chunks": 71,
+      "chars": 91,
+      "cancelled": false
+    },
+    {
+      "kind": "llm",
+      "started_at_s": 23756.8742,
+      "duration_ms": 3152.51,
+      "ok": true,
+      "provider": "gemini",
+      "error": "",
+      "chunks": 9,
+      "model": "gemini-3.5-flash-lite"
+    },
+    {
+      "kind": "stt",
+      "started_at_s": 23805.5568,
+      "duration_ms": 720.96,
+      "ok": true,
+      "provider": "batch",
+      "error": "",
+      "chars": 354
+    },
+    {
+      "kind": "tts",
+      "started_at_s": 23807.4583,
+      "duration_ms": 1439.98,
+      "ok": true,
+      "provider": "edge",
+      "error": "",
+      "chunks": 48,
+      "chars": 71,
+      "cancelled": false
+    },
+    {
+      "kind": "tts",
+      "started_at_s": 23808.8987,
+      "duration_ms": 1284.13,
+      "ok": true,
+      "provider": "edge",
+      "error": "",
+      "chunks": 41,
+      "chars": 52,
+      "cancelled": false
+    },
+    {
+      "kind": "llm",
+      "started_at_s": 23806.278,
+      "duration_ms": 3905.64,
+      "ok": true,
+      "provider": "gemini",
+      "error": "",
+      "chunks": 9,
+      "model": "gemini-3.5-flash-lite"
+    },
+    {
+      "kind": "stt",
+      "started_at_s": 23870.7586,
+      "duration_ms": 614.27,
+      "ok": true,
+      "provider": "batch",
+      "error": "",
+      "chars": 341
+    },
+    {
+      "kind": "tts",
+      "started_at_s": 23873.2632,
+      "duration_ms": 1596.31,
+      "ok": true,
+      "provider": "edge",
+      "error": "",
+      "chunks": 41,
+      "chars": 69,
+      "cancelled": false
+    },
+    {
+      "kind": "tts",
+      "started_at_s": 23874.8601,
+      "duration_ms": 1756.86,
+      "ok": true,
+      "provider": "edge",
+      "error": "",
+      "chunks": 71,
+      "chars": 107,
+      "cancelled": false
+    },
+    {
+      "kind": "llm",
+      "started_at_s": 23871.3732,
+      "duration_ms": 5244.37,
+      "ok": true,
+      "provider": "gemini",
+      "error": "",
+      "chunks": 10,
+      "model": "gemini-3.5-flash-lite"
+    },
+    {
+      "kind": "stt",
+      "started_at_s": 23915.0772,
+      "duration_ms": 765.11,
+      "ok": true,
+      "provider": "batch",
+      "error": "",
+      "chars": 349
+    },
+    {
+      "kind": "tts",
+      "started_at_s": 23917.5121,
+      "duration_ms": 1499.13,
+      "ok": true,
+      "provider": "edge",
+      "error": "",
+      "chunks": 37,
+      "chars": 61,
+      "cancelled": false
+    },
+    {
+      "kind": "tts",
+      "started_at_s": 23919.0112,
+      "duration_ms": 1864.36,
+      "ok": true,
+      "provider": "edge",
+      "error": "",
+      "chunks": 59,
+      "chars": 79,
+      "cancelled": false
+    },
+    {
+      "kind": "llm",
+      "started_at_s": 23915.8426,
+      "duration_ms": 5033.84,
+      "ok": true,
+      "provider": "gemini",
+      "error": "",
+      "chunks": 10,
+      "model": "gemini-3.5-flash-lite"
+    },
+    {
+      "kind": "stt",
+      "started_at_s": 23956.0671,
+      "duration_ms": 1029.22,
+      "ok": true,
+      "provider": "batch",
+      "error": "",
+      "chars": 347
+    },
+    {
+      "kind": "tts",
+      "started_at_s": 23975.0815,
+      "duration_ms": 1609.39,
+      "ok": true,
+      "provider": "edge",
+      "error": "",
+      "chunks": 57,
+      "chars": 78,
+      "cancelled": false
+    },
+    {
+      "kind": "llm",
+      "started_at_s": 23957.0966,
+      "duration_ms": 19595.13,
+      "ok": true,
+      "provider": "gemini",
+      "error": "",
+      "chunks": 9,
+      "model": "gemini-3.5-flash-lite"
+    },
+    {
+      "kind": "stt",
+      "started_at_s": 24010.4163,
+      "duration_ms": 654.22,
+      "ok": true,
+      "provider": "batch",
+      "error": "",
+      "chars": 349
+    },
+    {
+      "kind": "tts",
+      "started_at_s": 24018.2771,
+      "duration_ms": 1420.16,
+      "ok": true,
+      "provider": "edge",
+      "error": "",
+      "chunks": 55,
+      "chars": 59,
+      "cancelled": false
+    },
+    {
+      "kind": "tts",
+      "started_at_s": 24019.6973,
+      "duration_ms": 2037.63,
+      "ok": true,
+      "provider": "edge",
+      "error": "",
+      "chunks": 80,
+      "chars": 93,
+      "cancelled": false
+    },
+    {
+      "kind": "llm",
+      "started_at_s": 24011.0709,
+      "duration_ms": 10665.44,
+      "ok": true,
+      "provider": "gemini",
+      "error": "",
+      "chunks": 10,
+      "model": "gemini-3.5-flash-lite"
+    },
+    {
+      "kind": "stt",
+      "started_at_s": 24053.9786,
+      "duration_ms": 602.42,
+      "ok": true,
+      "provider": "batch",
+      "error": "",
+      "chars": 347
+    },
+    {
+      "kind": "tts",
+      "started_at_s": 24055.9144,
+      "duration_ms": 988.39,
+      "ok": true,
+      "provider": "edge",
+      "error": "",
+      "chunks": 49,
+      "chars": 59,
+      "cancelled": false
+    },
+    {
+      "kind": "tts",
+      "started_at_s": 24056.9028,
+      "duration_ms": 1613.4,
+      "ok": true,
+      "provider": "edge",
+      "error": "",
+      "chunks": 90,
+      "chars": 102,
+      "cancelled": false
+    },
+    {
+      "kind": "llm",
+      "started_at_s": 24054.5815,
+      "duration_ms": 3938.32,
+      "ok": true,
+      "provider": "gemini",
+      "error": "",
+      "chunks": 9,
+      "model": "gemini-3.5-flash-lite"
+    },
+    {
+      "kind": "stt",
+      "started_at_s": 24097.8453,
+      "duration_ms": 886.73,
+      "ok": true,
+      "provider": "batch",
+      "error": "",
+      "chars": 349
+    },
+    {
+      "kind": "tts",
+      "started_at_s": 24100.1898,
+      "duration_ms": 1303.11,
+      "ok": true,
+      "provider": "edge",
+      "error": "",
+      "chunks": 52,
+      "chars": 63,
+      "cancelled": false
+    },
+    {
+      "kind": "llm",
+      "started_at_s": 24098.7332,
+      "duration_ms": 2761.31,
+      "ok": true,
+      "provider": "gemini",
+      "error": "",
+      "chunks": 8,
+      "model": "gemini-3.5-flash-lite"
+    },
+    {
+      "kind": "stt",
+      "started_at_s": 24136.8074,
+      "duration_ms": 778.78,
+      "ok": true,
+      "provider": "batch",
+      "error": "",
+      "chars": 348
+    },
+    {
+      "kind": "llm",
+      "started_at_s": 24137.5864,
+      "duration_ms": 1557.13,
+      "ok": true,
+      "provider": "gemini",
+      "error": "",
+      "chunks": 10,
+      "model": "gemini-3.5-flash-lite"
+    },
+    {
+      "kind": "llm",
+      "started_at_s": 24139.1437,
+      "duration_ms": 1024.11,
+      "ok": true,
+      "provider": "gemini",
+      "error": "",
+      "chunks": 11,
+      "model": "gemini-3.5-flash-lite"
+    },
+    {
+      "kind": "tts",
+      "started_at_s": 24140.1679,
+      "duration_ms": 1051.22,
+      "ok": true,
+      "provider": "edge",
+      "error": "",
+      "chunks": 67,
+      "chars": 53,
+      "cancelled": false
+    },
+    {
+      "kind": "stt",
+      "started_at_s": 24186.5891,
+      "duration_ms": 621.95,
+      "ok": true,
+      "provider": "batch",
+      "error": "",
+      "chars": 347
+    },
+    {
+      "kind": "tts",
+      "started_at_s": 24188.5474,
+      "duration_ms": 998.13,
+      "ok": true,
+      "provider": "edge",
+      "error": "",
+      "chunks": 37,
+      "chars": 47,
+      "cancelled": false
+    },
+    {
+      "kind": "tts",
+      "started_at_s": 24189.5456,
+      "duration_ms": 2019.48,
+      "ok": true,
+      "provider": "edge",
+      "error": "",
+      "chunks": 80,
+      "chars": 77,
+      "cancelled": false
+    },
+    {
+      "kind": "llm",
+      "started_at_s": 24187.2115,
+      "duration_ms": 4355.2,
+      "ok": true,
+      "provider": "gemini",
+      "error": "",
+      "chunks": 10,
+      "model": "gemini-3.5-flash-lite"
+    },
+    {
+      "kind": "stt",
+      "started_at_s": 24228.3433,
+      "duration_ms": 632.54,
+      "ok": true,
+      "provider": "batch",
+      "error": "",
+      "chars": 348
+    },
+    {
+      "kind": "tts",
+      "started_at_s": 24230.538,
+      "duration_ms": 1470.47,
+      "ok": true,
+      "provider": "edge",
+      "error": "",
+      "chunks": 69,
+      "chars": 85,
+      "cancelled": false
+    },
+    {
+      "kind": "tts",
+      "started_at_s": 24232.0085,
+      "duration_ms": 1335.0,
+      "ok": true,
+      "provider": "edge",
+      "error": "",
+      "chunks": 86,
+      "chars": 97,
+      "cancelled": false
+    },
+    {
+      "kind": "llm",
+      "started_at_s": 24228.9763,
+      "duration_ms": 4368.76,
+      "ok": true,
+      "provider": "gemini",
+      "error": "",
+      "chunks": 10,
+      "model": "gemini-3.5-flash-lite"
+    },
+    {
+      "kind": "stt",
+      "started_at_s": 24285.2346,
+      "duration_ms": 966.48,
+      "ok": true,
+      "provider": "batch",
+      "error": "",
+      "chars": 359
+    },
+    {
+      "kind": "tts",
+      "started_at_s": 24290.3084,
+      "duration_ms": 2816.91,
+      "ok": true,
+      "provider": "edge",
+      "error": "",
+      "chunks": 56,
+      "chars": 50,
+      "cancelled": false
+    },
+    {
+      "kind": "tts",
+      "started_at_s": 24293.1254,
+      "duration_ms": 1320.36,
+      "ok": true,
+      "provider": "edge",
+      "error": "",
+      "chunks": 47,
+      "chars": 62,
+      "cancelled": false
+    },
+    {
+      "kind": "llm",
+      "started_at_s": 24286.2029,
+      "duration_ms": 8244.81,
+      "ok": true,
+      "provider": "gemini",
+      "error": "",
+      "chunks": 10,
+      "model": "gemini-3.5-flash-lite"
+    },
+    {
+      "kind": "stt",
+      "started_at_s": 24329.3654,
+      "duration_ms": 872.97,
+      "ok": true,
+      "provider": "batch",
+      "error": "",
+      "chars": 349
+    },
+    {
+      "kind": "tts",
+      "started_at_s": 24332.0203,
+      "duration_ms": 2457.44,
+      "ok": true,
+      "provider": "edge",
+      "error": "",
+      "chunks": 50,
+      "chars": 48,
+      "cancelled": false
+    },
+    {
+      "kind": "tts",
+      "started_at_s": 24334.4783,
+      "duration_ms": 2010.08,
+      "ok": true,
+      "provider": "edge",
+      "error": "",
+      "chunks": 64,
+      "chars": 83,
+      "cancelled": false
+    },
+    {
+      "kind": "llm",
+      "started_at_s": 24330.2402,
+      "duration_ms": 6249.0,
+      "ok": true,
+      "provider": "gemini",
+      "error": "",
+      "chunks": 10,
+      "model": "gemini-3.5-flash-lite"
+    },
+    {
+      "kind": "stt",
+      "started_at_s": 24370.9109,
+      "duration_ms": 1020.53,
+      "ok": true,
+      "provider": "batch",
+      "error": "",
+      "chars": 351
+    },
+    {
+      "kind": "tts",
+      "started_at_s": 24373.3619,
+      "duration_ms": 2646.27,
+      "ok": true,
+      "provider": "edge",
+      "error": "",
+      "chunks": 67,
+      "chars": 98,
+      "cancelled": false
+    },
+    {
+      "kind": "llm",
+      "started_at_s": 24371.9318,
+      "duration_ms": 4077.3,
+      "ok": true,
+      "provider": "gemini",
+      "error": "",
+      "chunks": 10,
+      "model": "gemini-3.5-flash-lite"
+    },
+    {
+      "kind": "stt",
+      "started_at_s": 24421.7566,
+      "duration_ms": 884.29,
+      "ok": true,
+      "provider": "batch",
+      "error": "",
+      "chars": 347
+    },
+    {
+      "kind": "tts",
+      "started_at_s": 24423.9434,
+      "duration_ms": 1682.16,
+      "ok": true,
+      "provider": "edge",
+      "error": "",
+      "chunks": 44,
+      "chars": 68,
+      "cancelled": false
+    },
+    {
+      "kind": "tts",
+      "started_at_s": 24425.6256,
+      "duration_ms": 1572.1,
+      "ok": true,
+      "provider": "edge",
+      "error": "",
+      "chunks": 73,
+      "chars": 90,
+      "cancelled": false
+    },
+    {
+      "kind": "llm",
+      "started_at_s": 24422.6412,
+      "duration_ms": 4557.72,
+      "ok": true,
+      "provider": "gemini",
+      "error": "",
+      "chunks": 8,
+      "model": "gemini-3.5-flash-lite"
+    },
+    {
+      "kind": "stt",
+      "started_at_s": 24482.8319,
+      "duration_ms": 855.07,
+      "ok": true,
+      "provider": "batch",
+      "error": "",
+      "chars": 347
+    },
+    {
+      "kind": "llm",
+      "started_at_s": 24483.6873,
+      "duration_ms": 1760.12,
+      "ok": true,
+      "provider": "gemini",
+      "error": "",
+      "chunks": 10,
+      "model": "gemini-3.5-flash-lite"
+    },
+    {
+      "kind": "llm",
+      "started_at_s": 24485.4475,
+      "duration_ms": 1537.36,
+      "ok": true,
+      "provider": "gemini",
+      "error": "",
+      "chunks": 10,
+      "model": "gemini-3.5-flash-lite"
+    },
+    {
+      "kind": "tts",
+      "started_at_s": 24486.985,
+      "duration_ms": 1.28,
+      "ok": true,
+      "provider": "",
+      "error": "",
+      "chunks": 177,
+      "chars": 53,
+      "cancelled": false
+    },
+    {
+      "kind": "stt",
+      "started_at_s": 24521.4181,
+      "duration_ms": 774.09,
+      "ok": true,
+      "provider": "batch",
+      "error": "",
+      "chars": 351
+    },
+    {
+      "kind": "tts",
+      "started_at_s": 24523.4411,
+      "duration_ms": 2675.46,
+      "ok": true,
+      "provider": "edge",
+      "error": "",
+      "chunks": 53,
+      "chars": 75,
+      "cancelled": false
+    },
+    {
+      "kind": "llm",
+      "started_at_s": 24522.1925,
+      "duration_ms": 3924.86,
+      "ok": true,
+      "provider": "gemini",
+      "error": "",
+      "chunks": 9,
+      "model": "gemini-3.5-flash-lite"
+    },
+    {
+      "kind": "stt",
+      "started_at_s": 24578.0191,
+      "duration_ms": 793.8,
+      "ok": true,
+      "provider": "batch",
+      "error": "",
+      "chars": 356
+    },
+    {
+      "kind": "llm",
+      "started_at_s": 24578.8134,
+      "duration_ms": 776.54,
+      "ok": false,
+      "provider": "gemini",
+      "error": "HTTPStatusError: Server error '503 Service Unavailable' for url 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:streamGenerateContent?alt=sse&key=[REDACTED]'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/503",
+      "chunks": 0,
+      "model": "gemini-3.5-flash-lite"
+    },
+    {
+      "kind": "tts",
+      "started_at_s": 24579.5906,
+      "duration_ms": 0.55,
+      "ok": true,
+      "provider": "",
+      "error": "",
+      "chunks": 177,
+      "chars": 53,
+      "cancelled": false
+    },
+    {
+      "kind": "stt",
+      "started_at_s": 24621.6658,
+      "duration_ms": 730.27,
+      "ok": true,
+      "provider": "batch",
+      "error": "",
+      "chars": 342
+    },
+    {
+      "kind": "tts",
+      "started_at_s": 24623.8035,
+      "duration_ms": 2565.16,
+      "ok": true,
+      "provider": "edge",
+      "error": "",
+      "chunks": 52,
+      "chars": 73,
+      "cancelled": false
+    },
+    {
+      "kind": "llm",
+      "started_at_s": 24622.3965,
+      "duration_ms": 3973.64,
+      "ok": true,
+      "provider": "gemini",
+      "error": "",
+      "chunks": 8,
+      "model": "gemini-3.5-flash-lite"
+    },
+    {
+      "kind": "stt",
+      "started_at_s": 24679.668,
+      "duration_ms": 931.62,
+      "ok": true,
+      "provider": "batch",
+      "error": "",
+      "chars": 347
+    },
+    {
+      "kind": "tts",
+      "started_at_s": 24682.3362,
+      "duration_ms": 1493.82,
+      "ok": true,
+      "provider": "edge",
+      "error": "",
+      "chunks": 54,
+      "chars": 64,
+      "cancelled": false
+    },
+    {
+      "kind": "tts",
+      "started_at_s": 24683.83,
+      "duration_ms": 1511.09,
+      "ok": true,
+      "provider": "edge",
+      "error": "",
+      "chunks": 64,
+      "chars": 55,
+      "cancelled": false
+    },
+    {
+      "kind": "llm",
+      "started_at_s": 24680.6,
+      "duration_ms": 4741.95,
+      "ok": true,
+      "provider": "gemini",
+      "error": "",
+      "chunks": 10,
+      "model": "gemini-3.5-flash-lite"
+    },
+    {
+      "kind": "stt",
+      "started_at_s": 24731.6924,
+      "duration_ms": 809.73,
+      "ok": true,
+      "provider": "batch",
+      "error": "",
+      "chars": 354
+    },
+    {
+      "kind": "tts",
+      "started_at_s": 24734.2312,
+      "duration_ms": 1557.84,
+      "ok": true,
+      "provider": "edge",
+      "error": "",
+      "chunks": 66,
+      "chars": 93,
+      "cancelled": false
+    },
+    {
+      "kind": "llm",
+      "started_at_s": 24732.5025,
+      "duration_ms": 3287.31,
+      "ok": true,
+      "provider": "gemini",
+      "error": "",
+      "chunks": 8,
+      "model": "gemini-3.5-flash-lite"
+    },
+    {
+      "kind": "stt",
+      "started_at_s": 24797.5555,
+      "duration_ms": 861.91,
+      "ok": true,
+      "provider": "batch",
+      "error": "",
+      "chars": 341
+    },
+    {
+      "kind": "tts",
+      "started_at_s": 24799.9654,
+      "duration_ms": 1075.4,
+      "ok": true,
+      "provider": "edge",
+      "error": "",
+      "chunks": 60,
+      "chars": 58,
+      "cancelled": false
+    },
+    {
+      "kind": "tts",
+      "started_at_s": 24801.0409,
+      "duration_ms": 1640.16,
+      "ok": true,
+      "provider": "edge",
+      "error": "",
+      "chunks": 40,
+      "chars": 42,
+      "cancelled": false
+    },
+    {
+      "kind": "llm",
+      "started_at_s": 24798.4178,
+      "duration_ms": 4264.11,
+      "ok": true,
+      "provider": "gemini",
+      "error": "",
+      "chunks": 8,
+      "model": "gemini-3.5-flash-lite"
+    },
+    {
+      "kind": "stt",
+      "started_at_s": 24842.1339,
+      "duration_ms": 875.45,
+      "ok": true,
+      "provider": "batch",
+      "error": "",
+      "chars": 349
+    },
+    {
+      "kind": "tts",
+      "started_at_s": 24844.6162,
+      "duration_ms": 1652.0,
+      "ok": true,
+      "provider": "edge",
+      "error": "",
+      "chunks": 69,
+      "chars": 79,
+      "cancelled": false
+    },
+    {
+      "kind": "llm",
+      "started_at_s": 24843.0097,
+      "duration_ms": 3259.65,
+      "ok": true,
+      "provider": "gemini",
+      "error": "",
+      "chunks": 9,
+      "model": "gemini-3.5-flash-lite"
+    },
+    {
+      "kind": "tts",
+      "started_at_s": 24846.2693,
+      "duration_ms": 1515.44,
+      "ok": true,
+      "provider": "edge",
+      "error": "",
+      "chunks": 68,
+      "chars": 39,
+      "cancelled": false
+    },
+    {
+      "kind": "stt",
+      "started_at_s": 24884.8685,
+      "duration_ms": 767.8,
+      "ok": true,
+      "provider": "batch",
+      "error": "",
+      "chars": 347
+    },
+    {
+      "kind": "tts",
+      "started_at_s": 24887.4294,
+      "duration_ms": 1681.13,
+      "ok": true,
+      "provider": "edge",
+      "error": "",
+      "chunks": 67,
+      "chars": 64,
+      "cancelled": false
+    },
+    {
+      "kind": "tts",
+      "started_at_s": 24889.1111,
+      "duration_ms": 1490.47,
+      "ok": true,
+      "provider": "edge",
+      "error": "",
+      "chunks": 74,
+      "chars": 76,
+      "cancelled": false
+    },
+    {
+      "kind": "llm",
+      "started_at_s": 24885.6371,
+      "duration_ms": 4965.26,
+      "ok": true,
+      "provider": "gemini",
+      "error": "",
+      "chunks": 10,
+      "model": "gemini-3.5-flash-lite"
+    },
+    {
+      "kind": "stt",
+      "started_at_s": 24924.7808,
+      "duration_ms": 693.13,
+      "ok": true,
+      "provider": "batch",
+      "error": "",
+      "chars": 349
+    },
+    {
+      "kind": "tts",
+      "started_at_s": 24926.7041,
+      "duration_ms": 2056.5,
+      "ok": true,
+      "provider": "edge",
+      "error": "",
+      "chunks": 41,
+      "chars": 59,
+      "cancelled": false
+    },
+    {
+      "kind": "tts",
+      "started_at_s": 24928.761,
+      "duration_ms": 1582.95,
+      "ok": true,
+      "provider": "edge",
+      "error": "",
+      "chunks": 69,
+      "chars": 72,
+      "cancelled": false
+    },
+    {
+      "kind": "llm",
+      "started_at_s": 24925.4743,
+      "duration_ms": 4870.71,
+      "ok": true,
+      "provider": "gemini",
+      "error": "",
+      "chunks": 9,
+      "model": "gemini-3.5-flash-lite"
+    }
+  ]
+}

@@ -1,4 +1,5 @@
 .venv
+venv
 __pycache__
 *.pyc
 *.pyo
@@ -9,5 +10,10 @@ htmlcov
 .git
 .gitignore
 .env
+.env.local
 uploads/
 recordings/
+eval/.cache/
+tests/
+models/
+.vercel

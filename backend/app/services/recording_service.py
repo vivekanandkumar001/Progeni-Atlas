@@ -3,7 +3,7 @@ import re
 import glob
 import tempfile
 import logging
-from flask import Response
+from flask import Response, redirect
 
 logger = logging.getLogger("progeni_atlas.services.recording")
 
@@ -68,6 +68,39 @@ def _object_store():
         return None
 
 
+def get_presigned_recording_url(session_id: str, expires: int = 900) -> str | None:
+    """Mint a short-lived R2/S3 presigned GET URL for recording playback."""
+    clean_id = _safe_session_id(session_id)
+    if not clean_id:
+        return None
+    store = _object_store()
+    if store is None:
+        return None
+    return store.url(_storage_key(clean_id), expires=expires)
+
+
+def create_presigned_recording_upload(
+    session_id: str, *, content_type: str = "video/webm", expires: int = 900
+) -> dict | None:
+    """Mint a direct presigned PUT URL so browsers upload recordings straight to R2/S3."""
+    clean_id = _safe_session_id(session_id)
+    if not clean_id:
+        return None
+    store = _object_store()
+    if store is None:
+        return None
+    key = _storage_key(clean_id)
+    upload_url = store.presign_put(key, content_type=content_type, expires=expires)
+    if not upload_url:
+        return None
+    return {
+        "uploadUrl": upload_url,
+        "storageKey": key,
+        "storage": "s3",
+        "expiresInSeconds": int(expires),
+    }
+
+
 def _safe_session_id(session_id: str) -> str:
     """Sanitize session_id to prevent path traversal."""
     if session_id is None:
@@ -108,58 +141,81 @@ def save_recording_chunk(session_id: str, chunk_index: int, chunk_bytes: bytes) 
     }
 
 
-def finalize_recording(session_id: str, duration_seconds: float = 0.0, question_bookmarks: list = None) -> dict:
-    """Concatenates all chunk parts into a single playable webm recording and updates database."""
+def finalize_recording(
+    session_id: str,
+    duration_seconds: float = 0.0,
+    question_bookmarks: list = None,
+    *,
+    storage_key: str | None = None,
+) -> dict:
+    """Concatenate local chunks or finalize an already-uploaded presigned R2/S3 recording."""
     clean_id = _safe_session_id(session_id)
     if not clean_id:
         return {"success": False, "error": "Invalid session ID"}
 
-    parts_dir = os.path.join(RECORDINGS_DIR, f"{clean_id}_parts")
-    final_path = os.path.join(RECORDINGS_DIR, f"{clean_id}.webm")
+    expected_key = _storage_key(clean_id)
+    playback_url = f"/api/interview/{clean_id}/recording/stream"
+    storage_fields: dict = {}
+    file_size = 0
 
-    if os.path.exists(parts_dir):
-        part_files = sorted(glob.glob(os.path.join(parts_dir, "part_*.webm")))
-        if part_files:
-            with open(final_path, "wb") as outfile:
+    if storage_key:
+        if str(storage_key).strip() != expected_key:
+            return {"success": False, "error": "Invalid recording storage key for session"}
+        store = _object_store()
+        if store is None:
+            return {"success": False, "error": "Object storage is not configured"}
+        storage_fields = {
+            "recording_storage": "s3",
+            "recording_storage_key": expected_key,
+        }
+        playback_url = store.url(expected_key) or playback_url
+    else:
+        parts_dir = os.path.join(RECORDINGS_DIR, f"{clean_id}_parts")
+        final_path = os.path.join(RECORDINGS_DIR, f"{clean_id}.webm")
+
+        if os.path.exists(parts_dir):
+            part_files = sorted(glob.glob(os.path.join(parts_dir, "part_*.webm")))
+            if part_files:
+                with open(final_path, "wb") as outfile:
+                    for part_file in part_files:
+                        try:
+                            with open(part_file, "rb") as infile:
+                                outfile.write(infile.read())
+                        except Exception as e:
+                            print(f"[RecordingService] Error reading part {part_file}: {e}")
+
                 for part_file in part_files:
                     try:
-                        with open(part_file, "rb") as infile:
-                            outfile.write(infile.read())
-                    except Exception as e:
-                        print(f"[RecordingService] Error reading part {part_file}: {e}")
-
-            # Clean up parts directory
-            for part_file in part_files:
+                        os.remove(part_file)
+                    except Exception:
+                        pass
                 try:
-                    os.remove(part_file)
+                    os.rmdir(parts_dir)
                 except Exception:
                     pass
+
+        if not os.path.exists(final_path):
+            return {"success": False, "error": "No recording chunks found to finalize"}
+
+        file_size = os.path.getsize(final_path)
+
+        # Durable copy when S3/R2 is configured: upload and delete local assembly buffer.
+        store = _object_store()
+        if store is not None:
             try:
-                os.rmdir(parts_dir)
-            except Exception:
-                pass
-
-    if not os.path.exists(final_path):
-        return {"success": False, "error": "No recording chunks found to finalize"}
-
-    file_size = os.path.getsize(final_path)
-    playback_url = f"/api/interview/{clean_id}/recording/stream"
-
-    # Durable copy when S3-compatible storage is configured. The local file
-    # stays the assembly buffer; reads fall back to the store if it is gone.
-    storage_fields: dict = {}
-    store = _object_store()
-    if store is not None:
-        try:
-            with open(final_path, "rb") as handle:
-                store.put(_storage_key(clean_id), handle.read(), "video/webm")
-            storage_fields = {
-                "recording_storage": "s3",
-                "recording_storage_key": _storage_key(clean_id),
-            }
-            playback_url = store.url(_storage_key(clean_id)) or playback_url
-        except Exception as exc:
-            logger.warning("[RecordingService] Object storage upload failed: %s", exc)
+                with open(final_path, "rb") as handle:
+                    store.put(expected_key, handle.read(), "video/webm")
+                storage_fields = {
+                    "recording_storage": "s3",
+                    "recording_storage_key": expected_key,
+                }
+                playback_url = store.url(expected_key) or playback_url
+                try:
+                    os.remove(final_path)
+                except OSError:
+                    pass
+            except Exception as exc:
+                logger.warning("[RecordingService] Object storage upload failed: %s", exc)
 
     # Persist in MongoDB
     try:
@@ -245,14 +301,18 @@ def _bytes_response(data: bytes, mime_type: str, range_header: str | None) -> Re
 
 
 def stream_recording_response(session_id: str, range_header: str | None = None) -> Response:
-    """Range-request capable streaming response for video scrubber scrubbing."""
+    """Redirect to presigned R2/S3 URL when configured, avoiding Flask RAM buffering."""
+    clean_id = _safe_session_id(session_id)
+    store = _object_store()
+    if store is not None and clean_id:
+        presigned = store.url(_storage_key(clean_id))
+        if presigned:
+            resp = redirect(presigned, code=302)
+            resp.headers["Cache-Control"] = "private, no-store"
+            return resp
+
     file_path = get_recording_path(session_id)
     if not file_path or not os.path.exists(file_path):
-        clean_id = _safe_session_id(session_id)
-        store = _object_store()
-        data = store.get(_storage_key(clean_id)) if store is not None and clean_id else None
-        if data is not None:
-            return _bytes_response(data, "video/webm", range_header)
         return Response('{"error": "Recording file not found on server"}', status=404, mimetype="application/json")
 
     file_size = os.path.getsize(file_path)

@@ -3,7 +3,7 @@
 Moved verbatim from `app.services.interviewer_policy` so the same rules can be
 used by the Flask route and by the realtime agent runtime.
 """
-from app.interviewer_core.persona import INTERVIEWER_NAME, INTERVIEWER_TITLE
+from app.interview.core.persona import INTERVIEWER_NAME, INTERVIEWER_TITLE, INTERVIEWER_STYLE
 
 _RULES_BLOCK = """\
 INTERVIEWER RULES (these override everything else):
@@ -50,7 +50,7 @@ def interviewer_system_prompt(
     return (
         f"You are {INTERVIEWER_NAME}, a warm, experienced {INTERVIEWER_TITLE}. "
         f"You are in a live 1-on-1 technical conversation with {candidate_name} for the {role} position.\n"
-        "Style: collegial, sharp, empathetic - like a senior tech lead.\n\n"
+        f"Style: {INTERVIEWER_STYLE} - like a senior tech lead.\n\n"
         f"{_RULES_BLOCK}\n\n"
         "Classify the latest message:\n"
         '- "answer": a genuine attempt at the active question\n'
@@ -61,6 +61,14 @@ def interviewer_system_prompt(
         "rephrased question in interviewer_line. Add no constraints and no hints.\n\n"
         "Answer: score relevance, depth and correctness 0-10, strictly and evidence-based. "
         "Never reward length or fluent wording.\n\n"
+        "SCORING SCALE (apply to each dimension independently):\n"
+        "- 0-2: absent or wrong - no substantive attempt, or the technical claim is contradicted.\n"
+        "- 3-4: weak - names concepts but cannot explain trade-offs or rationale.\n"
+        "- 5-6: competent - correct working understanding; explains the what, thin on the why.\n"
+        "- 7-8: strong - precise, trade-off aware, concrete examples and failure modes.\n"
+        "- 9-10: exceptional - anticipates edge cases unprompted, teaches something new.\n"
+        "Score ONLY claims explicitly made in the answer. If evidence is missing, score lower "
+        "instead of inferring it. A long answer earns nothing extra; a short precise answer can score 9+.\n\n"
         "Decide:\n"
         '- "PASS": adequate for this stage; move on\n'
         '- "PROBE_FURTHER": one specific claim is vague, unverified or shallow enough that one follow-up would change your assessment\n'

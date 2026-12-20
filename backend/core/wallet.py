@@ -4,14 +4,72 @@ Progeni Atlas — Wallet Balance & Billing Helpers
 Authoritative balance resolution and credit sanitation.
 """
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+import json
 import logging
 import math
+import os
+import threading
+import time
 
 from core.db import get_mongo_db, mongo_transaction, TransactionCommitError
 from core import anomaly as _anomaly
 
 logger = logging.getLogger("progeni_atlas.wallet")
+
+_DEMO_QUOTA_CACHE_TTL_SEC = 15.0
+_DEMO_QUOTA_CACHE_MAX = 2048
+_DEMO_QUOTA_MEM: dict[str, tuple[float, dict]] = {}
+_DEMO_QUOTA_LOCK = threading.Lock()
+_DEMO_QUOTA_REDIS = None
+
+
+def _get_quota_redis():
+    global _DEMO_QUOTA_REDIS
+    if _DEMO_QUOTA_REDIS is not None:
+        return _DEMO_QUOTA_REDIS
+    url = (os.environ.get("REDIS_URL") or os.environ.get("RATE_LIMIT_STORAGE_URI") or "").strip()
+    if not url.startswith(("redis://", "rediss://", "valkey://")):
+        return None
+    try:
+        import redis
+
+        _DEMO_QUOTA_REDIS = redis.from_url(url, socket_connect_timeout=0.5, socket_timeout=0.5, decode_responses=True)
+    except Exception:
+        _DEMO_QUOTA_REDIS = None
+    return _DEMO_QUOTA_REDIS
+
+
+def _quota_cache_key(user: dict | None) -> str | None:
+    if not isinstance(user, dict):
+        return None
+    uid = str(user.get("id") or user.get("_id") or "").strip()
+    email = str(user.get("email") or "").strip().lower()
+    org = str(user.get("org_id") or user.get("orgId") or "").strip()
+    if not uid and not email:
+        return None
+    return f"demo_quota:{uid}:{email}:{org}"
+
+
+def invalidate_demo_quota_cache(user_id: str | None = None, email: str | None = None) -> None:
+    """Clear short-TTL demo quota cache after interview completion or grant."""
+    uid = str(user_id or "").strip()
+    em = str(email or "").strip().lower()
+    with _DEMO_QUOTA_LOCK:
+        for k in list(_DEMO_QUOTA_MEM.keys()):
+            if (uid and f":{uid}:" in k) or (em and f":{em}:" in k):
+                _DEMO_QUOTA_MEM.pop(k, None)
+        if not uid and not em:
+            _DEMO_QUOTA_MEM.clear()
+    r = _get_quota_redis()
+    if r is not None:
+        try:
+            pattern = f"demo_quota:{uid or '*'}:{em or '*'}:*"
+            keys = list(r.scan_iter(match=pattern, count=50))
+            if keys:
+                r.delete(*keys)
+        except Exception:
+            pass
 
 
 # Canonical, published pricing contract. Historical ledger rows are immutable;
@@ -167,7 +225,7 @@ def _signup_role_allowed(role: str, target: str) -> bool:
     if t == "candidate":
         return r == "candidate"
     if t == "recruiter":
-        return r in ("recruiter", "hr", "employer", "admin")
+        return r in ("recruiter", "hr", "employer", "admin", "org_admin")
     return True
 
 
@@ -243,6 +301,7 @@ def grant_signup_free_credits(user_doc: dict, reason: str = "Signup Welcome Cred
             _apply_grant(None)
         except Exception:
             pass
+    invalidate_demo_quota_cache(user_id=uid, email=user_doc.get("email"))
     return credits
 
 
@@ -273,14 +332,86 @@ def get_user_wallet_balance(user_id: str, org_id: str = None) -> float:
     if org_id:
         acc = db.billing_accounts.find_one({"$or": [{"orgId": str(org_id)}, {"id": f"acc-{org_id}"}]})
         if acc:
-            bal = float(acc.get("availableBalanceUsd", 0.0))
-            if bal < 0:
+            bal = credits_from_billing_account(acc)
+            if bal <= 0 and float(acc.get("availableBalanceUsd") or 0.0) < 0:
                 db.billing_accounts.update_one({"_id": acc["_id"]}, {"$set": {"availableBalanceUsd": 0.0}})
-            return max(0.0, bal)
+            return bal
 
     # No implicit free credits — wallets must be created explicitly (signup bonus, purchase,
     # admin grant). Return 0.0 for accounts without one.
     return 0.0
+
+
+def credits_from_billing_account(acc: dict | None, *, usd_to_inr: float = 92.5) -> float:
+    """Convert a billing_accounts document balance to INR credits (1 Credit = ₹1 INR).
+
+    Historically ``billing_accounts`` stored INR amounts under ``availableBalanceUsd``
+    with ``currency='INR'``; only accounts explicitly marked ``currency='USD'`` need
+    FX conversion.
+    """
+    if not isinstance(acc, dict):
+        return 0.0
+    raw_val = acc.get("availableBalanceUsd")
+    if raw_val is None and acc.get("available_balance_nanousd") is not None:
+        raw_val = float(acc.get("available_balance_nanousd") or 0) / 1_000_000_000.0
+    if raw_val is None and acc.get("availableBalanceNanoUsd") is not None:
+        raw_val = float(acc.get("availableBalanceNanoUsd") or 0) / 1_000_000_000.0
+    try:
+        bal = max(0.0, float(raw_val or 0.0))
+    except (TypeError, ValueError):
+        return 0.0
+    currency = str(acc.get("currency") or "INR").strip().upper()
+    if currency == "USD":
+        return credits_from_inr(bal * float(usd_to_inr))
+    return round(bal, 2)
+
+
+def demo_session_filter() -> dict:
+    """Canonical definition of a demo interview session.
+
+    Every surface (quota, settlement, billing analytics, per-interview
+    badges) must use this filter instead of re-inventing its own notion of
+    "demo". Paid practice sessions carry no demo marker.
+    """
+    return {
+        "$or": [
+            {"is_demo": True},
+            {"isDemo": True},
+            {"demo_number": {"$ne": None}},
+            {"config.is_demo": True},
+            {"config.demo_number": {"$ne": None}},
+            {"session_type": "demo"},
+        ]
+    }
+
+
+def is_demo_session(session_doc: dict | None) -> bool:
+    """True when a session doc is a demo interview (same rule as the filter)."""
+    if not isinstance(session_doc, dict):
+        return False
+    config = session_doc.get("config") or {}
+    return bool(
+        session_doc.get("is_demo")
+        or session_doc.get("isDemo")
+        or session_doc.get("demo_number")
+        or config.get("is_demo")
+        or config.get("demo_number")
+        or str(session_doc.get("session_type") or "").strip().lower() == "demo"
+    )
+
+
+def _quota_period_start(reset_policy: str | None) -> datetime | None:
+    """UTC start of the current quota window. None means never reset."""
+    policy = str(reset_policy or "").strip().lower()
+    now = datetime.now(timezone.utc)
+    if policy == "daily":
+        return now.replace(hour=0, minute=0, second=0, microsecond=0)
+    if policy == "weekly":
+        start = now - timedelta(days=now.weekday())
+        return start.replace(hour=0, minute=0, second=0, microsecond=0)
+    if policy == "monthly":
+        return now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    return None
 
 
 def _quota_override_value(doc: dict) -> dict | None:
@@ -302,13 +433,35 @@ def get_demo_quota(user: dict | None, db=None) -> dict:
 
     Total/duration come from the super-admin entitlement policy with the same
     organization/user override precedence used by the recruiter dashboard.
-    Usage is counted from the user's own demo/practice interview sessions — not
-    from a stale cached wallet or demo_allowances row — so every surface agrees.
+    Usage is counted from the user's own demo-marked interview sessions (the
+    same `is_demo`/`demo_number` markers the super-admin billing view uses),
+    not from every practice session and not from a stale cached wallet or
+    demo_allowances row. The allowance is lifetime and never renews.
     """
     user = user or {}
+    cache_key = _quota_cache_key(user) if db is None else None
+    ttl = max(0.0, float(os.environ.get("DEMO_QUOTA_CACHE_TTL_SEC", _DEMO_QUOTA_CACHE_TTL_SEC) or 0.0))
+    if cache_key and ttl > 0:
+        r = _get_quota_redis()
+        if r is not None:
+            try:
+                raw_cached = r.get(cache_key)
+                if raw_cached:
+                    return dict(json.loads(raw_cached))
+            except Exception:
+                pass
+        now_m = time.monotonic()
+        with _DEMO_QUOTA_LOCK:
+            hit = _DEMO_QUOTA_MEM.get(cache_key)
+            if hit and hit[0] > now_m:
+                return dict(hit[1])
+
     db = db if db is not None else get_mongo_db()
     total = 2
     duration_seconds = 600
+    # Free demos are a lifetime allowance by default: each account gets
+    # `total` demo interviews once, and they are never renewed.
+    reset_policy = "lifetime"
 
     if db is not None:
         try:
@@ -319,6 +472,7 @@ def get_demo_quota(user: dict | None, db=None) -> dict:
                 else:
                     total = max(0, int(policy.get("default_free_demo_count", 2) or 0))
                 duration_seconds = max(60, int(policy.get("max_demo_duration_seconds", 600) or 600))
+                reset_policy = str(policy.get("reset_policy") or "lifetime")
 
             org_id = user.get("org_id") or user.get("orgId")
             if org_id:
@@ -348,12 +502,9 @@ def get_demo_quota(user: dict | None, db=None) -> dict:
                 {"candidate_email": email}, {"recruiter_email": email},
                 {"user_email": email}, {"email": email},
             ])
-        demo_terms = [
-            {"is_practice": True},
-            {"session_type": {"$in": ["demo", "mock", "practice"]}},
-            {"config.is_practice": True},
-            {"mode": "practice"},
-        ]
+        # Only real demo interviews consume the lifetime allowance. Paid
+        # practice sessions carry no demo marker and must not exhaust it.
+        demo_terms = [demo_session_filter()]
         # Voided/expired demos restore quota; they must not keep consuming it.
         not_consuming = [
             {"status": {"$in": ["expired", "voided", "cancelled", "canceled", "terminated"]}},
@@ -363,19 +514,31 @@ def get_demo_quota(user: dict | None, db=None) -> dict:
         ]
         if owner_terms:
             try:
-                used = int(db.interview_sessions.count_documents({
+                query = {
                     "$and": [
                         {"$or": owner_terms},
                         {"$or": demo_terms},
                         {"$nor": not_consuming},
                     ]
-                }))
+                }
+                # Lifetime policy adds no period filter. If an operator ever
+                # configures a reset window, legacy ISO-string and newer BSON
+                # datetimes are both matched so the cut-off is exact.
+                period_start = _quota_period_start(reset_policy)
+                if period_start is not None:
+                    query["$and"].append({
+                        "$or": [
+                            {"created_at": {"$gte": period_start}},
+                            {"created_at": {"$gte": period_start.isoformat()}},
+                        ]
+                    })
+                used = int(db.interview_sessions.count_documents(query))
             except Exception:
                 used = 0
 
     used = max(0, min(used, total))
     remaining = max(0, total - used)
-    return {
+    result = {
         "totalAllowed": total,
         "completed": used,
         "remaining": remaining,
@@ -386,6 +549,18 @@ def get_demo_quota(user: dict | None, db=None) -> dict:
         "free_demos_remaining": remaining,
         "demo_duration_limit_minutes": duration_seconds // 60,
     }
+    if cache_key and ttl > 0:
+        with _DEMO_QUOTA_LOCK:
+            if len(_DEMO_QUOTA_MEM) >= _DEMO_QUOTA_CACHE_MAX:
+                _DEMO_QUOTA_MEM.pop(next(iter(_DEMO_QUOTA_MEM)), None)
+            _DEMO_QUOTA_MEM[cache_key] = (time.monotonic() + ttl, dict(result))
+        r = _get_quota_redis()
+        if r is not None:
+            try:
+                r.setex(cache_key, int(max(1, ttl)), json.dumps(result))
+            except Exception:
+                pass
+    return result
 
 
 def settle_interview_billing_completion(session_id: str, session_doc: dict) -> float:
@@ -418,7 +593,8 @@ def settle_interview_billing_completion(session_id: str, session_doc: dict) -> f
         return 0.0
 
     role_name = session_doc.get("job_title") or session_doc.get("role_title") or "Technical Assessment"
-    is_demo = bool(session_doc.get("is_practice") or session_doc.get("session_type") == "demo")
+    # Same definition as the quota counter: only demo-marked sessions are free.
+    is_demo = is_demo_session(session_doc)
 
     # Service-delivery check: count actually answered turns. Zero turns = NO
     # service was delivered → void the session, charge ₹0, restore demo quota.
@@ -457,26 +633,31 @@ def settle_interview_billing_completion(session_id: str, session_doc: dict) -> f
             }},
             upsert=True
         )
-        # Restore free-demo quota if this was a demo/practice session started
-        # but never answered.
-        if is_demo:
-            try:
-                db.wallets.update_one(
-                    {"userId": target_user_id, "demoQuota.completed": {"$gt": 0}},
-                    {"$inc": {"demoQuota.completed": -1, "demoQuota.remaining": 1},
-                     "$set": {"updated_at": now_iso}}
-                )
-            except Exception:
-                pass
+        # Demo quota is derived from session docs, so a voided (0-turn) demo
+        # is restored automatically by the shared "not consuming" filter.
         return 0.0
 
     # Authoritative billing rate comes from the shared wallet contract.
     credits_per_minute = CANONICAL_WALLET_RATE["creditsPerMinute"]
-    dur = session_doc.get("duration_minutes") or session_doc.get("durationMinutes") or 30
+    raw_dur = session_doc.get("duration_minutes") or session_doc.get("durationMinutes")
     try:
-        duration_minutes = max(1, int(dur))
+        duration_minutes = max(1, int(raw_dur)) if raw_dur else None
     except Exception:
-        duration_minutes = 30
+        duration_minutes = None
+    if duration_minutes is None:
+        # Never fall back to a 30-minute default: derive the real length from
+        # the session timestamps, and only then use the platform default.
+        try:
+            started_dt = datetime.fromisoformat(str(session_doc.get("started_at")).replace("Z", "+00:00"))
+            ended_raw = session_doc.get("finished_at") or session_doc.get("completed_at") or session_doc.get("ended_at")
+            ended_dt = datetime.fromisoformat(str(ended_raw).replace("Z", "+00:00")) if ended_raw else datetime.now(timezone.utc)
+            if started_dt.tzinfo is None:
+                started_dt = started_dt.replace(tzinfo=timezone.utc)
+            if ended_dt.tzinfo is None:
+                ended_dt = ended_dt.replace(tzinfo=timezone.utc)
+            duration_minutes = max(1, math.ceil(max(0.0, (ended_dt - started_dt).total_seconds()) / 60.0))
+        except Exception:
+            duration_minutes = 10  # platform default interview length
 
     # Pro-rated actual engagement (min 2-minute floor, capped at session duration).
     billable_minutes = duration_minutes
@@ -542,4 +723,8 @@ def settle_interview_billing_completion(session_id: str, session_doc: dict) -> f
         _anomaly.note_debit(target_user_id, cost, str(session_id), is_demo=is_demo)
     except Exception:
         pass  # anomaly monitoring must never break billing
+    invalidate_demo_quota_cache(
+        user_id=target_user_id,
+        email=session_doc.get("candidate_email") or session_doc.get("email"),
+    )
     return cost

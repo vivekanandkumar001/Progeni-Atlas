@@ -1,0 +1,58 @@
+{
+  "purpose": "Term-level WER for interview-style technical vocabulary. Record a real human speaker per sentence; do not use TTS for the real measurement.",
+  "recording_dir": ".cache/term_recordings",
+  "recordings_manifest": "recordings.json",
+  "instructions": "Mono WAV, 16 kHz or higher, quiet room, one sentence per file. See RECORDING_SCRIPT.md.",
+  "sentences": [
+    {
+      "id": "tt01",
+      "text": "In Kubernetes I ran the gRPC microservices behind an ingress controller with mutual TLS, horizontal pod autoscaling, liveness and readiness probes, and a PodDisruptionBudget.",
+      "terms": ["Kubernetes", "gRPC", "microservices", "ingress controller", "mutual TLS", "horizontal pod autoscaling", "liveness", "readiness probes", "PodDisruptionBudget"]
+    },
+    {
+      "id": "tt02",
+      "text": "The Postgres query was doing a sequential scan, so I added a composite B-tree index, rewrote the join as a CTE, and checked the EXPLAIN ANALYZE plan for the nested loop.",
+      "terms": ["Postgres", "sequential scan", "composite B-tree index", "join", "CTE", "EXPLAIN ANALYZE", "nested loop"]
+    },
+    {
+      "id": "tt03",
+      "text": "We used Kafka with idempotent producers and exactly-once semantics, partitioned by tenant ID, and monitored consumer lag with Prometheus and Grafana.",
+      "terms": ["Kafka", "idempotent producers", "exactly-once semantics", "partitioned", "tenant ID", "consumer lag", "Prometheus", "Grafana"]
+    },
+    {
+      "id": "tt04",
+      "text": "For the React dashboard I memoized the selector, moved the fetch into a server component, and fixed the stale closure in the useEffect dependency array.",
+      "terms": ["React", "memoized", "selector", "server component", "stale closure", "useEffect", "dependency array"]
+    },
+    {
+      "id": "tt05",
+      "text": "I implemented a token bucket rate limiter in Redis using a Lua script for atomicity, sharded the keys, and returned HTTP 429 with a Retry-After header.",
+      "terms": ["token bucket", "rate limiter", "Redis", "Lua script", "atomicity", "sharded", "HTTP 429", "Retry-After"]
+    },
+    {
+      "id": "tt06",
+      "text": "The Docker image was multi-stage, pinned to a digest, scanned with Trivy in the CI pipeline, and deployed with a Helm chart using a rolling update strategy.",
+      "terms": ["Docker", "multi-stage", "digest", "Trivy", "CI pipeline", "Helm chart", "rolling update"]
+    },
+    {
+      "id": "tt07",
+      "text": "On the FastAPI service I added Pydantic validation, structured logging with OpenTelemetry traces, and a circuit breaker around the downstream httpx client.",
+      "terms": ["FastAPI", "Pydantic", "structured logging", "OpenTelemetry", "traces", "circuit breaker", "httpx"]
+    },
+    {
+      "id": "tt08",
+      "text": "The vector search used Qdrant with HNSW indexing, cosine similarity, metadata filtering, and a reranker on the top-k results to cut hallucinations.",
+      "terms": ["vector search", "Qdrant", "HNSW", "cosine similarity", "metadata filtering", "reranker", "top-k", "hallucinations"]
+    },
+    {
+      "id": "tt09",
+      "text": "I fine-tuned the Whisper model with LoRA on an A100, tracked the runs in Weights and Biases, and evaluated word error rate on a held-out test set.",
+      "terms": ["Whisper", "LoRA", "A100", "Weights and Biases", "word error rate", "held-out test set"]
+    },
+    {
+      "id": "tt10",
+      "text": "The Terraform module provisioned an S3 bucket with server-side encryption, an IAM role with least privilege, and a CloudWatch alarm on the Lambda concurrency limit.",
+      "terms": ["Terraform", "S3 bucket", "server-side encryption", "IAM role", "least privilege", "CloudWatch", "Lambda", "concurrency limit"]
+    }
+  ]
+}

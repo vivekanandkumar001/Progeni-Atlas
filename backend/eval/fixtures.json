@@ -1,0 +1,41 @@
+{
+  "license_notes": {
+    "speech": "Speech Accent Archive (George Mason University), CC BY-NC-SA 4.0 - research/evaluation use; do not redistribute. See https://accent.gmu.edu/download",
+    "noise": "MS-SNSD (Microsoft), MIT License - see https://github.com/microsoft/MS-SNSD",
+    "fixtures": "Audio is downloaded at run time into backend/eval/.cache (gitignored), never committed."
+  },
+  "speech_base_url": "https://accent.gmu.edu/audio/{speaker}.mp3",
+  "speech_page_url": "https://accent.gmu.edu/samples/{speaker}/",
+  "noise_base_url": "https://raw.githubusercontent.com/microsoft/MS-SNSD/master/{path}",
+  "ground_truth_paragraph": "Please call Stella. Ask her to bring these things with her from the store: Six spoons of fresh snow peas, five thick slabs of blue cheese, and maybe a snack for her brother Bob. We also need a small plastic snake and a big toy frog for the kids. She can scoop these things into three red bags, and we will go meet her Wednesday at the train station.",
+  "speech": [
+    {"id": "in_en_hindi_m_nagpur", "speaker": "hindi1", "category": "indian_english", "accent_note": "Hindi L1, Maharashtra"},
+    {"id": "in_en_hindi_f_bhilwara", "speaker": "hindi4", "category": "indian_english", "accent_note": "Hindi L1, Rajasthan, female"},
+    {"id": "in_en_tamil_m_chennai", "speaker": "tamil3", "category": "indian_english", "accent_note": "Tamil L1, Chennai"},
+    {"id": "in_en_telugu_m_guntur", "speaker": "telugu2", "category": "indian_english", "accent_note": "Telugu L1, Andhra Pradesh"},
+    {"id": "in_en_kannada_f_bangalore", "speaker": "kannada1", "category": "indian_english", "accent_note": "Kannada L1, Karnataka, female"},
+    {"id": "in_en_malayalam_m_kerala", "speaker": "malayalam1", "category": "indian_english", "accent_note": "Malayalam L1, Kerala"},
+    {"id": "in_en_marathi_f_mumbai", "speaker": "marathi1", "category": "indian_english", "accent_note": "Marathi L1, Mumbai, female"},
+    {"id": "in_en_gujarati_m_ahmedabad", "speaker": "gujarati1", "category": "indian_english", "accent_note": "Gujarati L1, Gujarat"},
+    {"id": "en_us_m_pittsburgh", "speaker": "english1", "category": "clean_english", "accent_note": "US English, Pennsylvania"},
+    {"id": "en_uk_f_birmingham", "speaker": "english2", "category": "clean_english", "accent_note": "UK English, Birmingham"},
+    {"id": "en_us_f_miami", "speaker": "english100", "category": "clean_english", "accent_note": "US English, Florida"},
+    {"id": "en_ie_m_dublin", "speaker": "english300", "category": "clean_english", "accent_note": "Irish English, Dublin"},
+    {"id": "en_uk_f_isleofwight", "speaker": "english400", "category": "clean_english", "accent_note": "UK English, Isle of Wight"},
+    {"id": "en_us_f_abingdon", "speaker": "english218", "category": "clean_english", "accent_note": "US English, Virginia"}
+  ],
+  "noise": [
+    {"id": "noise_fan", "path": "noise_train/AirConditioner_1.wav", "kind": "fan"},
+    {"id": "noise_cafe", "path": "noise_train/Cafe_1.wav", "kind": "cafe"},
+    {"id": "noise_traffic", "path": "noise_train/Traffic_1.wav", "kind": "traffic"}
+  ],
+  "derived": [
+    {"id": "noisy_fan_hindi", "type": "mix", "speech": "in_en_hindi_m_nagpur", "noise": "noise_fan", "snr_db": 10},
+    {"id": "noisy_cafe_uk", "type": "mix", "speech": "en_uk_f_birmingham", "noise": "noise_cafe", "snr_db": 8},
+    {"id": "noisy_traffic_telugu", "type": "mix", "speech": "in_en_telugu_m_guntur", "noise": "noise_traffic", "snr_db": 10},
+    {"id": "lowvol_us_miami", "type": "attenuate", "speech": "en_us_f_miami", "gain_db": -18},
+    {"id": "lowvol_tamil_chennai", "type": "attenuate", "speech": "in_en_tamil_m_chennai", "gain_db": -18},
+    {"id": "interrupt_us_pittsburgh_tamil", "type": "overlap", "primary": "en_us_m_pittsburgh", "secondary": "in_en_tamil_m_chennai", "offset_s": 2.5},
+    {"id": "interrupt_marathi_uk", "type": "overlap", "primary": "in_en_marathi_f_mumbai", "secondary": "en_uk_f_birmingham", "offset_s": 3.0}
+  ]
+}

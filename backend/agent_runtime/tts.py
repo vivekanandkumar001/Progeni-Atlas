@@ -20,8 +20,13 @@ import asyncio
 import base64
 import hashlib
 import io
+import os
+import queue
 import shutil
+import subprocess
 import sys
+import threading
+import time
 import wave
 from array import array
 from collections import OrderedDict
@@ -36,6 +41,296 @@ from core.redaction import redact_secrets
 
 TARGET_RATE = 16_000
 FRAME_BYTES = 640  # 20 ms
+
+# Sentinel for "no PCM yet but the stream may continue" across the ffmpeg
+# reader thread boundary (queue.Empty cannot be returned from a thread call).
+_IDLE = object()
+
+try:
+    import miniaudio as _miniaudio  # type: ignore
+except ImportError:
+    _miniaudio = None
+
+
+def _strip_mp3_metadata(data: bytes) -> bytes:
+    """Strip leading ID3v2 header so continuous MP3 piping stays frame-aligned."""
+    if len(data) >= 10 and data[:3] == b"ID3":
+        size = (
+            ((data[6] & 0x7F) << 21)
+            | ((data[7] & 0x7F) << 14)
+            | ((data[8] & 0x7F) << 7)
+            | (data[9] & 0x7F)
+        )
+        offset = 10 + size
+        if 0 < offset < len(data):
+            return data[offset:]
+    return data
+
+
+def _decode_mp3_miniaudio(mp3_bytes: bytes) -> bytes | None:
+    """In-process C MP3 decode via miniaudio (zero OS subprocesses)."""
+    if _miniaudio is None or not mp3_bytes:
+        return None
+    decoded = _miniaudio.decode(
+        mp3_bytes,
+        output_format=_miniaudio.SampleFormat.SIGNED16,
+        nchannels=1,
+        sample_rate=TARGET_RATE,
+    )
+    return bytes(decoded.samples)
+
+
+class PersistentFFmpegDecoder:
+    """Long-lived ffmpeg MP3->PCM16 worker reused across utterances (no per-chunk spawn)."""
+
+    def __init__(self, ffmpeg_bin: str | None = None) -> None:
+        self._ffmpeg_bin = ffmpeg_bin or shutil.which("ffmpeg")
+        self._lock = threading.Lock()
+        self._proc: subprocess.Popen | None = None
+        self._out_q: queue.Queue[bytes | None] = queue.Queue()
+        self._reader_thread: threading.Thread | None = None
+        self._silent_trailer: bytes | None = None
+        self.spawn_count = 0
+
+    def _build_silent_trailer(self) -> bytes:
+        if self._silent_trailer is not None:
+            return self._silent_trailer
+        if not self._ffmpeg_bin:
+            return b""
+        res = subprocess.run(
+            [
+                self._ffmpeg_bin,
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-f",
+                "s16le",
+                "-ar",
+                "24000",
+                "-ac",
+                "1",
+                "-i",
+                "pipe:0",
+                "-f",
+                "mp3",
+                "-write_xing",
+                "0",
+                "-id3v2_version",
+                "0",
+                "-b:a",
+                "48k",
+                "pipe:1",
+            ],
+            input=b"\x00" * 4800,
+            capture_output=True,
+            timeout=5,
+        )
+        self._silent_trailer = res.stdout or b""
+        return self._silent_trailer
+
+    def _ensure_proc(self) -> subprocess.Popen:
+        if self._proc is not None and self._proc.poll() is None:
+            return self._proc
+        if not self._ffmpeg_bin:
+            raise TTSUnavailable("ffmpeg is not installed")
+        self._out_q = queue.Queue()
+        self._proc = subprocess.Popen(
+            [
+                self._ffmpeg_bin,
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-probesize",
+                "128",
+                "-analyzeduration",
+                "0",
+                "-fflags",
+                "+nobuffer+flush_packets",
+                "-f",
+                "mp3",
+                "-i",
+                "pipe:0",
+                "-flush_packets",
+                "1",
+                "-f",
+                "s16le",
+                "-ac",
+                "1",
+                "-ar",
+                str(TARGET_RATE),
+                "pipe:1",
+            ],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+        )
+        self.spawn_count += 1
+        stdout_fd = self._proc.stdout.fileno()
+        out_q = self._out_q
+
+        def _reader() -> None:
+            try:
+                while True:
+                    chunk = os.read(stdout_fd, 4096)
+                    if not chunk:
+                        break
+                    out_q.put(chunk)
+            except OSError:
+                pass
+            finally:
+                out_q.put(None)
+
+        self._reader_thread = threading.Thread(
+            target=_reader, name="tts-ffmpeg-decoder", daemon=True
+        )
+        self._reader_thread.start()
+        return self._proc
+
+    def decode(self, mp3_bytes: bytes, *, idle_timeout: float = 0.08) -> bytes:
+        """Decode one MP3 buffer on the persistent ffmpeg worker without respawning."""
+        if not mp3_bytes:
+            return b""
+        clean = _strip_mp3_metadata(mp3_bytes)
+        trailer = self._build_silent_trailer()
+        with self._lock:
+            # Drain any leftover trailing bytes before writing the next utterance.
+            while not self._out_q.empty():
+                try:
+                    self._out_q.get_nowait()
+                except queue.Empty:
+                    break
+            proc = self._ensure_proc()
+            try:
+                assert proc.stdin is not None
+                proc.stdin.write(clean + trailer)
+                proc.stdin.flush()
+            except OSError:
+                self.close()
+                proc = self._ensure_proc()
+                assert proc.stdin is not None
+                proc.stdin.write(clean + trailer)
+                proc.stdin.flush()
+
+            buf = bytearray()
+            first_deadline = time.monotonic() + 2.0
+            while True:
+                wait = idle_timeout if buf else max(0.05, first_deadline - time.monotonic())
+                try:
+                    item = self._out_q.get(timeout=wait)
+                except queue.Empty:
+                    break
+                if item is None:
+                    self._proc = None
+                    break
+                buf.extend(item)
+            return bytes(buf)
+
+    def available(self) -> bool:
+        return bool(self._ffmpeg_bin)
+
+    def _drain_nowait(self) -> list[bytes]:
+        out: list[bytes] = []
+        while True:
+            try:
+                item = self._out_q.get_nowait()
+            except queue.Empty:
+                break
+            if item is None:
+                self._proc = None
+                break
+            out.append(item)
+        return out
+
+    def _write(self, proc: subprocess.Popen, data: bytes) -> None:
+        assert proc.stdin is not None
+        proc.stdin.write(data)
+        proc.stdin.flush()
+
+    def _read_timeout(self, timeout: float):
+        try:
+            return self._out_q.get(timeout=timeout)
+        except queue.Empty:
+            return _IDLE
+
+    async def decode_stream(self, chunks, *, cancel, echo_buffer: list[bytes] | None = None):
+        """Feed MP3 chunks as they arrive and yield PCM as ffmpeg produces it.
+
+        The persistent worker is reused; PCM is yielded incrementally instead of
+        waiting for the whole sentence. ``echo_buffer`` (optional) collects the
+        raw MP3 so the caller can fall back to a full-buffer decode if ffmpeg
+        produced nothing.
+        """
+        if not self._ffmpeg_bin:
+            return
+        await asyncio.to_thread(self._lock.acquire)
+        try:
+            self._drain_nowait()
+            proc = await asyncio.to_thread(self._ensure_proc)
+            trailer = self._build_silent_trailer()
+            first = True
+            pending = bytearray()
+            wrote = False
+            async for chunk in chunks:
+                if echo_buffer is not None and chunk:
+                    echo_buffer.append(chunk)
+                if cancel.is_set():
+                    break
+                if not chunk:
+                    continue
+                pending.extend(_strip_mp3_metadata(chunk) if first else chunk)
+                first = False
+                if len(pending) >= 1024:
+                    try:
+                        await asyncio.to_thread(self._write, proc, bytes(pending))
+                    except OSError:
+                        return
+                    pending.clear()
+                    wrote = True
+                    for item in self._drain_nowait():
+                        yield item
+            if pending:
+                try:
+                    await asyncio.to_thread(self._write, proc, bytes(pending))
+                except OSError:
+                    return
+                wrote = True
+            if not wrote:
+                return
+            # Trailer flushes ffmpeg's internal buffer; drain the tail.
+            try:
+                await asyncio.to_thread(self._write, proc, trailer)
+            except OSError:
+                return
+            first_tail = True
+            while not cancel.is_set():
+                item = await asyncio.to_thread(self._read_timeout, 1.0 if first_tail else 0.08)
+                first_tail = False
+                if item is _IDLE:
+                    break
+                if item is None:
+                    self._proc = None
+                    break
+                yield item
+        finally:
+            self._lock.release()
+
+    def close(self) -> None:
+        proc = self._proc
+        self._proc = None
+        if proc is not None:
+            try:
+                if proc.stdin:
+                    proc.stdin.close()
+            except OSError:
+                pass
+            try:
+                proc.kill()
+                proc.wait(timeout=1)
+            except Exception:
+                pass
+
+
+_PERSISTENT_DECODER = PersistentFFmpegDecoder()
 
 
 class VoicePolicyError(Exception):
@@ -84,29 +379,45 @@ def pcm_duration_ms(pcm: bytes, sample_rate: int = TARGET_RATE) -> int:
 
 
 def resample_pcm16(pcm: bytes, src_rate: int, dst_rate: int) -> bytes:
-    """Linear-interpolation resampler for PCM16 mono."""
+    """Linear-interpolation resampler for PCM16 mono (NumPy-vectorized when available)."""
     if not pcm or src_rate == dst_rate:
         return pcm
-    source = array("h")
-    source.frombytes(pcm[: len(pcm) // 2 * 2])
-    if sys.byteorder == "big":
-        source.byteswap()
-    count = len(source)
-    if count == 0:
+    aligned_len = len(pcm) // 2 * 2
+    if aligned_len == 0:
         return b""
-    out_count = max(1, int(round(count * dst_rate / src_rate)))
-    ratio = src_rate / dst_rate
-    out = array("h", [0]) * out_count
-    for i in range(out_count):
-        position = i * ratio
-        index = int(position)
-        frac = position - index
-        a = source[min(index, count - 1)]
-        b = source[min(index + 1, count - 1)]
-        out[i] = int(a + (b - a) * frac)
-    if sys.byteorder == "big":
-        out.byteswap()
-    return out.tobytes()
+    try:
+        import numpy as np
+
+        samples = np.frombuffer(pcm[:aligned_len], dtype="<i2").astype(np.float32)
+        count = samples.size
+        if count == 0:
+            return b""
+        out_count = max(1, int(round(count * dst_rate / src_rate)))
+        x_old = np.arange(count, dtype=np.float32)
+        x_new = np.arange(out_count, dtype=np.float32) * (src_rate / dst_rate)
+        resampled = np.interp(x_new, x_old, samples)
+        return np.clip(np.rint(resampled), -32768, 32767).astype("<i2").tobytes()
+    except ImportError:
+        source = array("h")
+        source.frombytes(pcm[:aligned_len])
+        if sys.byteorder == "big":
+            source.byteswap()
+        count = len(source)
+        if count == 0:
+            return b""
+        out_count = max(1, int(round(count * dst_rate / src_rate)))
+        ratio = src_rate / dst_rate
+        out = array("h", [0]) * out_count
+        for i in range(out_count):
+            position = i * ratio
+            index = int(position)
+            frac = position - index
+            a = source[min(index, count - 1)]
+            b = source[min(index + 1, count - 1)]
+            out[i] = int(a + (b - a) * frac)
+        if sys.byteorder == "big":
+            out.byteswap()
+        return out.tobytes()
 
 
 def wav_to_pcm16(wav_bytes: bytes, target_rate: int = TARGET_RATE) -> bytes:
@@ -153,48 +464,50 @@ class TTSAdapter(Protocol):
 
 
 async def ffmpeg_decode_mp3(chunks: AsyncIterator[bytes], *, cancel: asyncio.Event) -> AsyncIterator[bytes]:
-    """Pipe MP3 chunks through ffmpeg and yield raw PCM16 16 kHz."""
-    ffmpeg = shutil.which("ffmpeg")
-    if not ffmpeg:
-        raise TTSUnavailable("ffmpeg is not installed")
-    process = await asyncio.create_subprocess_exec(
-        ffmpeg,
-        "-hide_banner", "-loglevel", "error",
-        "-f", "mp3", "-i", "pipe:0",
-        "-f", "s16le", "-ac", "1", "-ar", str(TARGET_RATE),
-        "pipe:1",
-        stdin=asyncio.subprocess.PIPE,
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.DEVNULL,
-    )
+    """Decode MP3 chunks incrementally as they arrive.
 
-    async def feed() -> None:
+    Streaming through the persistent ffmpeg worker means the first PCM frame is
+    playable while the rest of the sentence is still being synthesized; the old
+    path buffered the entire sentence before decoding anything.
+    """
+    decoder = _PERSISTENT_DECODER
+    buffered: list[bytes] = []
+
+    if decoder.available():
+        produced = False
+        stream = decoder.decode_stream(chunks, cancel=cancel, echo_buffer=buffered)
         try:
-            async for chunk in chunks:
-                if cancel.is_set():
-                    break
-                process.stdin.write(chunk)
-                await process.stdin.drain()
-        except Exception:
-            pass
+            async for pcm in stream:
+                if not pcm:
+                    continue
+                produced = True
+                for offset in range(0, len(pcm), FRAME_BYTES):
+                    if cancel.is_set():
+                        return
+                    yield pcm[offset:offset + FRAME_BYTES]
         finally:
-            try:
-                process.stdin.close()
-            except Exception:
-                pass
+            await stream.aclose()
+        if produced or cancel.is_set():
+            return
+        # ffmpeg produced nothing - fall through with the buffered MP3.
+    else:
+        async for chunk in chunks:
+            if cancel.is_set():
+                return
+            if chunk:
+                buffered.append(chunk)
 
-    feeder = asyncio.create_task(feed())
-    try:
-        while not cancel.is_set():
-            data = await process.stdout.read(4096)
-            if not data:
-                break
-            yield data
-    finally:
-        if cancel.is_set() and process.returncode is None:
-            process.kill()
-        await feeder
-        await process.wait()
+    mp3_bytes = b"".join(buffered)
+    if not mp3_bytes or cancel.is_set():
+        return
+
+    pcm = await asyncio.to_thread(_decode_mp3_miniaudio, mp3_bytes)
+    if pcm is None:
+        pcm = await asyncio.to_thread(decoder.decode, mp3_bytes)
+    for offset in range(0, len(pcm), FRAME_BYTES):
+        if cancel.is_set():
+            return
+        yield pcm[offset:offset + FRAME_BYTES]
 
 
 class EdgeTTSAdapter:
@@ -210,11 +523,22 @@ class EdgeTTSAdapter:
     def __init__(self, voice: str = "en-US-AvaNeural", rate: str = "-2%"):
         self._default_voice = validate_voice(voice)
         self._voice = self._default_voice
+        self._language = "en"
         self._rate = rate
+
+    @property
+    def current_voice(self) -> str:
+        return self._voice
+
+    @property
+    def current_language(self) -> str:
+        return self._language
 
     def set_language(self, language: str) -> None:
         """Pick the matching Indic voice; unknown languages keep the default."""
-        voice = self.LANGUAGE_VOICES.get(str(language or "").strip().lower())
+        clean = str(language or "").strip().lower() or "en"
+        self._language = clean
+        voice = self.LANGUAGE_VOICES.get(clean)
         self._voice = validate_voice(voice) if voice else self._default_voice
 
     async def _mp3(self, text: str, cancel: asyncio.Event) -> AsyncIterator[bytes]:
@@ -253,11 +577,22 @@ class AzureTTSAdapter:
         self._region = str(region)
         self._default_voice = validate_voice(voice)
         self._voice = self._default_voice
+        self._language = "en"
         self._client = client
         self._owns_client = client is None
 
+    @property
+    def current_voice(self) -> str:
+        return self._voice
+
+    @property
+    def current_language(self) -> str:
+        return self._language
+
     def set_language(self, language: str) -> None:
-        voice = EdgeTTSAdapter.LANGUAGE_VOICES.get(str(language or "").strip().lower())
+        clean = str(language or "").strip().lower() or "en"
+        self._language = clean
+        voice = EdgeTTSAdapter.LANGUAGE_VOICES.get(clean)
         self._voice = validate_voice(voice) if voice else self._default_voice
 
     @staticmethod
@@ -295,7 +630,9 @@ class AzureTTSAdapter:
         async for pcm in ffmpeg_decode_mp3(single(), cancel=cancel):
             yield pcm
 
-
+    async def aclose(self) -> None:
+        if self._owns_client and self._client is not None:
+            await self._client.aclose()
 class GeminiTTSAdapter:
     name = "gemini"
     URL = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent"
@@ -343,11 +680,21 @@ class OpenAITTSAdapter:
         self._voice = validate_voice(voice)
         self._model = model
         self._api_key = api_key
+        self._client = None
+
+    def _get_client(self):
+        if self._client is None:
+            from openai import OpenAI
+
+            self._client = (
+                OpenAI(api_key=self._api_key, timeout=30.0)
+                if self._api_key
+                else OpenAI(timeout=30.0)
+            )
+        return self._client
 
     async def stream(self, text: str, *, cancel: asyncio.Event) -> AsyncIterator[bytes]:
-        from openai import OpenAI
-
-        client = OpenAI(api_key=self._api_key) if self._api_key else OpenAI()
+        client = self._get_client()
 
         def synthesize() -> bytes:
             response = client.audio.speech.create(
@@ -364,13 +711,148 @@ class OpenAITTSAdapter:
             yield pcm
 
 
-class CachedTTSAdapter:
-    """Bounded LRU cache of fully synthesized utterances (PCM16).
+_TTS_CACHE_TTL_SECONDS = 7 * 24 * 3600
+_TTS_REDIS_FAIL_COOLDOWN_SEC = 60.0
+_tts_redis_state: dict = {"client": None, "resolved": False, "fail_until": 0.0}
 
-    Studio lines ("Got it", "Let's move on") repeat across every interview, so
-    a cache hit removes both the provider call and its latency. Entries and
-    bytes are capped; the oldest utterance is evicted first.
+
+def _tts_redis_client():
+    """Lazy Redis client for the shared TTS cache (None when unavailable)."""
+    state = _tts_redis_state
+    if os.environ.get("TESTING"):
+        return None
+    if time.monotonic() < float(state.get("fail_until") or 0.0):
+        return None
+    if state.get("resolved"):
+        return state.get("client")
+    state["resolved"] = True
+    uri = (os.environ.get("REDIS_URL") or os.environ.get("RATE_LIMIT_STORAGE_URI") or "").strip()
+    if not uri.startswith(("redis://", "rediss://", "valkey://", "valkeys://")):
+        return None
+    try:
+        import redis  # lazy: only when a Redis URL is configured
+
+        state["client"] = redis.Redis.from_url(
+            uri, socket_connect_timeout=0.5, socket_timeout=0.5, protocol=2
+        )
+    except Exception:
+        state["client"] = None
+    return state.get("client")
+
+
+class SharedTTSCache:
+    """PCM16 cache keyed by (voice, language, sha1(text)) with a Redis tier.
+
+    Redis shares synthesized audio across every worker/process
+    (``tts_cache:*``, 7-day TTL); the in-process LRU is the fast first tier and
+    the fallback when Redis is unavailable.
     """
+
+    KEY_PREFIX = "tts_cache"
+
+    def __init__(self, *, max_entries: int = 256, max_bytes: int = 200 * 1024 * 1024) -> None:
+        self._max_entries = max(1, int(max_entries))
+        self._max_bytes = max(FRAME_BYTES, int(max_bytes))
+        self._cache: OrderedDict[str, bytes] = OrderedDict()
+        self._bytes = 0
+        self._lock = asyncio.Lock()
+        self.hits = 0
+        self.misses = 0
+        # Keys this worker already missed in Redis (short TTL): skips pointless
+        # GETs for text that is not shared anyway.
+        self._redis_negative: dict[str, float] = {}
+        self._redis_tasks: set = set()
+        self._redis_negative_ttl = 60.0
+        self._redis_negative_max = 512
+
+    @staticmethod
+    def build_key(text: str, *, voice: str = "", language: str = "") -> str:
+        text_sha1 = hashlib.sha1(str(text).encode("utf-8")).hexdigest()
+        return (
+            f"{SharedTTSCache.KEY_PREFIX}:{str(voice or '').strip()}:"
+            f"{str(language or '').strip().lower()}:{text_sha1}"
+        )
+
+    def _remember_locked(self, key: str, pcm: bytes) -> None:
+        previous = self._cache.pop(key, None)
+        if previous is not None:
+            self._bytes -= len(previous)
+        while self._cache and (
+            len(self._cache) >= self._max_entries
+            or self._bytes + len(pcm) > self._max_bytes
+        ):
+            _, evicted = self._cache.popitem(last=False)
+            self._bytes -= len(evicted)
+        self._cache[key] = pcm
+        self._bytes += len(pcm)
+
+    async def _redis_get(self, key: str) -> bytes | None:
+        client = _tts_redis_client()
+        if client is None:
+            return None
+        try:
+            raw = await asyncio.to_thread(client.get, key)
+        except Exception:
+            _tts_redis_state["fail_until"] = time.monotonic() + _TTS_REDIS_FAIL_COOLDOWN_SEC
+            return None
+        if isinstance(raw, str):
+            raw = raw.encode("latin-1")
+        return raw or None
+
+    async def _redis_set(self, key: str, pcm: bytes) -> None:
+        client = _tts_redis_client()
+        if client is None:
+            return
+        try:
+            await asyncio.to_thread(client.setex, key, _TTS_CACHE_TTL_SECONDS, pcm)
+        except Exception:
+            _tts_redis_state["fail_until"] = time.monotonic() + _TTS_REDIS_FAIL_COOLDOWN_SEC
+
+    async def get(self, key: str) -> bytes | None:
+        async with self._lock:
+            item = self._cache.get(key)
+            if item is not None:
+                self._cache.move_to_end(key)
+                self.hits += 1
+                return item
+
+        now = time.monotonic()
+        missed_at = self._redis_negative.get(key)
+        if missed_at is not None and now - missed_at < self._redis_negative_ttl:
+            shared = None
+        else:
+            self._redis_negative.pop(key, None)
+            shared = await self._redis_get(key)
+        if shared:
+            async with self._lock:
+                self._remember_locked(key, shared)
+                self.hits += 1
+            return shared
+        if shared is None and _tts_redis_client() is not None:
+            if len(self._redis_negative) >= self._redis_negative_max:
+                self._redis_negative.pop(next(iter(self._redis_negative)), None)
+            self._redis_negative[key] = now
+
+        async with self._lock:
+            self.misses += 1
+        return None
+
+    async def put(self, key: str, pcm: bytes) -> None:
+        if not pcm or len(pcm) > self._max_bytes:
+            return
+        async with self._lock:
+            self._remember_locked(key, pcm)
+        self._redis_negative.pop(key, None)
+        if _tts_redis_client() is None:
+            return
+        # Fire-and-forget: a slow Redis must never delay the spoken reply.
+        task = asyncio.create_task(self._redis_set(key, pcm))
+        self._redis_tasks.add(task)
+        task.add_done_callback(self._redis_tasks.discard)
+
+
+class CachedTTSAdapter:
+    """LRU cache wrapper around a TTSAdapter, optionally sharing a process-wide SharedTTSCache."""
 
     def __init__(
         self,
@@ -378,41 +860,44 @@ class CachedTTSAdapter:
         *,
         max_entries: int = 256,
         max_bytes: int = 200 * 1024 * 1024,
+        cache_store: SharedTTSCache | None = None,
     ) -> None:
         self._inner = inner
         self.name = f"cache:{getattr(inner, 'name', 'tts')}"
-        self._max_entries = max(1, int(max_entries))
-        self._max_bytes = max(FRAME_BYTES, int(max_bytes))
-        self._cache: OrderedDict[str, bytes] = OrderedDict()
-        self._bytes = 0
-        self._lock = asyncio.Lock()
+        self._store = cache_store or SharedTTSCache(max_entries=max_entries, max_bytes=max_bytes)
+        self._language = str(getattr(inner, "current_language", "") or "en").lower()
         self._last_provider: str | None = None
-        self.hits = 0
-        self.misses = 0
+
+    @property
+    def hits(self) -> int:
+        return self._store.hits
+
+    @property
+    def misses(self) -> int:
+        return self._store.misses
 
     @property
     def last_provider(self) -> str | None:
         """Provider that actually synthesized the last utterance (None on a cache hit)."""
         return self._last_provider
 
-    @staticmethod
-    def _key(text: str) -> str:
-        return hashlib.sha1(text.encode("utf-8")).hexdigest()
+    def _voice_language(self) -> tuple[str, str]:
+        voice = str(getattr(self._inner, "current_voice", "") or getattr(self._inner, "_voice", "") or "").strip()
+        language = str(getattr(self._inner, "current_language", "") or self._language or "en").strip().lower()
+        return voice, language
+
+    def _key(self, text: str) -> str:
+        voice, language = self._voice_language()
+        return SharedTTSCache.build_key(text, voice=voice, language=language)
 
     async def _get(self, key: str) -> bytes | None:
-        async with self._lock:
-            item = self._cache.get(key)
-            if item is None:
-                self.misses += 1
-                return None
-            self._cache.move_to_end(key)
-            self.hits += 1
-            return item
+        return await self._store.get(key)
 
     def set_language(self, language: str) -> None:
+        self._language = str(language or "").strip().lower() or "en"
         setter = getattr(self._inner, "set_language", None)
         if callable(setter):
-            setter(language)
+            setter(self._language)
 
     def prefer_free(self) -> None:
         setter = getattr(self._inner, "prefer_free", None)
@@ -420,20 +905,7 @@ class CachedTTSAdapter:
             setter()
 
     async def _put(self, key: str, pcm: bytes) -> None:
-        if not pcm or len(pcm) > self._max_bytes:
-            return
-        async with self._lock:
-            previous = self._cache.pop(key, None)
-            if previous is not None:
-                self._bytes -= len(previous)
-            while self._cache and (
-                len(self._cache) >= self._max_entries
-                or self._bytes + len(pcm) > self._max_bytes
-            ):
-                _, evicted = self._cache.popitem(last=False)
-                self._bytes -= len(evicted)
-            self._cache[key] = pcm
-            self._bytes += len(pcm)
+        await self._store.put(key, pcm)
 
     async def stream(self, text: str, *, cancel: asyncio.Event) -> AsyncIterator[bytes]:
         self._last_provider = None
@@ -452,6 +924,13 @@ class CachedTTSAdapter:
         self._last_provider = getattr(self._inner, "last_provider", None)
         await self._put(key, b"".join(chunks))
 
+    async def aclose(self) -> None:
+        closer = getattr(self._inner, "aclose", None)
+        if callable(closer):
+            res = closer()
+            if hasattr(res, "__await__"):
+                await res
+
 
 class FallbackTTSAdapter:
     """Try providers in order; a breaker per provider skips known-bad ones."""
@@ -465,17 +944,41 @@ class FallbackTTSAdapter:
         self._breakers = breakers or [CircuitBreaker(f"tts:{a.name}") for a in adapters]
         self.last_provider: str | None = None
         self._free_only = False
+        self._language = "en"
+
+    @property
+    def current_voice(self) -> str:
+        for adapter in self._adapters:
+            if self._free_only and "edge" not in str(adapter.name).lower():
+                continue
+            return str(getattr(adapter, "current_voice", "") or getattr(adapter, "_voice", "") or "")
+        return ""
+
+    @property
+    def current_language(self) -> str:
+        return self._language
 
     def prefer_free(self) -> None:
         """Budget exhausted: drop paid tiers when a free Edge tier exists."""
         if any("edge" in str(a.name).lower() for a in self._adapters):
             self._free_only = True
 
+    def set_session_tier(self, tier: str) -> None:
+        """₹5 'standard' tier is margin-locked: never try paid TTS providers.
+
+        This guarantee keeps variable cost under ₹1.00/interview: Edge TTS is
+        free, so a standard-tier session can never fall back to Azure/OpenAI/
+        Gemini TTS and silently spend rupees per character.
+        """
+        if str(tier or "").strip().lower() == "standard":
+            self.prefer_free()
+
     def set_language(self, language: str) -> None:
+        self._language = str(language or "").strip().lower() or "en"
         for adapter in self._adapters:
             setter = getattr(adapter, "set_language", None)
             if callable(setter):
-                setter(language)
+                setter(self._language)
 
     async def stream(self, text: str, *, cancel: asyncio.Event) -> AsyncIterator[bytes]:
         errors: list[str] = []
@@ -510,3 +1013,11 @@ class FallbackTTSAdapter:
                 errors.append(f"{adapter.name}: {redact_secrets(str(exc))}")
                 continue
         raise TTSUnavailable("; ".join(errors) or "no TTS provider available")
+
+    async def aclose(self) -> None:
+        for adapter in self._adapters:
+            closer = getattr(adapter, "aclose", None)
+            if callable(closer):
+                res = closer()
+                if hasattr(res, "__await__"):
+                    await res

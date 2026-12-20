@@ -24,7 +24,7 @@ from core.security import (
 from core.context import get_current_candidate, get_current_recruiter
 from core.wallet import (
     display_whole_credits, get_demo_quota, get_wallet_rate,
-    inr_from_credits, get_user_wallet_balance,
+    inr_from_credits, get_user_wallet_balance, credits_from_billing_account,
     normalize_ledger_transaction_for_display,
 )
 
@@ -42,7 +42,7 @@ def get_billing_wallet():
         user_id = str(user.get("id") or user.get("_id"))
         name = user.get("full_name") or user.get("name") or "User"
         role = (user.get("role", "candidate") or "candidate").upper()
-        acc_type = "RECRUITER" if role in ("RECRUITER", "EMPLOYER", "ADMIN") else "CANDIDATE"
+        acc_type = "RECRUITER" if role in ("RECRUITER", "EMPLOYER", "ADMIN", "ORG_ADMIN", "HR") else "CANDIDATE"
         org_id = user.get("org_id") or user.get("orgId")
         
         db = get_mongo_db()
@@ -63,11 +63,11 @@ def get_billing_wallet():
                 # (core.wallet.grant_signup_free_credits). Wallets always start at 0 here.
                 init_credits = 0.0
 
-                # If org has a billing account with balance, inherit that
+                # If org has a billing account with balance, inherit that (1 Credit = ₹1 INR)
                 if org_id:
                     org_acc = db.billing_accounts.find_one({"$or": [{"orgId": str(org_id)}, {"org_id": str(org_id)}, {"id": f"acc-{org_id}"}]})
                     if org_acc:
-                        init_credits = max(0.0, float(org_acc.get("availableBalanceUsd") if org_acc.get("availableBalanceUsd") is not None else (float(org_acc.get("available_balance_nanousd", 0)) / 1_000_000_000.0)))
+                        init_credits = credits_from_billing_account(org_acc)
 
                 wallet_doc = {
                     "id": "wallet-" + (user_id[:8] if user_id else "user"),
@@ -95,7 +95,7 @@ def get_billing_wallet():
                 # Sync balance from org billing account if wallet is currently 0
                 org_acc = db.billing_accounts.find_one({"$or": [{"orgId": str(org_id)}, {"org_id": str(org_id)}, {"id": f"acc-{org_id}"}]})
                 if org_acc:
-                    org_bal = max(0.0, float(org_acc.get("availableBalanceUsd") if org_acc.get("availableBalanceUsd") is not None else (float(org_acc.get("available_balance_nanousd", 0)) / 1_000_000_000.0)))
+                    org_bal = credits_from_billing_account(org_acc)
                     if org_bal > 0:
                         db.wallets.update_one({"_id": wallet_doc["_id"]}, {"$set": {"availableCredits": org_bal, "paidCredits": org_bal, "isLowBalance": False}})
                         wallet_doc["availableCredits"] = org_bal
@@ -204,44 +204,8 @@ def get_billing_wallet_transactions():
 
                 enriched_txs.append(normalized)
 
-            # Update wallet document with consistent balances (guaranteed >= 0.0).
-            # Compare-then-write: a steady-state GET costs one cheap find_one
-            # and ZERO writes — the old code issued an unconditional update_one
-            # (with upsert) on every page load.
+            # Compute authoritative ledger totals without mutating db.wallets on GET.
             final_available = max(0.0, round(running_balance, 2))
-            final_debited = round(total_debited, 2)
-            now_iso = datetime.now(timezone.utc).isoformat()
-            try:
-                existing_wallet = db.wallets.find_one(
-                    {"userId": user_id},
-                    {"_id": 1, "availableCredits": 1, "consumedCredits": 1},
-                )
-                if existing_wallet is None:
-                    db.wallets.insert_one({
-                        "userId": user_id,
-                        "availableCredits": final_available,
-                        "consumedCredits": final_debited,
-                        "created_at": now_iso,
-                        "updated_at": now_iso,
-                    })
-                else:
-                    drifted = (
-                        abs(float(existing_wallet.get("availableCredits") or 0.0) - final_available) > 0.005
-                        or abs(float(existing_wallet.get("consumedCredits") or 0.0) - final_debited) > 0.005
-                    )
-                    if drifted:
-                        db.wallets.update_one(
-                            {"_id": existing_wallet["_id"]},
-                            {"$set": {
-                                "availableCredits": final_available,
-                                "consumedCredits": final_debited,
-                                "updated_at": now_iso,
-                            }},
-                        )
-            except Exception as wallet_sync_err:
-                # Ledger response must not fail just because the denormalized
-                # wallet copy could not be refreshed.
-                logger.warning("[billing] wallet sync skipped: %s", wallet_sync_err)
 
             # Sort descending for display (newest transaction first)
             enriched_txs.sort(key=lambda x: str(x.get("createdAt", "")), reverse=True)
@@ -541,7 +505,8 @@ def _complete_paid_order(db, order_rec, payment_ref, reason_title, extra_fields=
     tx_prefix = "tx-rzp" if is_razorpay else "tx-upi"
     tx_title = "Money Added via Razorpay" if is_razorpay else "Money Added via Progeni Atlas UPI"
 
-    tx_id = f"{tx_prefix}-{payment_ref[-12:]}" if len(payment_ref) >= 12 else f"{tx_prefix}-{uuid.uuid4().hex[:10]}"
+    tx_digest = hashlib.sha256(f"{order_id}:{payment_ref}".encode("utf-8")).hexdigest()[:16]
+    tx_id = f"{tx_prefix}-{tx_digest}"
     db.wallet_transactions.update_one(
         {"id": tx_id},
         {"$set": {
@@ -715,7 +680,13 @@ def check_order_status():
         db = get_mongo_db()
         order_rec = None
         if db is not None:
-            order_rec = db.billing_orders.find_one({"$or": [{"order_id": order_id}, {"client_order_id": order_id}]})
+            order_rec = db.billing_orders.find_one({
+            "$or": [
+                {"order_id": order_id},
+                {"client_order_id": order_id},
+                {"razorpay_order_id": order_id},
+            ]
+        })
 
         if not order_rec:
             return jsonify({"success": False, "error": "Order not found"}), 404
@@ -790,7 +761,13 @@ def submit_wallet_utr():
             return jsonify({"success": False, "error": "Database not reachable"}), 500
 
         # Validate that order exists and belongs authoritatively to this user
-        order_rec = db.billing_orders.find_one({"$or": [{"order_id": order_id}, {"client_order_id": order_id}]})
+        order_rec = db.billing_orders.find_one({
+            "$or": [
+                {"order_id": order_id},
+                {"client_order_id": order_id},
+                {"razorpay_order_id": order_id},
+            ]
+        })
         if not order_rec:
             return jsonify({"success": False, "error": "Order not found"}), 404
 
@@ -980,7 +957,13 @@ def verify_wallet_payment():
         if db is None:
             return jsonify({"success": False, "error": "Database unavailable"}), 503
 
-        order_rec = db.billing_orders.find_one({"$or": [{"order_id": order_id}, {"client_order_id": order_id}]})
+        order_rec = db.billing_orders.find_one({
+            "$or": [
+                {"order_id": order_id},
+                {"client_order_id": order_id},
+                {"razorpay_order_id": order_id},
+            ]
+        })
         if not order_rec:
             return jsonify({"success": False, "error": "Order not found"}), 404
 
@@ -1002,15 +985,26 @@ def verify_wallet_payment():
         is_gw_paid = False
         verified_provider = None
 
-        # 1. Official Razorpay Signature Verification
+        # 1. Official Razorpay Signature Verification (order_id bound strictly to stored razorpay_order_id)
         rzp_secret = os.environ.get("RAZORPAY_KEY_SECRET", "").strip()
-        if rzp_order_id and rzp_payment_id and rzp_signature and rzp_secret:
+        expected_rzp_order_id = str(order_rec.get("razorpay_order_id") or "").strip()
+        if rzp_order_id or rzp_signature:
+            if not (
+                rzp_order_id
+                and rzp_payment_id
+                and rzp_signature
+                and rzp_secret
+                and expected_rzp_order_id
+                and hmac.compare_digest(expected_rzp_order_id, rzp_order_id)
+            ):
+                return jsonify({"success": False, "error": "Razorpay order mismatch or incomplete signature payload."}), 400
             msg = f"{rzp_order_id}|{rzp_payment_id}".encode("utf-8")
             expected_sig = hmac.new(rzp_secret.encode("utf-8"), msg, hashlib.sha256).hexdigest()
-            if hmac.compare_digest(expected_sig, rzp_signature):
-                is_gw_paid = True
-                verified_provider = "razorpay"
-                utr = rzp_payment_id
+            if not hmac.compare_digest(expected_sig, rzp_signature):
+                return jsonify({"success": False, "error": "Invalid Razorpay payment signature."}), 400
+            is_gw_paid = True
+            verified_provider = "razorpay"
+            utr = rzp_payment_id
 
         # 2. Mayank UPI Gateway API Verification (if not already verified via Razorpay)
         if not is_gw_paid and MAYANK_UPI_GATEWAY_URL and MAYANK_UPI_KEY:

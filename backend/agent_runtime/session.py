@@ -1,11 +1,13 @@
 """Per-session agent object and inbound sequence window.
 
-Phase 2 is transport-only: the agent echoes accepted candidate audio back as
-agent audio and records durable state events. STT/LLM/TTS adapters plug into
-``InterviewAgent.handle_audio_in`` in Phase 3 without changing the protocol.
+``InterviewAgent`` owns one live interview socket: it authenticates and
+sequences inbound audio, records durable state events, and - when the voice
+loop is enabled - delegates audio to ``VoiceLoop`` (VAD -> STT -> LLM -> tools
+-> TTS). Without the loop it runs in echo-only transport mode.
 """
 from __future__ import annotations
 
+import asyncio
 from collections import deque
 from typing import Any
 
@@ -13,6 +15,11 @@ from agent_runtime import protocol as proto
 from agent_runtime.event_log import EventLog
 from agent_runtime.proctoring import ProctoringAction, ProctoringBus, ProctoringEvent
 from agent_runtime.voice_loop import VoiceLoop
+from core.experience import (
+    CapabilityStatus,
+    ExperienceGate,
+    capability_for_proctoring_event,
+)
 
 
 class SeqWindow:
@@ -99,8 +106,11 @@ class InterviewAgent:
         self._voice_loop = voice_loop
         self._outbox: list[bytes | dict] = []
         self.proctoring = ProctoringBus()
+        # One gate for the whole interviewer: voice, media, proctoring, sandbox.
+        self.experience = ExperienceGate(session_id)
         if voice_loop is not None:
             voice_loop.set_emit(self._voice_emit)
+            voice_loop.set_capability_reporter(self._on_capability)
 
     # ------------------------------------------------------------------ #
     # Lifecycle
@@ -146,33 +156,93 @@ class InterviewAgent:
         if self._voice_loop is not None and isinstance(memory, dict):
             self._voice_loop.restore_memory(memory)
 
+    def _persist_voice_emit(self, metrics: dict | None, memory: dict | None) -> None:
+        if metrics is not None:
+            self.event_log.append(
+                self.session_id,
+                "turn_metrics",
+                metrics,
+                turn_id=self.turn_index,
+            )
+        if memory is not None:
+            self.event_log.checkpoint(
+                self.session_id,
+                memory=memory,
+                state=self.state,
+                turn_index=self.turn_index,
+            )
+
+    async def on_connect_async(
+        self, *, last_ack_seq: int = 0, resumed: bool = False
+    ) -> proto.HelloAck:
+        self.connected = True
+        if resumed:
+            self.utterance_id += 1
+            self.last_playback_ack = max(self.last_playback_ack, int(last_ack_seq))
+            await asyncio.to_thread(
+                self.event_log.append,
+                self.session_id,
+                "session_resumed",
+                {"last_ack_seq": int(last_ack_seq)},
+                turn_id=self.turn_index,
+            )
+        else:
+            await asyncio.to_thread(
+                self.event_log.append,
+                self.session_id,
+                "session_connected",
+                {},
+                turn_id=self.turn_index,
+            )
+        await asyncio.to_thread(
+            self.event_log.checkpoint,
+            self.session_id,
+            state=self.state,
+            turn_index=self.turn_index,
+        )
+        return proto.HelloAck(
+            session_id=self.session_id,
+            server_time_ms=proto.now_ms(),
+            state=self.state,
+            resumed=resumed,
+        )
+
     async def on_disconnect_async(self) -> None:
-        """Disconnect path that also tears down in-flight voice work."""
+        """Disconnect path that also tears down in-flight voice work off the event loop."""
+        memory_snap = None
         if self._voice_loop is not None:
+            memory_snap = self._voice_loop.memory_snapshot()
             await self._voice_loop.aclose()
-        self.on_disconnect()
+        self.connected = False
+        await asyncio.to_thread(
+            self.event_log.append,
+            self.session_id,
+            "session_disconnected",
+            {},
+            turn_id=self.turn_index,
+        )
+        await asyncio.to_thread(
+            self.event_log.checkpoint,
+            self.session_id,
+            memory=memory_snap,
+            state=self.state,
+            turn_index=self.turn_index,
+            last_client_seq=self.window.ack,
+            last_ack_seq=self.last_playback_ack,
+        )
 
     # ------------------------------------------------------------------ #
     # Voice loop
     # ------------------------------------------------------------------ #
     def _voice_emit(self, event: dict) -> None:
         if event.get("type") == "turn_complete":
-            # Durable per-turn latency/cost record: the report script
-            # aggregates these into p50/p95 without touching live audio state.
-            self.event_log.append(
-                self.session_id,
-                "turn_metrics",
-                event.get("metrics") or {},
-                turn_id=self.turn_index,
-            )
-            if self._voice_loop is not None:
-                # Memory snapshot so a different pod can resume this interview.
-                self.event_log.checkpoint(
-                    self.session_id,
-                    memory=self._voice_loop.memory_snapshot(),
-                    state=self.state,
-                    turn_index=self.turn_index,
-                )
+            metrics = event.get("metrics") or {}
+            memory = self._voice_loop.memory_snapshot() if self._voice_loop is not None else None
+            try:
+                loop = asyncio.get_running_loop()
+                loop.create_task(asyncio.to_thread(self._persist_voice_emit, metrics, memory))
+            except RuntimeError:
+                self._persist_voice_emit(metrics, memory)
         if event.get("type") == "audio_out":
             pcm = event.get("pcm") or b""
             if not pcm:
@@ -192,6 +262,50 @@ class InterviewAgent:
         items = list(self._outbox)
         self._outbox.clear()
         return items
+
+    # ------------------------------------------------------------------ #
+    # Unified experience gate
+    # ------------------------------------------------------------------ #
+    @staticmethod
+    def _experience_event(snapshot: dict) -> dict:
+        return {"type": "experience_gate", "experience": snapshot}
+
+    def _persist_experience(
+        self, capability: str, status: str, reason: str, source: str
+    ) -> None:
+        self.event_log.append(
+            self.session_id,
+            "experience_capability",
+            {
+                "capability": capability,
+                "status": status,
+                "reason": reason,
+                "source": source,
+                "ts_ms": proto.now_ms(),
+            },
+            turn_id=self.turn_index,
+        )
+
+    def _dispatch_persist(
+        self, capability: str, status: str, reason: str, source: str
+    ) -> None:
+        try:
+            loop = asyncio.get_running_loop()
+            loop.create_task(
+                asyncio.to_thread(
+                    self._persist_experience, capability, status, reason, source
+                )
+            )
+        except RuntimeError:
+            self._persist_experience(capability, status, reason, source)
+
+    def _on_capability(self, capability: str, status: str, reason: str = "") -> None:
+        """Voice-loop health report -> gate snapshot -> client + durable log."""
+        snapshot = self.experience.report(
+            capability, status, reason, source="voice_loop"
+        )
+        self._outbox.append(self._experience_event(snapshot))
+        self._dispatch_persist(capability, status, reason, "voice_loop")
 
     async def start_turn(self, question_id: str, question: str, context: dict | None = None) -> list[bytes | dict]:
         if self._voice_loop is None:
@@ -218,18 +332,37 @@ class InterviewAgent:
             and self._voice_loop.turn.state.value not in ("IDLE", "LISTENING")
         )
         decision = self.proctoring.publish(event, turn_active=turn_active)
-        if self._voice_loop is not None and decision.action is not ProctoringAction.IGNORE:
-            if decision.action is ProctoringAction.PAUSE_TURN:
-                self._voice_loop.interrupt()
-            if decision.spoken_line:
-                self._voice_loop.announce(decision.spoken_line)
-        return [{
+        events: list[bytes | dict] = [{
             "type": "proctoring_decision",
             "event_type": event.event_type,
             "action": decision.action.value,
             "reason": decision.reason,
             "counts": self.proctoring.snapshot(),
         }]
+        mapped = capability_for_proctoring_event(event.event_type)
+        if mapped is not None:
+            capability, status, reason = mapped
+            # A policy that pauses the turn means the interviewer cannot see
+            # or hear the candidate: that is a critical failure, not a counter.
+            if decision.action is ProctoringAction.PAUSE_TURN and status != CapabilityStatus.FAILED:
+                status = CapabilityStatus.FAILED
+            snapshot = self.experience.report(
+                capability, status, decision.reason or reason, source="proctoring"
+            )
+            events.append(self._experience_event(snapshot))
+            await asyncio.to_thread(
+                self._persist_experience,
+                capability,
+                status,
+                decision.reason or reason,
+                "proctoring",
+            )
+        if self._voice_loop is not None and decision.action is not ProctoringAction.IGNORE:
+            if decision.action is ProctoringAction.PAUSE_TURN:
+                self._voice_loop.interrupt()
+            if decision.spoken_line:
+                self._voice_loop.announce(decision.spoken_line)
+        return events
 
     # ------------------------------------------------------------------ #
     # Media
@@ -317,4 +450,5 @@ class InterviewAgent:
             "out_seq": self.out_seq,
             "playback_ack": self.last_playback_ack,
             "inbound": self.window.snapshot(),
+            "experience": self.experience.snapshot(),
         }

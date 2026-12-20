@@ -11,10 +11,13 @@ testable without keys and can be killed with one env flip.
 from __future__ import annotations
 
 import hashlib
+import logging
 from dataclasses import dataclass
 from typing import AsyncIterator
 
 from agent_runtime.llm import LLMAdapter
+
+logger = logging.getLogger("progeni_atlas.model_router")
 
 
 @dataclass(frozen=True)
@@ -103,13 +106,51 @@ class RoutingLLM:
     async def stream(self, system: str, user: str) -> AsyncIterator[str]:
         self.last_usage = None
         model = self._pick()
-        async for chunk in model.stream(system, user):
+        produced = False
+        try:
+            async for chunk in model.stream(system, user):
+                produced = True
+                yield chunk
+            self.last_usage = getattr(model, "last_usage", None)
+            return
+        except Exception as exc:
+            # Only retry when nothing was spoken yet: replaying after partial
+            # audio would duplicate speech.
+            if produced:
+                raise
+            routine = self._models.get(self._policy.routine)
+            if routine is None or routine is model:
+                raise
+            logger.warning(
+                "Model %s failed before first token (%s); retrying on routine model",
+                getattr(model, "provider", "unknown"), exc,
+            )
+        async for chunk in routine.stream(system, user):
             yield chunk
-        self.last_usage = getattr(model, "last_usage", None)
+        self.last_usage = getattr(routine, "last_usage", None)
 
     async def complete(self, system: str, user: str) -> str:
         self.last_usage = None
         model = self._pick()
-        result = await model.complete(system, user)
+        try:
+            result = await model.complete(system, user)
+        except Exception as exc:
+            routine = self._models.get(self._policy.routine)
+            if routine is None or routine is model:
+                raise
+            logger.warning(
+                "Model %s failed (%s); retrying on routine model",
+                getattr(model, "provider", "unknown"), exc,
+            )
+            result = await routine.complete(system, user)
+            model = routine
         self.last_usage = getattr(model, "last_usage", None)
         return result
+
+    async def aclose(self) -> None:
+        for model in self._models.values():
+            closer = getattr(model, "aclose", None)
+            if callable(closer):
+                res = closer()
+                if hasattr(res, "__await__"):
+                    await res

@@ -6,7 +6,9 @@ login, logout, refresh, forgot-password, reset-password.
 """
 
 from core.http_utils import safe_log_tag
+import hashlib
 import os
+import secrets
 import uuid
 import datetime
 from datetime import datetime, timezone, timedelta
@@ -23,9 +25,64 @@ from core.security import (
     hash_otp, check_otp_hash, generate_otp_code,
     send_otp_email_smtp, _as_aware_utc, link_candidate_records_by_email,
     _decode_access_token, _authenticate_request, resolve_user, require_auth,
+    revoke_token, is_token_revoked,
     SWAMI_SECRET_KEY, JWT_ALGORITHM, OTP_TTL_SEC,
     OTP_RESEND_COOLDOWN_SEC, OTP_MAX_ATTEMPTS, OTP_RE
 )
+
+ORG_DASHBOARD_ROLES = ("recruiter", "admin", "org_admin", "hr")
+
+
+def _dashboard_for_role(role: str) -> str:
+    r = str(role or "candidate").lower().strip()
+    if r == "super_admin":
+        return "/super-admin"
+    if r in ORG_DASHBOARD_ROLES:
+        return "/recruiter/dashboard"
+    return "/candidate/dashboard"
+
+
+def _issue_refresh_token(db, user_id: str) -> str | None:
+    if db is None or not user_id:
+        return None
+    raw = secrets.token_urlsafe(32)
+    token_hash = hashlib.sha256(raw.encode("utf-8")).hexdigest()
+    now_utc = datetime.now(timezone.utc)
+    expires_at = now_utc + timedelta(days=14)
+    try:
+        db.refresh_tokens.insert_one({
+            "token_hash": token_hash,
+            "user_id": user_id,
+            "expires_at": expires_at,
+            "created_at": now_utc,
+        })
+        return raw
+    except Exception:
+        return None
+
+
+def _encode_access_jwt(user_id: str, email: str, role: str, org_id: str | None, token_version: int = 1) -> str:
+    exp_timestamp = int(datetime.now(timezone.utc).timestamp()) + 7 * 24 * 3600
+    payload = {
+        "sub": user_id,
+        "email": email,
+        "role": role,
+        "type": "access",
+        "jti": str(uuid.uuid4()),
+        "exp": exp_timestamp,
+        "ver": max(1, int(token_version or 1)),
+        "org_id": str(org_id) if org_id else None,
+    }
+    token = jwt.encode(payload, SWAMI_SECRET_KEY, algorithm="HS256")
+    return token.decode("utf-8") if isinstance(token, bytes) else token
+
+
+def _set_auth_cookies(resp, access_token: str, role: str, refresh_token: str | None = None) -> None:
+    is_prod = os.environ.get("APP_ENV", "development").strip().lower() in ("production", "prod")
+    resp.set_cookie("tp_session", access_token, max_age=7*24*3600, path="/", samesite="Lax", httponly=True, secure=is_prod)
+    resp.set_cookie("tp_role", role, max_age=7*24*3600, path="/", samesite="Lax", httponly=True, secure=is_prod)
+    if refresh_token:
+        resp.set_cookie("tp_refresh", refresh_token, max_age=14*24*3600, path="/", samesite="Lax", httponly=True, secure=is_prod)
 
 auth_bp = Blueprint("auth_bp", __name__)
 
@@ -291,28 +348,15 @@ def verify_otp():
                 credits_granted = 0.0
 
         user_role = str(user_role).lower().strip()
-        target_dashboard = (
-            "/super-admin" if user_role == "super_admin"
-            else ("/recruiter/dashboard" if user_role in ("recruiter", "admin", "hr")
-            else "/candidate/dashboard")
-        )
+        target_dashboard = _dashboard_for_role(user_role)
 
         token = None
+        refresh_tok = None
         user_payload = None
         if user_doc and purpose == "REGISTRATION_VERIFY":
             user_id = str(user_doc.get("id") or user_doc["_id"])
-            exp_timestamp = int(datetime.now(timezone.utc).timestamp()) + 7 * 24 * 3600
-            jwt_payload = {
-                "sub": user_id,
-                "email": email,
-                "role": user_role,
-                "type": "access",
-                "exp": exp_timestamp,
-                "ver": 1
-            }
-            token = jwt.encode(jwt_payload, SWAMI_SECRET_KEY, algorithm="HS256")
-            if isinstance(token, bytes):
-                token = token.decode("utf-8")
+            token = _encode_access_jwt(user_id, email, user_role, user_doc.get("org_id"), user_doc.get("token_version", 1))
+            refresh_tok = _issue_refresh_token(db, user_id)
 
             user_payload = {
                 "id": user_id,
@@ -339,9 +383,7 @@ def verify_otp():
 
         resp = make_response(jsonify(resp_data), 200)
         if token:
-            is_prod = os.environ.get("APP_ENV", "development").strip().lower() in ("production", "prod")
-            resp.set_cookie("tp_session", token, max_age=7*24*3600, path="/", samesite="Lax", httponly=True, secure=is_prod)
-            resp.set_cookie("tp_role", user_role, max_age=7*24*3600, path="/", samesite="Lax", httponly=True, secure=is_prod)
+            _set_auth_cookies(resp, token, user_role, refresh_tok)
         return resp
     except Exception as e:
         traceback.print_exc()
@@ -475,29 +517,14 @@ def _mint_session_response(user, user_role=None):
         db.users.update_one({"_id": user["_id"]}, {"$set": {"last_login_at": now_utc}})
 
     role = str(user_role or user.get("role") or "candidate").lower().strip()
-    target_dashboard = (
-        "/super-admin" if role == "super_admin"
-        else ("/recruiter/dashboard" if role in ("recruiter", "admin", "hr")
-        else "/candidate/dashboard")
-    )
+    target_dashboard = _dashboard_for_role(role)
     user_id = str(user.get("id") or user["_id"])
     user_email = user.get("email", "")
     if role == "candidate":
         link_candidate_records_by_email(user_id, user_email)
 
-    exp_timestamp = int(datetime.now(timezone.utc).timestamp()) + 7 * 24 * 3600
-    jwt_payload = {
-        "sub": user_id,
-        "email": user_email,
-        "role": role,
-        "type": "access",
-        "exp": exp_timestamp,
-        "ver": 1,
-        "org_id": str(user.get("org_id")) if user.get("org_id") else None
-    }
-    token = jwt.encode(jwt_payload, SWAMI_SECRET_KEY, algorithm="HS256")
-    if isinstance(token, bytes):
-        token = token.decode("utf-8")
+    token = _encode_access_jwt(user_id, user_email, role, user.get("org_id"), user.get("token_version", 1))
+    refresh_tok = _issue_refresh_token(db, user_id)
 
     user_payload = {
         "id": user_id,
@@ -517,9 +544,7 @@ def _mint_session_response(user, user_role=None):
         "redirectUrl": target_dashboard
     }), 200)
 
-    is_prod = os.environ.get("APP_ENV", "development").strip().lower() in ("production", "prod")
-    resp.set_cookie("tp_session", token, max_age=7*24*3600, path="/", samesite="Lax", httponly=True, secure=is_prod)
-    resp.set_cookie("tp_role", role, max_age=7*24*3600, path="/", samesite="Lax", httponly=True, secure=is_prod)
+    _set_auth_cookies(resp, token, role, refresh_tok)
     return resp
 
 
@@ -615,7 +640,7 @@ def oauth_google():
             }
             db.users.insert_one(user)
             if role == "candidate":
-                grant_signup_free_credits(new_id)
+                grant_signup_free_credits(user)
         else:
             updates = {"last_login_at": datetime.now(timezone.utc), "is_email_verified": True}
             if picture and not user.get("avatar_url"):
@@ -680,14 +705,20 @@ def oauth_github():
             if emails_res.status_code == 200:
                 gh_emails = emails_res.json()
 
-        email = str(gh_user.get("email") or "").strip().lower()
-        if not email and isinstance(gh_emails, list):
+        email = ""
+        if isinstance(gh_emails, list) and gh_emails:
             for e in gh_emails:
                 if e.get("primary") and e.get("verified"):
                     email = str(e.get("email") or "").strip().lower()
                     break
-            if not email and gh_emails:
-                email = str(gh_emails[0].get("email") or "").strip().lower()
+            if not email:
+                for e in gh_emails:
+                    if e.get("verified"):
+                        email = str(e.get("email") or "").strip().lower()
+                        break
+        elif gh_user.get("email"):
+            # Fallback only when GitHub /user/emails returned nothing (e.g. narrow scope)
+            email = str(gh_user.get("email") or "").strip().lower()
 
         if not email:
             return jsonify({"error": "No verified email address found on your GitHub account."}), 400
@@ -719,7 +750,7 @@ def oauth_github():
             }
             db.users.insert_one(user)
             if role == "candidate":
-                grant_signup_free_credits(new_id)
+                grant_signup_free_credits(user)
         else:
             updates = {"last_login_at": datetime.now(timezone.utc), "is_email_verified": True}
             if avatar and not user.get("avatar_url"):
@@ -787,29 +818,14 @@ def login():
         db.users.update_one({"_id": user["_id"]}, {"$set": {"last_login_at": now_utc}})
 
         user_role = str(user.get("role") or "candidate").lower().strip()
-        target_dashboard = (
-            "/super-admin" if user_role == "super_admin"
-            else ("/recruiter/dashboard" if user_role in ("recruiter", "admin", "hr")
-            else "/candidate/dashboard")
-        )
+        target_dashboard = _dashboard_for_role(user_role)
         user_id = str(user.get("id") or user["_id"])
         user_email = user.get("email", "")
         if user_role == "candidate":
             link_candidate_records_by_email(user_id, user_email)
 
-        exp_timestamp = int(datetime.now(timezone.utc).timestamp()) + 7 * 24 * 3600
-        jwt_payload = {
-            "sub": user_id,
-            "email": user_email,
-            "role": user_role,
-            "type": "access",
-            "exp": exp_timestamp,
-            "ver": 1,
-            "org_id": str(user.get("org_id")) if user.get("org_id") else None
-        }
-        token = jwt.encode(jwt_payload, SWAMI_SECRET_KEY, algorithm="HS256")
-        if isinstance(token, bytes):
-            token = token.decode("utf-8")
+        token = _encode_access_jwt(user_id, user_email, user_role, user.get("org_id"), user.get("token_version", 1))
+        refresh_tok = _issue_refresh_token(db, user_id)
 
         user_payload = {
             "id": user_id,
@@ -830,9 +846,7 @@ def login():
         }), 200)
 
         # Set secure session cookies for SSR and authenticated requests
-        is_prod = os.environ.get("APP_ENV", "development").strip().lower() in ("production", "prod")
-        resp.set_cookie("tp_session", token, max_age=7*24*3600, path="/", samesite="Lax", httponly=True, secure=is_prod)
-        resp.set_cookie("tp_role", user_role, max_age=7*24*3600, path="/", samesite="Lax", httponly=True, secure=is_prod)
+        _set_auth_cookies(resp, token, user_role, refresh_tok)
         return resp
     except Exception as e:
         traceback.print_exc()
@@ -841,11 +855,36 @@ def login():
 
 @auth_bp.route("/api/auth/logout", methods=["POST"])
 def logout():
-    """Clear session authentication."""
+    """Revoke active session tokens and clear authentication cookies."""
+    try:
+        raw_access = request.cookies.get("tp_session") or ""
+        auth_header = request.headers.get("Authorization", "")
+        if not raw_access and auth_header.lower().startswith("bearer "):
+            raw_access = auth_header[7:].strip()
+        if raw_access:
+            try:
+                claims = jwt.decode(raw_access, SWAMI_SECRET_KEY, algorithms=[JWT_ALGORITHM, "HS256"], options={"verify_exp": False})
+                if isinstance(claims, dict) and claims.get("jti"):
+                    revoke_token(claims.get("jti"), claims.get("exp"))
+            except Exception:
+                pass
+        raw_refresh = (request.cookies.get("tp_refresh") or "").strip()
+        if raw_refresh:
+            try:
+                db = get_mongo_db()
+                if db is not None:
+                    r_hash = hashlib.sha256(raw_refresh.encode("utf-8")).hexdigest()
+                    db.refresh_tokens.delete_one({"token_hash": r_hash})
+            except Exception:
+                pass
+    except Exception:
+        pass
     resp = make_response(jsonify({"success": True, "message": "Logged out successfully"}), 200)
     resp.delete_cookie("tp_session", path="/")
     resp.delete_cookie("tp_role", path="/")
     resp.delete_cookie("tp_refresh", path="/")
+    # Support-view marker must not outlive the session (banner stuck after login).
+    resp.delete_cookie("tp_impersonation", path="/")
     return resp
 
 
@@ -884,7 +923,7 @@ def get_current_user():
             "role": role,
             "status": user.get("status", "active"),
             "isSuperAdmin": role == "super_admin",
-            "isOrgAdmin": role in ("admin", "recruiter", "hr"),
+            "isOrgAdmin": role in ORG_DASHBOARD_ROLES,
             "isEmailVerified": bool(user.get("is_email_verified", True)),
             "orgId": str(user.get("org_id")) if user.get("org_id") else None,
             "phone": user.get("phone"),
@@ -908,41 +947,65 @@ def get_current_user():
 
 @auth_bp.route("/api/auth/refresh", methods=["POST"])
 def refresh_token():
-    """Refresh session token when near expiry or requested by edge runtime."""
+    """Refresh session token via single-use tp_refresh rotation (or tightly-bounded tp_session fallback)."""
     try:
-        raw_token = request.cookies.get("tp_session") or request.cookies.get("tp_refresh")
-        auth_header = request.headers.get("Authorization", "")
-        if not raw_token and auth_header.startswith("Bearer "):
-            raw_token = auth_header[7:].strip()
+        db = get_mongo_db()
+        now_utc = datetime.now(timezone.utc)
+        now_ts = now_utc.timestamp()
 
-        if not raw_token:
-            return jsonify({"error": "No token provided to refresh."}), 401
+        user_id = None
+        email = None
+        role = "candidate"
+        old_jti = None
+        old_exp = None
 
-        try:
-            payload = jwt.decode(raw_token, SWAMI_SECRET_KEY, algorithms=["HS256"], options={"verify_exp": False})
-        except Exception:
-            return jsonify({"error": "Invalid token format."}), 401
+        raw_refresh = (request.cookies.get("tp_refresh") or "").strip()
+        if raw_refresh and db is not None:
+            r_hash = hashlib.sha256(raw_refresh.encode("utf-8")).hexdigest()
+            rec = db.refresh_tokens.find_one_and_delete({"token_hash": r_hash})
+            if not rec:
+                return jsonify({"error": "Invalid or already used refresh token."}), 401
+            if _as_aware_utc(rec.get("expires_at")) <= now_utc:
+                return jsonify({"error": "Refresh token expired. Please log in again."}), 401
+            user_id = str(rec.get("user_id") or "")
+        else:
+            raw_token = request.cookies.get("tp_session")
+            auth_header = request.headers.get("Authorization", "")
+            if not raw_token and auth_header.startswith("Bearer "):
+                raw_token = auth_header[7:].strip()
 
-        user_id = payload.get("sub")
-        email = payload.get("email")
-        role = payload.get("role", "candidate")
+            if not raw_token:
+                return jsonify({"error": "No token provided to refresh."}), 401
+
+            try:
+                payload = jwt.decode(raw_token, SWAMI_SECRET_KEY, algorithms=[JWT_ALGORITHM, "HS256"], options={"verify_exp": False})
+            except Exception:
+                return jsonify({"error": "Invalid token format."}), 401
+
+            if payload.get("type") == "refresh":
+                return jsonify({"error": "Invalid token type."}), 401
+
+            old_jti = payload.get("jti")
+            old_exp = payload.get("exp")
+            if old_jti and is_token_revoked(old_jti):
+                return jsonify({"error": "Session has been revoked. Please log in again."}), 401
+
+            if old_exp is not None:
+                try:
+                    # Tight 24-hour renewal grace past access token expiry (never 30 days)
+                    if (now_ts - float(old_exp)) > 86400:
+                        return jsonify({"error": "Session expired beyond renewal window. Please log in again."}), 401
+                except (ValueError, TypeError):
+                    return jsonify({"error": "Malformed token expiry."}), 401
+
+            user_id = payload.get("sub")
+            email = payload.get("email")
+            role = payload.get("role", "candidate")
 
         if not user_id and not email:
             return jsonify({"error": "Malformed token identity."}), 401
 
-        now_utc = datetime.now(timezone.utc)
-        now_ts = now_utc.timestamp()
-        exp = payload.get("exp")
-        # Enforce maximum refresh window: token expired more than 30 days ago cannot be refreshed
-        if exp is not None:
-            try:
-                if (now_ts - float(exp)) > (30 * 86400):
-                    return jsonify({"error": "Session expired beyond renewal window. Please log in again."}), 401
-            except (ValueError, TypeError):
-                pass
-
         # Authoritatively verify user still exists and is active in MongoDB
-        db = get_mongo_db()
         user = None
         if db is not None:
             if user_id:
@@ -956,28 +1019,18 @@ def refresh_token():
         if str(user.get("status", "")).lower() not in ("active", "1", "true"):
             return jsonify({"error": "Account is suspended."}), 403
 
+        if old_jti:
+            revoke_token(old_jti, old_exp)
+
         role = str(user.get("role") or role).lower().strip()
         user_id = str(user.get("id") or user.get("_id") or user_id)
         email = user.get("email") or email
 
-        exp_timestamp = int(now_ts) + 7 * 24 * 3600
-        new_payload = {
-            "sub": user_id,
-            "email": email,
-            "role": role,
-            "type": "access",
-            "exp": exp_timestamp,
-            "ver": 1,
-            "org_id": str(user.get("org_id")) if user.get("org_id") else None
-        }
-        new_token = jwt.encode(new_payload, SWAMI_SECRET_KEY, algorithm="HS256")
-        if isinstance(new_token, bytes):
-            new_token = new_token.decode("utf-8")
+        new_token = _encode_access_jwt(user_id, email, role, user.get("org_id"), user.get("token_version", 1))
+        new_refresh = _issue_refresh_token(db, user_id)
 
         resp = make_response(jsonify({"success": True, "token": new_token}), 200)
-        is_prod = os.environ.get("APP_ENV", "development").strip().lower() in ("production", "prod")
-        resp.set_cookie("tp_session", new_token, max_age=7*24*3600, path="/", samesite="Lax", httponly=True, secure=is_prod)
-        resp.set_cookie("tp_role", role, max_age=7*24*3600, path="/", samesite="Lax", httponly=True, secure=is_prod)
+        _set_auth_cookies(resp, new_token, role, new_refresh)
         return resp
     except Exception as e:
         return jsonify({"error": f"Token refresh failed: {str(e)}"}), 500
@@ -1092,9 +1145,13 @@ def reset_password():
         if not is_strong:
             return jsonify({"error": pass_err}), 400
 
-        # Update Password & Clean OTP
+        # Update Password & Clean OTP. Bumping token_version invalidates every
+        # access JWT minted before this reset, and refresh tokens are dropped.
         pwd_hash = hash_password(new_password)
-        db.users.update_one({"email": email}, {"$set": {"password_hash": pwd_hash, "is_email_verified": True, "updated_at": now_utc}})
+        user_doc = db.users.find_one({"email": email}) or {}
+        new_ver = int(user_doc.get("token_version") or 1) + 1
+        db.users.update_one({"email": email}, {"$set": {"password_hash": pwd_hash, "is_email_verified": True, "updated_at": now_utc, "token_version": new_ver}})
+        db.refresh_tokens.delete_many({"user_id": {"$in": [str(user_doc.get("id") or user_doc.get("_id") or ""), str(user_doc.get("_id") or "")]}})
         db.email_otps.delete_many({"email": email, "purpose": "FORGOT_PASSWORD"})
 
         return jsonify({
@@ -1103,5 +1160,113 @@ def reset_password():
             "redirectUrl": "/login"
         }), 200
     except Exception as e:
+        return jsonify({"error": "An unexpected error occurred"}), 500
+
+
+@auth_bp.route("/api/auth/team-invite/accept", methods=["POST"])
+def accept_team_invite():
+    """Accept a workspace invite (single-use emailed token).
+
+    Existing accounts must confirm their current password before joining a
+    new workspace; brand-new accounts set their own password. The invite is
+    consumed atomically, so a link can only be used once.
+    """
+    try:
+        if not _rate_allow(f"team-invite:{_client_ip(request)}", 10, 300):
+            return jsonify({"error": "Too many requests. Please try again later."}), 429
+
+        data = request.get_json(silent=True, force=True) or {}
+        token = str(data.get("token") or "").strip()
+        full_name = str(data.get("fullName") or "").strip()
+        password = data.get("password") or ""
+        current_password = data.get("currentPassword") or ""
+        if not token:
+            return jsonify({"error": "Invitation token is required."}), 400
+
+        db = get_mongo_db()
+        invite = db.organization_invites.find_one({"token": token, "status": "pending"})
+        if not invite:
+            return jsonify({"error": "This invitation is invalid or has already been used."}), 404
+
+        now_utc = datetime.now(timezone.utc)
+        expires_at = invite.get("expires_at")
+        if expires_at is not None and _as_aware_utc(expires_at) < now_utc:
+            return jsonify({"error": "This invitation has expired. Ask your workspace admin for a new one."}), 410
+
+        email = str(invite.get("email") or "").strip().lower()
+        org_id = str(invite.get("org_id") or "").strip()
+        role = str(invite.get("role") or "recruiter").strip().lower()
+        if role not in ("recruiter", "hr", "admin", "org_admin", "interviewer"):
+            role = "recruiter"
+        if not email or not org_id:
+            return jsonify({"error": "This invitation is malformed."}), 400
+
+        existing = db.users.find_one({"email": email})
+
+        if existing:
+            stored_hash = existing.get("password_hash") or ""
+            if stored_hash:
+                if not current_password:
+                    return jsonify({
+                        "error": "An account with this email already exists. Enter its current password to join the workspace.",
+                        "accountExists": True,
+                    }), 401
+                is_valid, _needs_rehash = verify_password(current_password, stored_hash)
+                if not is_valid:
+                    return jsonify({"error": "Incorrect password for the existing account.",
+                                    "accountExists": True}), 401
+
+            user_id = str(existing.get("id") or existing.get("_id"))
+            updates = {"org_id": org_id, "updated_at": now_utc, "is_email_verified": True}
+            # The invitation decides the workspace role, but a platform
+            # super_admin is never demoted by accepting an invite.
+            if str(existing.get("role") or "") != "super_admin":
+                updates["role"] = role
+            if password:
+                is_strong, pass_err = validate_password_strength(password)
+                if not is_strong:
+                    return jsonify({"error": pass_err}), 400
+                updates["password_hash"] = hash_password(password)
+                updates["token_version"] = int(existing.get("token_version") or 1) + 1
+                db.refresh_tokens.delete_many({"user_id": user_id})
+            db.users.update_one({"_id": existing["_id"]}, {"$set": updates})
+        else:
+            if not full_name:
+                return jsonify({"error": "Full name is required.", "accountExists": False}), 400
+            is_strong, pass_err = validate_password_strength(password)
+            if not is_strong:
+                return jsonify({"error": pass_err}), 400
+            user_id = str(uuid.uuid4())
+            db.users.insert_one({
+                "id": user_id,
+                "email": email,
+                "password_hash": hash_password(password),
+                "full_name": full_name,
+                "role": role,
+                "org_id": org_id,
+                "status": "active",
+                # Possession of the emailed token proves mailbox ownership.
+                "is_email_verified": True,
+                "created_at": now_utc,
+                "updated_at": now_utc,
+            })
+
+        consumed = db.organization_invites.update_one(
+            {"_id": invite["_id"], "status": "pending"},
+            {"$set": {"status": "accepted", "accepted_at": now_utc, "accepted_by": user_id}},
+        )
+        if consumed.modified_count != 1:
+            return jsonify({"error": "This invitation has already been used."}), 409
+
+        print(f"[TEAM INVITE] accepted org={org_id} role={role} user={safe_log_tag(email)}")
+        return jsonify({
+            "success": True,
+            "message": "Invitation accepted. Please sign in.",
+            "redirectUrl": "/login",
+            "orgId": org_id,
+            "role": role,
+        }), 200
+    except Exception:
+        traceback.print_exc()
         return jsonify({"error": "An unexpected error occurred"}), 500
 

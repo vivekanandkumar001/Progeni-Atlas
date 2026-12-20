@@ -65,6 +65,7 @@ class TurnManager:
         self.question_id: str | None = None
         self.question: str | None = None
         self._speech_end_ms: int | None = None
+        self._speech_start_ms: int | None = None
         self._finals: list[str] = []
         self._partial = ""
         self._stt_started = False
@@ -102,6 +103,7 @@ class TurnManager:
         self.question = question
         self.state = TurnState.LISTENING
         self._speech_end_ms = None
+        self._speech_start_ms = None
         self._finals = []
         self._partial = ""
         self._stt_started = False
@@ -119,6 +121,7 @@ class TurnManager:
             events.extend(self.on_barge_in(now))
         if self.state in (TurnState.LISTENING, TurnState.INTERRUPTED):
             self.state = TurnState.CANDIDATE_SPEAKING
+            self._speech_start_ms = now
             self._last_activity_ms = now
             self._silence_level = 0
             if self._metrics:
@@ -139,16 +142,35 @@ class TurnManager:
             self._metrics.mark("speech_end", now)
         return []
 
-    def tick(self, now_ms: int | None = None, *, vad_speaking: bool = False) -> list[TurnEvent]:
+    def tick(
+        self,
+        now_ms: int | None = None,
+        *,
+        vad_speaking: bool = False,
+        max_wait_ms: int | None = None,
+        max_utterance_ms: int | None = None,
+    ) -> list[TurnEvent]:
         """Drive the endpoint decision while waiting after a speech pause."""
+        now = int(now_ms if now_ms is not None else self._clock())
+        if self.state is TurnState.CANDIDATE_SPEAKING:
+            # Noisy rooms can keep VAD "speaking" forever: cap one utterance so
+            # the turn always advances (and the STT upload stays bounded).
+            if (
+                max_utterance_ms
+                and self._speech_start_ms is not None
+                and now - self._speech_start_ms >= int(max_utterance_ms)
+            ):
+                self.state = TurnState.STT_FINALIZING
+                return [self._event(TurnAction.FINALIZE_STT, {"forced": "max_utterance_ms"})]
+            return []
         if self.state is not TurnState.ENDPOINT_PENDING:
             return []
-        now = int(now_ms if now_ms is not None else self._clock())
         decision = self._policy.decide(
             now_ms=now,
             speech_end_ms=self._speech_end_ms,
             transcript=self.transcript,
             vad_speaking=vad_speaking,
+            max_wait_ms=max_wait_ms,
         )
         if decision is EndpointDecision.RESUME:
             self.state = TurnState.CANDIDATE_SPEAKING

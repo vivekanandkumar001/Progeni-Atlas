@@ -10,6 +10,8 @@ import enum
 import re
 from typing import Any, Dict, List, Optional, Tuple
 
+from app.interview.core.competencies import SCORING_KEY_TO_CANONICAL
+
 
 class Recommendation(str, enum.Enum):
     STRONG_HIRE = "STRONG_HIRE"
@@ -18,28 +20,34 @@ class Recommendation(str, enum.Enum):
     REJECT = "REJECT"
 
 
-# Standard competency definitions across Progeni Atlas
+# Standard competency definitions across Progeni Atlas.
+# ``canonical`` is the taxonomy id in core/competencies.py - the single source
+# of truth for how scorecard names map onto dashboard/dossier buckets.
 STANDARD_COMPETENCIES: list[dict[str, Any]] = [
     {
         "name": "technicalDepth",
+        "canonical": SCORING_KEY_TO_CANONICAL["technicalDepth"],
         "label": "Technical Depth",
         "weight": 40.0,
         "description": "Proficiency in algorithms, code efficiency, and core platform concepts.",
     },
     {
         "name": "systemArchitecture",
+        "canonical": SCORING_KEY_TO_CANONICAL["systemArchitecture"],
         "label": "System Architecture",
         "weight": 30.0,
         "description": "Designing scalable, fault-tolerant distributed systems and modular architectures.",
     },
     {
         "name": "communication",
+        "canonical": SCORING_KEY_TO_CANONICAL["communication"],
         "label": "Communication",
         "weight": 15.0,
         "description": "Clarity of technical explanations and collaborative problem-solving style.",
     },
     {
         "name": "problemSolving",
+        "canonical": SCORING_KEY_TO_CANONICAL["problemSolving"],
         "label": "Problem Solving",
         "weight": 15.0,
         "description": "Ability to break down ambiguous challenges into structured, testable components.",
@@ -48,6 +56,17 @@ STANDARD_COMPETENCIES: list[dict[str, Any]] = [
 
 DEFAULT_WEIGHTS: dict[str, float] = {
     c["name"]: c["weight"] for c in STANDARD_COMPETENCIES
+}
+
+# How the three raw turn dimensions feed the scorecard competencies.
+# This is the CURRENT contract, not an ideal one: relevance measures alignment
+# with the question, not communication quality. Do not change it without
+# calibration data (backend/eval/quality/) - hiring decisions read these scores.
+# systemArchitecture is deliberately absent: it is a category-weighted blend.
+TURN_DIMENSION_TO_COMPETENCY: dict[str, str] = {
+    "relevance": "communication",
+    "depth": "technicalDepth",
+    "correctness": "problemSolving",
 }
 
 # ---------------------------------------------------------------------------
@@ -229,6 +248,31 @@ def resolve_recommendation(
     return compute_recommendation(overall_score)
 
 
+def confidence_band_90(scores: list[float]) -> dict[str, Any] | None:
+    """90% confidence band around the mean of turn-level 0-100 composites.
+
+    Normal approximation (1.645 * standard error). With a single turn there is
+    no dispersion estimate, so an honest ±15 heuristic band is returned and
+    flagged by the low ``evidence_turns`` count.
+    """
+    values = [float(s) for s in scores if s is not None]
+    if not values:
+        return None
+    mean = sum(values) / len(values)
+    if len(values) >= 2:
+        variance = sum((v - mean) ** 2 for v in values) / (len(values) - 1)
+        half = 1.645 * (variance ** 0.5) / (len(values) ** 0.5)
+    else:
+        half = 15.0
+    return {
+        "low": round(max(0.0, mean - half), 1),
+        "high": round(min(100.0, mean + half), 1),
+        "half_width": round(half, 1),
+        "level": 0.90,
+        "evidence_turns": len(values),
+    }
+
+
 def extract_turn_scores(turn: dict[str, Any]) -> tuple[float, float, float]:
     """Extract (relevance, depth, correctness) from a turn object, ensuring 0-10 bounds."""
     scores_obj = turn.get("scores") if isinstance(turn.get("scores"), dict) else turn
@@ -283,15 +327,23 @@ def derive_scoring_breakdown(
     avg_depth = sum(depth_scores) / len(depth_scores)
     avg_corr = sum(corr_scores) / len(corr_scores)
 
+    # Competency averages come from the explicit dimension map, so the
+    # relevance/depth/correctness -> competency contract lives in ONE place.
+    avg_by_dimension = {"relevance": avg_rel, "depth": avg_depth, "correctness": avg_corr}
+    avg_by_competency = {
+        competency: avg_by_dimension[dimension]
+        for dimension, competency in TURN_DIMENSION_TO_COMPETENCY.items()
+    }
+
     # Scale 0-10 LLM metrics to 0-100 percentage competencies
     # Technical Depth = avg_depth * 10
-    tech_depth = round(avg_depth * 10.0, 1)
+    tech_depth = round(avg_by_competency["technicalDepth"] * 10.0, 1)
     
-    # Problem Solving = avg_corr * 10
-    prob_solving = round(avg_corr * 10.0, 1)
+    # Problem Solving = avg_correctness * 10
+    prob_solving = round(avg_by_competency["problemSolving"] * 10.0, 1)
     
-    # Communication = avg_rel * 10
-    comm = round(avg_rel * 10.0, 1)
+    # Communication = avg_relevance * 10
+    comm = round(avg_by_competency["communication"] * 10.0, 1)
 
     # System Architecture = category-weighted blend of depth and correctness
     cat_upper = str(category or "").upper()

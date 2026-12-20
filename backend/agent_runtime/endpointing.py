@@ -62,13 +62,18 @@ class EndpointPolicy:
         speech_end_ms: int | None,
         transcript: str,
         vad_speaking: bool,
+        max_wait_ms: int | None = None,
     ) -> EndpointDecision:
         if vad_speaking:
             return EndpointDecision.RESUME
         if speech_end_ms is None:
             return EndpointDecision.WAIT
         elapsed = max(0, int(now_ms) - int(speech_end_ms))
-        if elapsed >= self.max_wait_ms:
+        # A caller can tighten the cap for providers that emit no partials:
+        # semantic completion cannot be judged without a transcript, so
+        # waiting the full budget buys nothing.
+        cap = self.max_wait_ms if max_wait_ms is None else max(self.min_wait_ms, int(max_wait_ms))
+        if elapsed >= cap:
             return EndpointDecision.FINALIZE
         if elapsed < self.min_wait_ms:
             return EndpointDecision.WAIT

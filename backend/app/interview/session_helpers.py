@@ -14,7 +14,8 @@ from typing import Any
 
 from flask import g
 
-from core.scoring_contract import resolve_recommendation
+from app.interview.core.scoring import resolve_recommendation
+from core.wallet import is_demo_session
 
 logger = logging.getLogger("progeni_atlas.interview_helpers")
 
@@ -407,13 +408,7 @@ def _candidate_session_summary(session_meta: dict) -> dict:
         except (TypeError, ValueError):
             score = None
 
-    is_demo = bool(
-        session_meta.get("is_demo")
-        or session_meta.get("demo_number")
-        or config.get("is_demo")
-        or config.get("demo_number")
-        or session_meta.get("session_type") == "demo"
-    )
+    is_demo = is_demo_session({**session_meta, "config": config})
 
     return {
         "id": session_id,
@@ -467,7 +462,7 @@ def _caller_is_internal() -> bool:
         role = str((getattr(g, "user", None) or {}).get("role", "")).casefold()
     except Exception:
         role = ""
-    return role in {"admin", "super_admin", "recruiter"}
+    return role in {"admin", "org_admin", "super_admin", "recruiter", "hr"}
 
 
 def _turn_has_scored_answer(turn: dict) -> bool:
@@ -527,15 +522,15 @@ def _drop_no_answer_evidence(items: list[str], history: list[dict]) -> list[str]
 
 
 def legacy_room_enabled() -> bool:
-    """Whether the turn-based room stays available as a fallback.
+    """Whether the turn-based legacy /room stays available as a fallback.
 
-    The agent room is canonical. Set ``LEGACY_INTERVIEW_ROOM_ENABLED=false``
-    to retire the legacy entry point without deleting its fallback code.
+    The realtime /room-agent is canonical and defaults to active. Set
+    ``LEGACY_INTERVIEW_ROOM_ENABLED=true`` only as an emergency rollback.
     """
     raw = os.environ.get("LEGACY_INTERVIEW_ROOM_ENABLED")
     if raw is None:
-        return True
-    return raw.strip().lower() not in ("0", "false", "no", "off")
+        return False
+    return raw.strip().lower() in ("1", "true", "yes", "on")
 
 
 def _rollout_bucket(session_id: str) -> int:
@@ -545,17 +540,19 @@ def _rollout_bucket(session_id: str) -> int:
 
 
 def _voice_agent_enabled(session_id: str, session_doc: dict | None, mode: str) -> bool:
-    """Rollout switch for the realtime agent room.
+    """Determine whether the canonical realtime agent room is active.
 
-    Explicit per-session ``config.voice_agent`` wins; otherwise the agent must
-    be enabled (AGENT_VOICE_LOOP) and the session must fall inside a
-    deterministic percentage rollout - practice first, real interviews gated
-    separately by AGENT_REAL_ROLLOUT_PERCENT.
+    Explicit per-session ``config.voice_agent`` wins. When the legacy room is
+    retired (default), the canonical agent room is active unless explicitly
+    disabled at the session level. When ``LEGACY_INTERVIEW_ROOM_ENABLED=true``,
+    deterministic percentage rollout gates traffic via ``AGENT_VOICE_LOOP``.
     """
     config = (session_doc or {}).get("config") or {}
     override = config.get("voice_agent")
     if override is not None:
         return bool(override)
+    if not legacy_room_enabled():
+        return True
     if (os.environ.get("AGENT_VOICE_LOOP") or "").strip().lower() not in ("1", "true", "yes", "on"):
         return False
     if str(mode) == "practice":

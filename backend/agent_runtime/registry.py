@@ -50,7 +50,13 @@ class SessionRegistry:
             if self._active.get(session_id, 0) > 0 and not takeover:
                 return None
             # One pod drives one session: the durable lease is the cross-process guard.
-            if not self._event_log.acquire_lease(session_id, self._owner_id, self._lease_ttl_seconds):
+            acquired = await asyncio.to_thread(
+                self._event_log.acquire_lease,
+                session_id,
+                self._owner_id,
+                self._lease_ttl_seconds,
+            )
+            if not acquired:
                 return None
             self._active[session_id] = self._active.get(session_id, 0) + 1
             agent = self._agents.get(session_id)
@@ -76,7 +82,10 @@ class SessionRegistry:
                 self._active[session_id] = remaining
             else:
                 self._active.pop(session_id, None)
-                self._event_log.release_lease(session_id, self._owner_id)
+                self._agents.pop(session_id, None)
+                await asyncio.to_thread(
+                    self._event_log.release_lease, session_id, self._owner_id
+                )
 
     def peek(self, session_id: str) -> InterviewAgent | None:
         return self._agents.get(session_id)

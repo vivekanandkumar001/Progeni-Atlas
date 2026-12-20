@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-USD_TO_INR = 92.5
+from core.constants import USD_TO_INR
 LLM_INPUT_USD_PER_1M = 0.30
 LLM_OUTPUT_USD_PER_1M = 2.50
 # Per-character list prices for the paid TTS tiers.

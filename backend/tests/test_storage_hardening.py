@@ -150,8 +150,8 @@ class _FakeQdrant:
     def query_points(self, **kwargs):
         return _FakeQueryResult([
             _FakePoint(
-                {"candidate_id": "c1", "resume_id": "r1", "skills": ["python"],
-                 "file_name": "cv.pdf", "is_active": True},
+                {"candidate_id": "c1", "resume_id": "r1", "org_id": "org-1",
+                 "skills": ["python"], "file_name": "cv.pdf", "is_active": True},
                 0.93,
             )
         ])
@@ -184,19 +184,23 @@ def test_vector_index_point_id_is_stable():
 def test_vector_index_upsert_and_search(fake_qdrant):
     assert vector_index.upsert_resume(
         candidate_id="c1", resume_id="r1", vector=[0.1, 0.2],
-        skills=["python"], file_name="cv.pdf",
+        skills=["python"], file_name="cv.pdf", org_id="org-1",
     )
     point = fake_qdrant.points[vector_index._point_id("c1", "r1")]
     assert point.payload["candidate_id"] == "c1"
+    assert point.payload["org_id"] == "org-1"
     assert point.payload["is_active"] is True
     # Older resumes of the same candidate are superseded.
     assert fake_qdrant.payload_calls[-1][0] == {"is_active": False}
 
-    # Tenant-scoped search: no org means no search (never a global pool).
-    assert vector_index.search_resume_vectors([0.1, 0.2], limit=5) == []
-    hits = vector_index.search_resume_vectors([0.1, 0.2], limit=5, org_id="org-a")
+    hits = vector_index.search_resume_vectors([0.1, 0.2], limit=5, org_id="org-1")
     assert hits[0]["candidate_id"] == "c1"
     assert hits[0]["score"] == pytest.approx(0.93)
+
+
+def test_vector_index_search_is_tenant_scoped(fake_qdrant):
+    # No org_id -> refuse to search across organizations.
+    assert vector_index.search_resume_vectors([0.1, 0.2], limit=5) == []
 
 
 def test_vector_index_delete_by_candidate(fake_qdrant):
@@ -228,6 +232,11 @@ class _FakeRateColl:
     def update_one(self, query, update, upsert=False):
         doc = self.docs.setdefault(query["_id"], {"count": 0})
         doc["count"] += update["$inc"]["count"]
+
+    def find_one_and_update(self, query, update, upsert=False, return_document=None, projection=None):
+        doc = self.docs.setdefault(query["_id"], {"count": 0})
+        doc["count"] += update["$inc"]["count"]
+        return dict(doc)
 
     def find_one(self, query, projection=None):
         return self.docs.get(query["_id"])

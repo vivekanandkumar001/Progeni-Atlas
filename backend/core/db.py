@@ -1,9 +1,12 @@
 import os
 import logging
+import threading
+import time
 from core.http_utils import generic_500, safe_log_tag
 from contextlib import contextmanager
 import pymongo
 from dotenv import load_dotenv
+from core.packages import CANONICAL_PACKAGES
 
 try:
     import certifi
@@ -43,271 +46,8 @@ def get_mongo_db(db_name: str = None):
     name = db_name or MONGODB_DB_NAME
     return client[name]
 
-CANONICAL_PACKAGES = [
-    {
-        "id": "pkg-starter",
-        "package_id": "pkg-starter",
-        "name": "Free Starter",
-        "tier": "starter",
-        "target_audience": "individual",
-        "billing_period": "on_signup",
-        "price": 0,
-        "monthlyPrice": 0,
-        "annualPrice": 0,
-        "price_nanousd": 0,
-        "included_interviews": 1,
-        "interviewsIncluded": 1,
-        "credits": 10,
-        "included_recruiter_seats": 0,
-        "seatsIncluded": 0,
-        "included_candidate_seats": 1,
-        "interview_duration_limit_minutes": 20,
-        "version": 1,
-        "status": "published",
-        "active": True,
-        "popular": False,
-        "description": "Ideal for students and job seekers trying their first complimentary AI technical video interview.",
-        "features": [
-            "1 Full AI Technical Mock Interview (20 mins free)",
-            "Live Spoken Dialogue & Adaptive Follow-ups",
-            "Browser Code Execution (Python, C++, JS)",
-            "Instant Scorecard & Competency Report",
-            "No Credit Card Required",
-        ],
-    },
-    {
-        "id": "pkg-candidate-warmup",
-        "package_id": "pkg-candidate-warmup",
-        "name": "Warm-up Pack",
-        "tier": "starter",
-        "target_audience": "individual",
-        "billing_period": "one_time",
-        "price": 49,
-        "monthlyPrice": 49,
-        "annualPrice": 490,
-        "price_nanousd": 49000000000,
-        "included_interviews": 3,
-        "interviewsIncluded": 3,
-        "credits": 50,
-        "included_recruiter_seats": 0,
-        "seatsIncluded": 0,
-        "included_candidate_seats": 1,
-        "interview_duration_limit_minutes": 100,
-        "version": 1,
-        "status": "published",
-        "active": True,
-        "popular": False,
-        "description": "Quick pre-interview brush-up right before your actual technical round.",
-        "features": [
-            "50 AI Credits (100 mins practice)",
-            "3 Full In-Depth DSA or Behavioral Rounds",
-            "Turn-by-Turn Audio Transcripts",
-            "Code Efficiency & Complexity Analysis",
-            "Actionable Improvement Guidance",
-        ],
-    },
-    {
-        "id": "pkg-candidate-placement",
-        "package_id": "pkg-candidate-placement",
-        "name": "Placement Ready",
-        "tier": "pro",
-        "target_audience": "individual",
-        "billing_period": "one_time",
-        "price": 99,
-        "monthlyPrice": 99,
-        "annualPrice": 990,
-        "price_nanousd": 99000000000,
-        "included_interviews": 6,
-        "interviewsIncluded": 6,
-        "credits": 100,
-        "included_recruiter_seats": 0,
-        "seatsIncluded": 0,
-        "included_candidate_seats": 1,
-        "interview_duration_limit_minutes": 200,
-        "version": 1,
-        "status": "published",
-        "active": True,
-        "popular": True,
-        "description": "Most chosen by engineering students preparing for placements and product companies.",
-        "features": [
-            "100 AI Credits (200 mins practice)",
-            "6-7 Full Technical & Architecture Rounds",
-            "Resume Defense & Target JD Parsing",
-            "Company-Specific Question Sets (Google, TCS, Amazon)",
-            "Detailed Turn-by-Turn Telemetry & Audio Replays",
-        ],
-    },
-    {
-        "id": "pkg-candidate-pro",
-        "package_id": "pkg-candidate-pro",
-        "name": "Pro Mastery",
-        "tier": "pro",
-        "target_audience": "individual",
-        "billing_period": "one_time",
-        "price": 199,
-        "monthlyPrice": 199,
-        "annualPrice": 1990,
-        "price_nanousd": 199000000000,
-        "included_interviews": 13,
-        "interviewsIncluded": 13,
-        "credits": 200,
-        "included_recruiter_seats": 0,
-        "seatsIncluded": 0,
-        "included_candidate_seats": 1,
-        "interview_duration_limit_minutes": 400,
-        "version": 1,
-        "status": "published",
-        "active": True,
-        "popular": False,
-        "description": "Comprehensive preparation for high-stakes FAANG, startup, and campus hiring.",
-        "features": [
-            "200 AI Credits (400 mins practice)",
-            "13+ Full Technical, DSA & HR Mock Rounds",
-            "Full Multi-Modal Proctoring Simulation",
-            "Priority AI Voice & Video Response Latency",
-            "Lifetime Scorecard Dossier History",
-        ],
-    },
-    {
-        "id": "pkg-recruiter-trial",
-        "package_id": "pkg-recruiter-trial",
-        "name": "Recruiter Free Trial",
-        "tier": "starter",
-        "target_audience": "organization",
-        "billing_period": "on_signup",
-        "price": 0,
-        "monthlyPrice": 0,
-        "annualPrice": 0,
-        "price_nanousd": 0,
-        "included_interviews": 1,
-        "interviewsIncluded": 1,
-        "credits": 10,
-        "included_recruiter_seats": 1,
-        "seatsIncluded": 1,
-        "included_candidate_seats": 5,
-        "interview_duration_limit_minutes": 20,
-        "version": 2,
-        "status": "published",
-        "active": True,
-        "popular": False,
-        "description": "Free one-time welcome credits on signup to test AI candidate screening with a complimentary technical assessment.",
-        "features": [
-            "10 Welcome Credits (20 mins, one-time on signup)",
-            "1 Full AI Technical Screening Interview",
-            "Automated Candidate Dossiers & PDF Reports",
-            "Standard Role Rubric Templates",
-            "1 Team Member Seat",
-        ],
-    },
-    {
-        "id": "pkg-recruiter-starter",
-        "package_id": "pkg-recruiter-starter",
-        "name": "Starter Pack",
-        "tier": "starter",
-        "target_audience": "organization",
-        "billing_period": "one_time",
-        "price": 499,
-        "monthlyPrice": 499,
-        "annualPrice": 4990,
-        "price_nanousd": 499000000000,
-        "included_interviews": 30,
-        "interviewsIncluded": 30,
-        "credits": 500,
-        "included_recruiter_seats": 3,
-        "seatsIncluded": 3,
-        "included_candidate_seats": 30,
-        "interview_duration_limit_minutes": 1000,
-        "version": 1,
-        "status": "published",
-        "active": True,
-        "popular": False,
-        "description": "Screen candidates automatically with AI technical lead interviews.",
-        "features": [
-            "500 Screening Credits (1,000 mins)",
-            "Up to 30-35 Candidate Interview Sessions",
-            "Automated Candidate Dossiers & PDF Reports",
-            "Standard Role Rubric Templates",
-            "3 Team Member Seats",
-        ],
-    },
-    {
-        "id": "pkg-growth",
-        "package_id": "pkg-growth",
-        "name": "Growth Scale",
-        "tier": "growth",
-        "target_audience": "organization",
-        "billing_period": "one_time",
-        "price": 999,
-        "monthlyPrice": 999,
-        "annualPrice": 9990,
-        "price_nanousd": 999000000000,
-        "included_interviews": 65,
-        "interviewsIncluded": 65,
-        "credits": 1000,
-        "included_recruiter_seats": 5,
-        "seatsIncluded": 5,
-        "included_candidate_seats": 100,
-        "interview_duration_limit_minutes": 2000,
-        "version": 1,
-        "status": "published",
-        "active": True,
-        "popular": True,
-        "description": "For fast-growing hiring teams scaling their technical screening funnel.",
-        "features": [
-            "1,000 Screening Credits (2,000 mins)",
-            "65-70 Candidate Interview Sessions",
-            "Custom Role Rubric Templates & Weights",
-            "Full Video Proctoring Telemetry",
-            "Bulk CSV Candidate Scheduling",
-        ],
-    },
-    {
-        "id": "pkg-enterprise",
-        "package_id": "pkg-enterprise",
-        "name": "Enterprise Scale",
-        "tier": "enterprise",
-        "target_audience": "organization",
-        "billing_period": "one_time",
-        "price": 1999,
-        "monthlyPrice": 1999,
-        "annualPrice": 19990,
-        "price_nanousd": 1999000000000,
-        "included_interviews": 160,
-        "interviewsIncluded": 160,
-        "credits": 2500,
-        "included_recruiter_seats": 15,
-        "seatsIncluded": 15,
-        "included_candidate_seats": 500,
-        "interview_duration_limit_minutes": 5000,
-        "version": 1,
-        "status": "published",
-        "active": True,
-        "popular": False,
-        "description": "High-volume lateral hiring campaigns with custom ATS synchronization and compliance.",
-        "features": [
-            "2,500 Screening Credits (5,000 mins)",
-            "160+ Candidate Screenings",
-            "Dedicated AI Persona & Organization Branding",
-            "Priority Compute & Zero-Queue Capacity",
-            "Full Audit Trail & Compliance Export",
-        ],
-    },
-]
-
-# ---------------------------------------------------------------------------
-# Boot strategy (latency-critical):
-#   * init_mongo_db() is intentionally LIGHT. Warm boots / serverless cold
-#     starts pay a single find_one (schema version) and one find_one for the
-#     admin account instead of the old behavior (Argon2 password hash on EVERY
-#     import + full-users dedup scan + ~25 index RPCs + 11 package upserts +
-#     one unconditional write). That alone was several seconds per cold boot.
-#   * One-time / heavy work lives in ensure_indexes(), dedupe_user_emails()
-#     and sync_canonical_packages(), driven either by DB_MIGRATE_ON_BOOT=true
-#     or by `python scripts/migrate_db.py`.
-# ---------------------------------------------------------------------------
-# Bump whenever the index set changes; stored in the _meta collection so the
-# check is a single document read on subsequent boots.
-_SCHEMA_VERSION = 7
+# Package catalog extracted to core/packages.py and re-exported above.
+_SCHEMA_VERSION = 10
 
 def _safe_index(collection, keys, **kwargs):
     try:
@@ -326,11 +66,6 @@ def ensure_indexes(db):
     # TTL: OTP docs carry expires_at; Mongo reaps them automatically (industry
     # standard for ephemeral tokens) instead of growing the collection forever.
     _safe_index(db.email_otps, "expires_at", expireAfterSeconds=0)
-    # companion_pairings
-    _safe_index(db.companion_pairings, "token_hash", unique=True, sparse=True)
-    _safe_index(db.companion_pairings, "session_id")
-    # companion_rate_limits
-    _safe_index(db.companion_rate_limits, "key", unique=True, sparse=True)
     # interview_sessions
     _safe_index(db.interview_sessions, "id", unique=True, sparse=True)
     _safe_index(db.interview_sessions, "candidate_id")
@@ -415,6 +150,65 @@ def ensure_indexes(db):
     _safe_index(db.hardware_diagnostics, "sessionId")
     _safe_index(db.lobby_checks, "sessionId")
     _safe_index(db.proctoring_events, [("session_id", pymongo.ASCENDING), ("timestamp", pymongo.ASCENDING)])
+    _safe_index(db.proctoring_events, "created_at")
+    _safe_index(db.interview_experience_events, [("session_id", pymongo.ASCENDING), ("ts_ms", pymongo.ASCENDING)])
+    # Previously missing hot-path indexes (v8)
+    _safe_index(db.interview_sessions, "session_id", sparse=True)
+    _safe_index(db.interview_sessions, [("status", pymongo.ASCENDING), ("created_at", pymongo.DESCENDING)])
+    _safe_index(db.interview_sessions, [("status", pymongo.ASCENDING), ("updated_at", pymongo.DESCENDING)])
+    _safe_index(db.aptitude_sessions, "sessionId", sparse=True)
+    _safe_index(db.interview_agent_events, [("session_id", pymongo.ASCENDING), ("seq", pymongo.ASCENDING)])
+    _safe_index(db.interview_agent_events, "ts")
+    _safe_index(db.interview_agent_sessions, "session_id", unique=True, sparse=True)
+    _safe_index(db.interview_agent_sessions, "updated_at")
+    _safe_index(db.resume_vectors, [("org_id", pymongo.ASCENDING), ("is_active", pymongo.ASCENDING), ("created_at", pymongo.DESCENDING)])
+    _safe_index(db.resume_vectors, "candidate_id")
+    _safe_index(db.rate_limits, "created_at", expireAfterSeconds=3600)
+    _safe_index(db.revoked_tokens, "jti", unique=True, sparse=True)
+    _safe_index(db.revoked_tokens, "expires_at", expireAfterSeconds=0)
+    _safe_index(db.refresh_tokens, "token_hash", unique=True, sparse=True)
+    _safe_index(db.refresh_tokens, "expires_at", expireAfterSeconds=0)
+    _safe_index(db.platform_shadow_usage_events, [("created_at", pymongo.DESCENDING)])
+    _safe_index(db.platform_shadow_usage_events, "session_id")
+    _safe_index(db.platform_shadow_usage_events, "organization_id")
+    # Previously missing hot-path indexes (v9):
+    # billing/payments queried by order + UTR references (webhook + status polls)
+    _safe_index(db.billing_orders, "order_id")
+    _safe_index(db.billing_orders, "client_order_id")
+    _safe_index(db.billing_orders, "razorpay_order_id")
+    _safe_index(db.billing_orders, "utr")
+    _safe_index(db.billing_orders, [("status", pymongo.ASCENDING), ("created_at", pymongo.DESCENDING)])
+    _safe_index(db.billing_ledger, "txRef")
+    _safe_index(db.billing_ledger, "paymentReference")
+    _safe_index(db.billing_ledger, [("accountId", pymongo.ASCENDING), ("createdAt", pymongo.DESCENDING)])
+    _safe_index(db.billing_invoices, "id")
+    # platform catalogs / ops dashboards
+    _safe_index(db.ai_provider_models, "id")
+    _safe_index(db.ai_provider_models, "model")
+    _safe_index(db.platform_infra_costs, "id")
+    _safe_index(db.platform_infra_costs, "active")
+    _safe_index(db.platform_llm_pricing, "id")
+    _safe_index(db.platform_llm_pricing, [("call_type", pymongo.ASCENDING), ("active", pymongo.ASCENDING)])
+    # aptitude bank / usage tracking
+    _safe_index(db.aptitude_generated_bank, "section")
+    _safe_index(db.aptitude_question_usage, "userId")
+    _safe_index(db.aptitude_question_usage, "familyId")
+    # admin approvals
+    _safe_index(db.admin_approval_requests, "id")
+    _safe_index(db.admin_approval_requests, "status")
+    _safe_index(db.admin_approval_requests, "requested_by")
+    # careers + privacy requests
+    _safe_index(db.company_careers, "status")
+    _safe_index(db.candidate_data_deletion_requests, "id")
+    _safe_index(db.candidate_data_deletion_requests, "user_id")
+    _safe_index(db.candidate_data_deletion_requests, "email")
+    _safe_index(db.candidate_data_deletion_requests, "status")
+    # v10: demo-quota owner lookup ($or branches that were unindexed)
+    _safe_index(db.interview_sessions, "candidateId")
+    _safe_index(db.interview_sessions, "user_email")
+    _safe_index(db.interview_sessions, "email")
+    # v10: authenticated /uploads ownership lookup by stored basename
+    _safe_index(db.candidate_resumes, "file_basename")
 
     from datetime import datetime, timezone
     try:
@@ -462,7 +256,11 @@ def ensure_super_admin(db):
     Steady state: one find_one, no writes, and no password hashing â€” hashing
     only happens when the admin document must actually be inserted.
     """
-    admin_email = os.environ.get("ADMIN_DEFAULT_EMAIL", "admin@progeni.live").strip().lower()
+    admin_email = (
+        os.environ.get("ADMIN_DEFAULT_EMAIL")
+        or os.environ.get("SUPER_ADMIN_EMAIL")
+        or "admin@progeni.live"
+    ).strip().lower()
     if not admin_email:
         return
 
@@ -696,16 +494,65 @@ def check_mongo_connection() -> dict:
         logger.error(f"MongoDB connection failed: {e}")
         return {"status": "error", "error": generic_500(e)}
 
+_qdrant_client = None
+_qdrant_lock = threading.Lock()
+
+
+def _get_qdrant_client():
+    global _qdrant_client
+    if _qdrant_client is not None:
+        return _qdrant_client
+    with _qdrant_lock:
+        if _qdrant_client is None:
+            from qdrant_client import QdrantClient
+
+            if QDRANT_URL:
+                _qdrant_client = QdrantClient(url=QDRANT_URL, api_key=QDRANT_API_KEY, timeout=3)
+            else:
+                _qdrant_client = QdrantClient(
+                    host=os.environ.get("QDRANT_HOST", "localhost"),
+                    port=int(os.environ.get("QDRANT_PORT", "6333")),
+                    timeout=3,
+                )
+        return _qdrant_client
+
+
+def _reset_qdrant_client() -> None:
+    """Drop the pooled client so the next attempt opens fresh connections."""
+    global _qdrant_client
+    with _qdrant_lock:
+        client, _qdrant_client = _qdrant_client, None
+    if client is not None:
+        try:
+            client.close()
+        except Exception:
+            pass
+
+
 def check_qdrant_connection() -> dict:
-    try:
-        from qdrant_client import QdrantClient
-        if QDRANT_URL:
-            client = QdrantClient(url=QDRANT_URL, api_key=QDRANT_API_KEY, timeout=8)
+    """Health probe with one fresh-connection retry.
+
+    A keep-alive connection the remote closed after idleness fails once with a
+    connection reset; rebuilding the client and retrying separates that
+    transient blip from Qdrant actually being down.
+    """
+    last_error: Exception | None = None
+    for _attempt in range(2):
+        started = time.monotonic()
+        try:
+            client = _get_qdrant_client()
             colls = client.get_collections()
             return {"status": "connected", "collections": [c.name for c in colls.collections]}
-        else:
-            client = QdrantClient(host=os.environ.get("QDRANT_HOST", "localhost"), port=int(os.environ.get("QDRANT_PORT", "6333")), timeout=8)
-            return {"status": "connected", "collections": []}
-    except Exception as e:
-        logger.warning(f"Qdrant connection check failed: {e}")
-        return {"status": "mock_fallback", "error": generic_500(e)}
+        except Exception as exc:
+            last_error = exc
+            elapsed = time.monotonic() - started
+            _reset_qdrant_client()
+            # A stale pooled connection fails FAST (reset). A slow failure is a
+            # timeout: Qdrant is unreachable, so retrying only doubles the wait
+            # on the health probe.
+            if elapsed >= 2.0:
+                break
+    # Dependency health is not a 500: one concise warning (no traceback) and a
+    # short, non-sensitive message instead of generic_500's logged stack.
+    logger.warning("Qdrant connection check failed after retry: %s", type(last_error).__name__)
+    return {"status": "mock_fallback", "error": f"qdrant unreachable ({type(last_error).__name__})"}

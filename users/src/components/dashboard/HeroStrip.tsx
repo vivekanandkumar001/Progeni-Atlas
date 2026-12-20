@@ -1,0 +1,139 @@
+'use client';
+
+import React, { useEffect, useState } from 'react';
+import Link from 'next/link';
+import { Award, FileText, Zap, Lock, CheckCircle2, X, Play, Flame } from 'lucide-react';
+import { Skeleton } from '@/components/ui';
+import { candidateDemoQuota } from '@/lib/api';
+import { useCandidateWorkspace } from './CandidateWorkspaceProvider';
+
+/**
+ * Flat hero strip. No border, no card — dense type, inline meta.
+ * Data comes from the shared workspace load.
+ */
+export const HeroStrip: React.FC = () => {
+  const { dashboard, profile, loading } = useCandidateWorkspace();
+  const [justCompleted, setJustCompleted] = useState(false);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('interview_completed') === 'true') setJustCompleted(true);
+  }, []);
+
+  const firstName =
+    profile?.full_name?.trim().split(/\s+/)[0] ||
+    profile?.fullName?.trim().split(/\s+/)[0] ||
+    (dashboard?.candidate?.name && dashboard.candidate.name !== 'Candidate'
+      ? dashboard.candidate.name.trim().split(/\s+/)[0]
+      : undefined);
+
+  const resumeFileName = dashboard?.resumeStatus?.fileName?.trim() || '';
+  const skillCount = dashboard?.skill_count ?? 0;
+  const demoQuota = candidateDemoQuota(dashboard);
+  const demosLeft = demoQuota?.remaining ?? 0;
+  const demoTotal = demoQuota?.total ?? 0;
+  const readinessScore = dashboard?.candidate?.readinessScore;
+  const hasReadinessScore = typeof readinessScore === 'number' && Number.isFinite(readinessScore);
+
+  const eyebrowLabel =
+    [profile?.course, profile?.academic_year || profile?.academicYear].filter(Boolean).join(' · ') ||
+    dashboard?.candidate?.academicTag?.trim() ||
+    'Candidate Workspace';
+
+  return (
+    <div className="space-y-5">
+      {justCompleted && (
+        <div className="flex items-center justify-between gap-3 border-l-2 border-emerald-500 pl-3 py-1 text-xs text-accent-emerald">
+          <span className="flex items-center gap-2 font-medium">
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
+            Interview submitted — the recruiter team will review your recording and scorecard.
+          </span>
+          <button
+            type="button"
+            onClick={() => setJustCompleted(false)}
+            className="p-1 rounded hover:bg-accent-emerald/20 cursor-pointer transition-colors"
+            aria-label="Dismiss"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
+      <div className="flex flex-col lg:flex-row lg:items-end lg:justify-between gap-6">
+        <div className="min-w-0">
+          <p className="text-[11px] font-mono font-semibold text-ink-faint uppercase tracking-[0.16em] flex items-center gap-2">
+            <span className="inline-block w-2 h-2 rounded-full bg-accent-cyan" />
+            {loading ? <Skeleton as="span" className="h-3 w-36 inline-block" /> : eyebrowLabel}
+          </p>
+          {loading ? (
+            <Skeleton className="mt-2 h-8 w-64" />
+          ) : (
+            <h1 className="mt-1.5 text-2xl sm:text-[26px] font-bold text-ink tracking-tight leading-tight">
+              {firstName ? `Welcome back, ${firstName}` : 'Welcome back'}
+            </h1>
+          )}
+          <p className="mt-1.5 text-sm text-ink-muted max-w-lg leading-relaxed">
+            Two tracks, one goal. Close the gap one interview at a time — and make every score count.
+          </p>
+        </div>
+
+        <div className="flex flex-col items-start lg:items-end gap-3 shrink-0">
+          {!loading && demoTotal > 0 && (
+            <span className="text-[11px] font-mono text-accent-cyan flex items-center gap-1.5">
+              <Flame className="w-3.5 h-3.5" />
+              {demosLeft} of {demoTotal} free demos left
+            </span>
+          )}
+          {loading ? (
+            <Skeleton className="h-11 w-44 rounded-lg" />
+          ) : (
+            <Link
+              href="/candidate/practice"
+              className="inline-flex items-center gap-2 px-6 py-3 rounded-lg text-xs font-bold text-on-brand btn-primary-gradient transition-all cursor-pointer whitespace-nowrap shadow-[0_10px_28px_-10px_var(--brand-glow)]"
+            >
+              <Play className="w-3.5 h-3.5 fill-current" />
+              {dashboard === null
+                ? 'Choose an interview'
+                : demosLeft > 0
+                  ? 'Start free demo interview'
+                  : 'Start practice interview'}
+            </Link>
+          )}
+          <div className="flex items-center gap-3 text-[11px] text-ink-faint">
+            {loading ? (
+              <>
+                <Skeleton className="h-3 w-28" />
+                <Skeleton className="h-3 w-16" />
+                <Skeleton className="h-3 w-32" />
+              </>
+            ) : (
+              <>
+                {resumeFileName && (
+                  <span
+                    className="flex min-w-0 max-w-[220px] items-center gap-1.5"
+                    title={resumeFileName}
+                  >
+                    <FileText className="w-3.5 h-3.5 shrink-0 text-accent-blue" />
+                    <span className="truncate">{resumeFileName}</span>
+                  </span>
+                )}
+                <span className="flex items-center gap-1.5">
+                  <Zap className="w-3.5 h-3.5 text-accent-indigo" />
+                  {dashboard === null ? '—' : `${skillCount} skills`}
+                </span>
+                <span className="flex items-center gap-1.5">
+                  {hasReadinessScore ? (
+                    <Award className="w-3.5 h-3.5 text-accent-emerald" />
+                  ) : (
+                    <Lock className="w-3.5 h-3.5" />
+                  )}
+                  {hasReadinessScore ? `Readiness ${readinessScore}` : 'Readiness unavailable'}
+                </span>
+              </>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};

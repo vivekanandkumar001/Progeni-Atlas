@@ -168,6 +168,16 @@ class AgentToolHandlers:
         if loop is None:
             raise ToolError("not_attached", "voice loop is not attached")
         turn = loop.turn
+        # Persist the per-turn latency marks (endpoint, STT, LLM TTFT, TTS TTFB)
+        # with the commit so the backend can track real p50/p95 instead of
+        # losing them with the WebSocket event.
+        metrics_summary: dict = {}
+        try:
+            metrics = getattr(turn, "metrics", None)
+            if metrics is not None:
+                metrics_summary = metrics.summary()
+        except Exception:
+            metrics_summary = {}
         payload = {
             "question_id": turn.question_id,
             "answer": turn.transcript,
@@ -176,6 +186,8 @@ class AgentToolHandlers:
             "probe": probe,
             "next_question_text": next_question_text,
             "finished": bool(finished),
+            "telemetry": metrics_summary,
+            "model_used": str(getattr(loop, "_routing_model", "") or ""),
             "idempotency_key": f"agent:{self.session_id}:turn:{turn.turn_id}:commit",
         }
         self._buffer = {}

@@ -1,18 +1,21 @@
-"""Outbound URL validation for user-supplied webhook targets (SSRF defense).
+"""Outbound URL validation and DNS-rebinding-safe HTTP dispatch (SSRF defense).
 
-Rules: https only, no embedded credentials, the hostname must resolve, and every
-resolved address must be globally routable (no loopback, RFC1918, link-local /
-cloud metadata, CGNAT, multicast, reserved or IPv4-mapped-private addresses).
-
-Residual risk: DNS can change between validation and the actual connection
-(rebinding). Callers must also disable redirects so a public URL cannot bounce
-to an internal one.
+Rules:
+* HTTPS only, no embedded credentials.
+* Hostname must resolve and every resolved IP must be globally routable
+  (no loopback, RFC1918, link-local / cloud metadata, CGNAT, multicast,
+  reserved or IPv4-mapped private addresses).
+* ``safe_outbound_post`` pins the resolved IP address at connect time via an
+  explicit SNI / Host-header connection so DNS cannot change between check
+  and TCP connect (DNS rebinding defense), and disables redirects.
 """
 from __future__ import annotations
 
 import ipaddress
 import socket
 from urllib.parse import urlparse
+
+import httpx
 
 
 class UnsafeUrlError(ValueError):
@@ -30,7 +33,7 @@ def _resolved_addresses(host: str, port: int, resolver) -> list[str]:
     except OSError as exc:
         raise UnsafeUrlError(f"webhook host could not be resolved: {host}") from exc
 
-    addresses = []
+    addresses: list[str] = []
     for info in infos or []:
         sockaddr = info[4] if len(info) > 4 else ()
         if sockaddr:
@@ -50,8 +53,8 @@ def _is_public_address(address: str) -> bool:
     return bool(ip.is_global)
 
 
-def validate_outbound_webhook_url(url: str, *, resolver=socket.getaddrinfo) -> str:
-    """Return the URL unchanged when safe; raise ``UnsafeUrlError`` otherwise."""
+def resolve_pinned_outbound_target(url: str, *, resolver=socket.getaddrinfo) -> tuple[str, str, str, int]:
+    """Validate URL and return ``(validated_url, pinned_ip, host, port)``."""
     raw = str(url or "").strip()
     if not raw:
         raise UnsafeUrlError("webhook URL is required")
@@ -70,9 +73,60 @@ def validate_outbound_webhook_url(url: str, *, resolver=socket.getaddrinfo) -> s
     except ValueError as exc:
         raise UnsafeUrlError("webhook URL has an invalid port") from exc
 
-    for address in _resolved_addresses(host, port, resolver):
+    addresses = _resolved_addresses(host, port, resolver)
+    for address in addresses:
         if not _is_public_address(address):
             raise UnsafeUrlError(
                 f"webhook host resolves to a non-public address: {address}"
             )
+    pinned_ip = str(addresses[0]).split("%", 1)[0]
+    return raw, pinned_ip, host, port
+
+
+def validate_outbound_webhook_url(url: str, *, resolver=socket.getaddrinfo) -> str:
+    """Return the URL unchanged when safe; raise ``UnsafeUrlError`` otherwise."""
+    raw, _, _, _ = resolve_pinned_outbound_target(url, resolver=resolver)
     return raw
+
+
+def _build_pinned_url(raw_url: str, pinned_ip: str, port: int) -> tuple[str, str]:
+    parsed = urlparse(raw_url)
+    host_lit = f"[{pinned_ip}]" if ":" in pinned_ip else pinned_ip
+    default_port = parsed.port is None
+    netloc = host_lit if default_port else f"{host_lit}:{port}"
+    pinned_url = parsed._replace(netloc=netloc).geturl()
+    host_header = parsed.hostname or ""
+    if not default_port:
+        host_header = f"{host_header}:{port}"
+    return pinned_url, host_header
+
+
+def safe_outbound_post(
+    url: str,
+    *,
+    json_body: dict | None = None,
+    content: bytes | None = None,
+    headers: dict[str, str] | None = None,
+    timeout: float = 8.0,
+    resolver=socket.getaddrinfo,
+    transport=None,
+) -> httpx.Response:
+    """Validate and POST to a resolved, IP-pinned public HTTPS endpoint."""
+    raw, pinned_ip, host, port = resolve_pinned_outbound_target(url, resolver=resolver)
+    pinned_url, host_header = _build_pinned_url(raw, pinned_ip, port)
+    req_headers = dict(headers or {})
+    req_headers.setdefault("Host", host_header)
+    extensions = {"sni_hostname": host}
+    kwargs: dict = {
+        "headers": req_headers,
+        "timeout": timeout,
+        "follow_redirects": False,
+        "extensions": extensions,
+    }
+    if content is not None:
+        kwargs["content"] = content
+    elif json_body is not None:
+        kwargs["json"] = json_body
+
+    with httpx.Client(transport=transport, follow_redirects=False, timeout=timeout) as client:
+        return client.post(pinned_url, **kwargs)

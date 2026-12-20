@@ -90,11 +90,11 @@ VERIFIED_PRICING_SOURCES: dict[tuple[str, str], str] = {
     ("openai", "tts-1-hd"): "OpenAI published API pricing $30.00/1M characters",
 }
 
-# Effective USD->INR assumption. Mirrors ``billing_rates.INR_REFERENCE_RATES``
-# (83.00) and is *not* a live FX feed. Kept explicit so every event states the
-# rate and date it was converted with.
-USD_TO_INR = Decimal("83.00")
-USD_TO_INR_SOURCE = "billing_rates.INR_REFERENCE_RATES (assumption, not live FX)"
+# Effective USD->INR assumption (aligned with the canonical platform FX rate).
+from core.constants import USD_TO_INR as _USD_TO_INR
+
+USD_TO_INR = Decimal(str(_USD_TO_INR))
+USD_TO_INR_SOURCE = "Platform canonical FX rate (core.constants.USD_TO_INR)"
 
 NANO = Decimal(1_000_000_000)
 PER_MILLION = Decimal(1_000_000)
@@ -465,11 +465,28 @@ def _round(value: Decimal, places: str) -> float:
     return float(value.quantize(Decimal(places), rounding=ROUND_HALF_UP))
 
 
+_PRICING_CACHE_LOCK = threading.Lock()
+_PRICING_CACHE: dict[tuple[str, str, str], tuple[float, dict[str, Any] | None, str | None]] = {}
+_PRICING_CACHE_TTL_SEC = 60.0
+
+
+def invalidate_pricing_cache() -> None:
+    with _PRICING_CACHE_LOCK:
+        _PRICING_CACHE.clear()
+
+
 def _lookup_pricing(call_type: str, provider: str, model: str) -> tuple[dict[str, Any] | None, str | None]:
-    """Read the versioned pricing registry (read-only).
+    """Read the versioned pricing registry (read-only, 60s TTL cached).
 
     Returns ``(rates, "id@version")``. Never raises.
     """
+    cache_key = (str(call_type or ""), str(provider or "").lower(), str(model or "").lower())
+    now_mono = time.monotonic()
+    with _PRICING_CACHE_LOCK:
+        hit = _PRICING_CACHE.get(cache_key)
+        if hit is not None and (now_mono - hit[0]) < _PRICING_CACHE_TTL_SEC:
+            return (dict(hit[1]) if hit[1] is not None else None), hit[2]
+
     try:
         from core.db import get_mongo_db
 
@@ -477,16 +494,16 @@ def _lookup_pricing(call_type: str, provider: str, model: str) -> tuple[dict[str
         query = {
             "call_type": call_type,
             "active": True,
-            "provider_kind": {"$in": [str(provider or "").lower(), "*"]},
+            "provider_kind": {"$in": [cache_key[1], "*"]},
         }
         best = None
         for doc in get_mongo_db()[PRICING_COLLECTION].find(query):
             pattern = str(doc.get("model_pattern") or "")
             match_type = str(doc.get("match_type") or "exact")
             if match_type == "exact":
-                if pattern.lower() != str(model or "").lower():
+                if pattern.lower() != cache_key[2]:
                     continue
-            elif not str(model or "").lower().startswith(pattern.lower()):
+            elif not cache_key[2].startswith(pattern.lower()):
                 continue
             eff_from = str(doc.get("effective_from") or "")
             eff_to = doc.get("effective_to")
@@ -497,9 +514,13 @@ def _lookup_pricing(call_type: str, provider: str, model: str) -> tuple[dict[str
             if best is None or int(doc.get("version") or 1) > int(best.get("version") or 1):
                 best = doc
         if best is None:
-            return None, None
-        ref = f"{best.get('id')}@{int(best.get('version') or 1)}"
-        return dict(best.get("rates") or {}), ref
+            rates, ref = None, None
+        else:
+            ref = f"{best.get('id')}@{int(best.get('version') or 1)}"
+            rates = dict(best.get("rates") or {})
+        with _PRICING_CACHE_LOCK:
+            _PRICING_CACHE[cache_key] = (now_mono, dict(rates) if rates is not None else None, ref)
+        return rates, ref
     except Exception:
         return None, None
 
@@ -610,7 +631,7 @@ def cost_for_stt(
     rates, ref = _lookup_pricing("stt", provider, model)
     rate = _dec((rates or {}).get("per_minute"))
     if rate is None:
-        return CostResult(None, PROVIDER_COST_CURRENCY, None, None, None,
+        return CostResult(None, PROVIDER_COST_CURRENCY, None, ref,
                           MEASURED_USAGE_RATE_UNVERIFIED,
                           "audio duration measured; no verified STT rate recorded")
     total = (Decimal(str(seconds)) / Decimal(60)) * rate
@@ -638,7 +659,7 @@ def cost_for_embedding(
     rates, ref = _lookup_pricing("embedding", provider, model)
     rate = _dec((rates or {}).get("input_per_1m_tokens"))
     if rate is None:
-        return CostResult(None, PROVIDER_COST_CURRENCY, None, None, None,
+        return CostResult(None, PROVIDER_COST_CURRENCY, None, ref,
                           MEASURED_USAGE_RATE_UNVERIFIED,
                           "token usage measured; no pricing record for this embedding model")
     total = (Decimal(int(input_tokens)) / PER_MILLION) * rate

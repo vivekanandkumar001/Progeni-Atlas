@@ -26,8 +26,8 @@ from dotenv import load_dotenv
 
 logger = logging.getLogger("progeni_atlas.cost_model")
 
-# Dec-2026 reference rate (was pinned at 83.0, which understated INR cost ~10%).
-USD_TO_INR = 92.5
+# Dec-2026 reference rate. Single source of truth: core.constants.USD_TO_INR.
+from core.constants import USD_TO_INR  # noqa: F401
 
 # --------------------------------------------------------------------------- infra seed
 
@@ -78,6 +78,12 @@ INFRA_SEEDS: list[dict[str, Any]] = [
     {"id": "cloudinary", "label": "Cloudinary (recordings & media)", "provider": "cloudinary", "category": "media",
      "unit": "per month", "unit_cost_usd": 0.0, "monthly_qty": 1.0,
      "note": "Free 25GB-bandwidth tier. Paid ≈ $89/mo — set per usage.", "config": True},
+    {"id": "r2-storage", "label": "Cloudflare R2 (interview recordings)", "provider": "cloudflare", "category": "media",
+     "unit": "per GB-month", "unit_cost_usd": 0.015, "monthly_qty": 0.0,
+     "note": "R2 Standard $0.015/GB-month with zero egress. A 10-min recording is ~28 MB at 380 kbps.", "config": True},
+    {"id": "judge0-selfhosted", "label": "Judge0 CE (self-hosted code sandbox)", "provider": "judge0", "category": "compute",
+     "unit": "per month", "unit_cost_usd": 0.0, "monthly_qty": 1.0,
+     "note": "Runs on the host VPS: no per-submission fee. Set a cost here only if you move to managed Judge0.", "config": False},
     {"id": "aws-ses", "label": "Email delivery (AWS SES-class)", "provider": "amazon", "category": "email",
      "unit": "per 1,000 emails", "unit_cost_usd": 0.10, "monthly_qty": 0.0,
      "note": "Gmail SMTP = ₹0 today (local/dev). SES for prod scale.", "config": True},
@@ -118,9 +124,13 @@ DEFAULT_ASSUMPTIONS = {
     "avg_input_tokens": 800,
     "avg_output_tokens": 400,
     "avg_cached_tokens": 100,
-    "stt_minutes_per_interview": 10,
-    "tts_chars_per_minute": 9000,
-    "livekit_agent_minutes": 10,
+    # STT is VAD-gated (agent_runtime/voice_loop.py): only candidate speech is
+    # billed, ~50% of a 10-minute interview.
+    "stt_minutes_per_interview": 5,
+    # ~150 wpm * ~5.5 chars/word - measured from real interviewer lines.
+    "tts_chars_per_minute": 825,
+    # LiveKit/coturn are self-hosted (docker-compose.prod.yml): no per-minute fee.
+    "livekit_agent_minutes": 0,
     "embeddings_per_interview": 1,
     "embedding_input_tokens": 1500,
     "use_openai_tts": False,

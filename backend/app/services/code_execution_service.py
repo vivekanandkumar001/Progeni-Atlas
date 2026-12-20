@@ -61,7 +61,9 @@ def _require_judge0_outside_development() -> None:
         )
 
 
-_require_judge0_outside_development()
+def ensure_sandbox_configured() -> None:
+    """Enforce isolated Judge0 sandbox outside development/testing."""
+    _require_judge0_outside_development()
 
 try:
     import resource as _resource
@@ -69,7 +71,7 @@ except ImportError:
     _resource = None
 
 from core.db import get_mongo_db
-from core.security import _authenticate_request
+from core.security import _authenticate_request, resolve_user
 from core.http_utils import generic_500
 
 
@@ -222,6 +224,7 @@ def validate_code_security(code: str, language: str) -> tuple[bool, str | None]:
 
 def execute_sandbox_code(session_id: str, request_obj, problem_resolver_fn) -> tuple:
     """Execute candidate code submission in real isolated sandbox (Judge0 or containerized fallback)."""
+    ensure_sandbox_configured()
     try:
         raw_json = request_obj.get_json(silent=True)
         data = raw_json if isinstance(raw_json, dict) else {}
@@ -291,15 +294,28 @@ def execute_sandbox_code(session_id: str, request_obj, problem_resolver_fn) -> t
         if not session_meta:
             return jsonify({"success": False, "error": "Active interview session required to execute code"}), 404
 
-        # Enforce authentication & session ownership verification
+        # Enforce authentication & fresh-DB session ownership / org-scoped verification
         claims, _ = _authenticate_request()
-        if claims and claims.get("sub"):
-            caller_id = str(claims.get("sub"))
-            caller_role = str(claims.get("role", "")).lower()
+        if not claims or not claims.get("sub"):
+            return jsonify({"success": False, "error": "Authentication required to execute code"}), 401
+
+        caller_id = str(claims.get("sub"))
+        fresh_user = resolve_user(caller_id) or {}
+        caller_role = str(fresh_user.get("role") or "").lower()
+        if caller_role != "super_admin":
             cand_id = str(session_meta.get("candidate_id") or session_meta.get("userId") or "")
+            rec_id = str(session_meta.get("recruiter_id") or "")
             cand_em = str(session_meta.get("candidate_email") or "").lower()
-            caller_em = str(claims.get("email") or "").lower()
-            if caller_role not in ("admin", "super_admin"):
+            caller_em = str(fresh_user.get("email") or claims.get("email") or "").lower()
+            caller_org = str(fresh_user.get("org_id") or fresh_user.get("orgId") or "").strip()
+            sess_org = str(session_meta.get("org_id") or session_meta.get("orgId") or "").strip()
+            is_org_staff = (
+                caller_role in ("admin", "org_admin", "recruiter", "hr")
+                and caller_org
+                and sess_org
+                and caller_org == sess_org
+            )
+            if not is_org_staff and caller_id != rec_id:
                 if cand_id and cand_id != caller_id and cand_em != caller_em:
                     return jsonify({"success": False, "error": "Unauthorized: Session does not belong to your account"}), 403
 

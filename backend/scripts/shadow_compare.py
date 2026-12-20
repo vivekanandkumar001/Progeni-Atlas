@@ -26,7 +26,7 @@ from dotenv import load_dotenv  # noqa: E402
 
 load_dotenv(BACKEND / ".env")
 
-from app.services import interviewer_policy  # noqa: E402
+from app.interview import policy as interviewer_policy  # noqa: E402
 
 
 def compare(items: list[dict]) -> dict:
