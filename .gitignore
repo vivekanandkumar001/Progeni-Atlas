@@ -64,3 +64,6 @@ backend/models/
 /scripts/
 /Demo-Viewer-Resume.pdf
 /Fresh-Candidate-Resume.pdf
+# Cloudflare / OpenNext build output
+.open-next/
+.wrangler/
