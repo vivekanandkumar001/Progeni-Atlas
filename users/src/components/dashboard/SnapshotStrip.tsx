@@ -42,7 +42,7 @@ export const SnapshotStrip: React.FC = () => {
   }
 
   const stats = [
-    { label: 'Interviews done', value: interviewsDone, sub: 'Total scored sessions' },
+    { label: 'Interviews done', value: interviewsDone, sub: 'Completed AI interviews' },
     { label: 'Aptitude attempts', value: aptCompleted.length, sub: '5-pillar assessments' },
     {
       label: 'Best aptitude',
@@ -62,7 +62,7 @@ export const SnapshotStrip: React.FC = () => {
     {
       label: 'Readiness score',
       value: hasReadinessScore ? `${readinessScore}` : '—',
-      sub: hasReadinessScore ? 'Score of record' : 'Not available yet',
+      sub: hasReadinessScore ? dashboard?.candidate?.readinessBasis || 'Score of record' : 'Not available yet',
     },
   ];
 

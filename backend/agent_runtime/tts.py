@@ -22,6 +22,7 @@ import hashlib
 import io
 import os
 import queue
+import re
 import shutil
 import subprocess
 import sys
@@ -349,6 +350,9 @@ FEMALE_VOICES = frozenset({
     "en-US-AriaNeural",
     "en-US-MichelleNeural",
     "en-IN-NeerjaNeural",
+    "en-IN-NeerjaExpressiveNeural",
+    "en-US-AvaMultilingualNeural",
+    "en-US-EmmaMultilingualNeural",
     "en-GB-SoniaNeural",
     "en-AU-NatashaNeural",
     # Indic neural voices used by the 5-language rollout.
@@ -372,6 +376,106 @@ def validate_voice(voice: str, allowlist: frozenset[str] | None = None) -> str:
             f"voice {value!r} is not in the approved female voice allow-list"
         )
     return value
+
+
+# ---------------------------------------------------------------------------
+# Hinglish routing + prosody profiles (Edge voices, no paid provider)
+# ---------------------------------------------------------------------------
+# Latin-script Hindi words the English voice would pronounce with an English
+# accent. Deliberately small and unambiguous: a wrong entry hurts more than a
+# missing one ("main" is excluded because it is also an English word).
+HINGLISH_LEXICON = frozenset({
+    "accha", "acha", "aap", "aapka", "aapki", "arre", "arrey", "bhai", "bilkul",
+    "batao", "bataiye", "chalo", "haan", "hain", "kya", "kyun", "kyu", "matlab",
+    "mera", "meri", "nahi", "nahin", "namaste", "samajh", "suniye", "theek",
+    "thik", "yaar", "zaroor",
+})
+
+# Latin Hinglish spelled the way the Hindi voice should pronounce it. English
+# stays the primary voice; only these occasional words switch.
+HINGLISH_DEVANAGARI = {
+    "accha": "अच्छा", "acha": "अच्छा", "aap": "आप", "aapka": "आपका", "aapki": "आपकी",
+    "arre": "अरे", "arrey": "अरे", "bhai": "भाई", "bilkul": "बिल्कुल", "batao": "बताओ",
+    "bataiye": "बताइए", "chalo": "चलो", "haan": "हाँ", "hain": "हैं", "kya": "क्या",
+    "kyun": "क्यों", "kyu": "क्यों", "matlab": "मतलब", "mera": "मेरा", "meri": "मेरी",
+    "nahi": "नहीं", "nahin": "नहीं", "namaste": "नमस्ते", "samajh": "समझ",
+    "suniye": "सुनिए", "theek": "ठीक", "thik": "ठीक", "yaar": "यार", "zaroor": "ज़रूर",
+}
+
+_HI_SCRIPT = re.compile(r"[\u0900-\u097F]+")
+_HAS_CONTENT = re.compile(r"[0-9A-Za-z\u0900-\u097F]")
+_HINGLISH_WORD = re.compile(
+    r"\b(?:" + "|".join(sorted((re.escape(w) for w in HINGLISH_LEXICON), key=len, reverse=True)) + r")\b",
+    re.IGNORECASE,
+)
+
+
+def _hindi_span_ranges(text: str) -> list[tuple[int, int]]:
+    spans = [(m.start(), m.end()) for m in _HI_SCRIPT.finditer(text)]
+    spans.extend((m.start(), m.end()) for m in _HINGLISH_WORD.finditer(text))
+    return sorted(spans)
+
+
+def split_code_mixed(text: str) -> list[tuple[str, str]]:
+    """Split Hinglish into ``(span, language)`` segments.
+
+    Devanagari runs and known Hinglish words are spoken by the Hindi voice;
+    everything else stays on the configured English voice. Segments of the
+    same language are merged so we make as few TTS calls as possible.
+    """
+    raw = str(text or "")
+    # Spell known Hinglish words in Devanagari so the Hindi voice pronounces
+    # them correctly instead of reading Latin letters with an English accent.
+    raw = _HINGLISH_WORD.sub(
+        lambda m: HINGLISH_DEVANAGARI.get(m.group(0).lower(), m.group(0)), raw
+    )
+    spans = _hindi_span_ranges(raw)
+    if not spans:
+        return [(raw, "en")] if raw else []
+    out: list[tuple[str, str]] = []
+    cursor = 0
+    for start, end in spans:
+        if start < cursor:
+            continue
+        if start > cursor:
+            out.append((raw[cursor:start], "en"))
+        out.append((raw[start:end], "hi"))
+        cursor = end
+    if cursor < len(raw):
+        out.append((raw[cursor:], "en"))
+
+    merged: list[tuple[str, str]] = []
+    pending_prefix = ""
+    for span, lang in out:
+        if not _HAS_CONTENT.search(span):
+            # Punctuation/space only: edge-tts returns no audio for it, so glue
+            # it to the neighbouring speech instead of speaking it separately.
+            if merged:
+                prev_text, prev_lang = merged[-1]
+                merged[-1] = (prev_text + span, prev_lang)
+            else:
+                pending_prefix += span
+            continue
+        if merged and merged[-1][1] == lang:
+            prev_text, prev_lang = merged[-1]
+            merged[-1] = (prev_text + span, prev_lang)
+        else:
+            merged.append((pending_prefix + span, lang))
+            pending_prefix = ""
+    if pending_prefix and merged:
+        merged[-1] = (merged[-1][0] + pending_prefix, merged[-1][1])
+    return merged
+
+
+def prosody_for(text: str) -> dict[str, str]:
+    """Small, honest prosody profiles: questions crisp, short acknowledgements
+    warm and slightly slower, long explanations slower but neutral."""
+    clean = str(text or "").strip()
+    if clean.endswith("?"):
+        return {"rate": "-2%", "pitch": "+0Hz"}
+    if len(clean) <= 90:
+        return {"rate": "-4%", "pitch": "+2Hz"}
+    return {"rate": "-3%", "pitch": "+0Hz"}
 
 
 def pcm_duration_ms(pcm: bytes, sample_rate: int = TARGET_RATE) -> int:
@@ -514,17 +618,19 @@ class EdgeTTSAdapter:
     name = "edge"
 
     LANGUAGE_VOICES = {
-        "hinglish": "en-IN-NeerjaNeural",
+        "hinglish": "en-IN-NeerjaExpressiveNeural",
         "hi": "hi-IN-SwaraNeural",
         "te": "te-IN-ShrutiNeural",
         "ta": "ta-IN-PallaviNeural",
     }
 
-    def __init__(self, voice: str = "en-US-AvaNeural", rate: str = "-2%"):
+    def __init__(self, voice: str = "en-US-AvaNeural", rate: str | None = None):
         self._default_voice = validate_voice(voice)
         self._voice = self._default_voice
         self._language = "en"
-        self._rate = rate
+        # None means "use the per-utterance prosody profile"; env can pin it.
+        self._rate = rate or (os.environ.get("EDGE_TTS_RATE") or "").strip() or None
+        self._pitch = (os.environ.get("EDGE_TTS_PITCH") or "").strip() or None
 
     @property
     def current_voice(self) -> str:
@@ -541,10 +647,18 @@ class EdgeTTSAdapter:
         voice = self.LANGUAGE_VOICES.get(clean)
         self._voice = validate_voice(voice) if voice else self._default_voice
 
-    async def _mp3(self, text: str, cancel: asyncio.Event) -> AsyncIterator[bytes]:
+    async def _mp3(
+        self, text: str, cancel: asyncio.Event, *, voice: str | None = None
+    ) -> AsyncIterator[bytes]:
         import edge_tts
 
-        communicate = edge_tts.Communicate(text, self._voice, rate=self._rate)
+        prosody = prosody_for(text)
+        communicate = edge_tts.Communicate(
+            text,
+            voice or self._voice,
+            rate=self._rate or prosody["rate"],
+            pitch=self._pitch or prosody["pitch"],
+        )
         async for chunk in communicate.stream():
             if cancel.is_set():
                 return
@@ -552,8 +666,19 @@ class EdgeTTSAdapter:
                 yield chunk["data"]
 
     async def stream(self, text: str, *, cancel: asyncio.Event) -> AsyncIterator[bytes]:
-        async for pcm in ffmpeg_decode_mp3(self._mp3(text, cancel), cancel=cancel):
-            yield pcm
+        # 80/20 English-Hinglish: English stays on the primary Indian-English
+        # voice; only actual Hindi spans switch to the Hindi voice. Pure English
+        # text is a single segment, so nothing changes for it.
+        segments = split_code_mixed(text)
+        hindi_voice = self.LANGUAGE_VOICES.get("hi")
+        for segment, lang in segments:
+            voice = self._voice
+            if lang == "hi" and hindi_voice:
+                voice = validate_voice(hindi_voice)
+            async for pcm in ffmpeg_decode_mp3(
+                self._mp3(segment, cancel, voice=voice), cancel=cancel
+            ):
+                yield pcm
 
 
 class AzureTTSAdapter:

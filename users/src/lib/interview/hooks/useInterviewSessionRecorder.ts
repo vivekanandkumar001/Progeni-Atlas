@@ -27,6 +27,9 @@ export function useInterviewSessionRecorder({
 }: UseInterviewSessionRecorderOptions) {
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const chunkIndexRef = useRef<number>(0);
+  // One chunk upload at a time: a slow request must not pile up a backlog of
+  // overlapping uploads that saturate the browser/network.
+  const uploadQueueRef = useRef<Promise<void>>(Promise.resolve());
   const chunksRef = useRef<Blob[]>([]);
   const mimeTypeRef = useRef<string>('video/webm');
   const presignRef = useRef<PresignedRecordingTarget | null>(null);
@@ -127,7 +130,10 @@ export function useInterviewSessionRecorder({
             chunksRef.current.push(e.data);
           } else {
             const currentIndex = chunkIndexRef.current++;
-            void sendChunkToServer(e.data, currentIndex);
+            const blob = e.data;
+            uploadQueueRef.current = uploadQueueRef.current
+              .then(() => sendChunkToServer(blob, currentIndex))
+              .catch(() => {});
           }
         }
       };

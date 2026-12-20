@@ -21,6 +21,16 @@ _NON_SPEECH_MARKERS = re.compile(
 )
 
 
+# Whisper emits these from a short noise blip. They are never a real answer to
+# an interview question, so the turn should ask again instead of advancing.
+_NON_ANSWER_BLIPS = frozenset({"okay", "ok", "hmm", "um", "uh", "thank you", "thanks", "hello", "hi"})
+
+
+def is_non_answer_blip(text: str) -> bool:
+    normalized = " ".join(str(text or "").lower().strip(" .,!?;:").split())
+    return normalized in _NON_ANSWER_BLIPS
+
+
 def is_low_quality_transcript(
     text: str,
     *,

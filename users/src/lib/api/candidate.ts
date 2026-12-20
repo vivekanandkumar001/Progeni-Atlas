@@ -212,6 +212,8 @@ export interface CandidateDashboard {
     academicTag?: string;
     status?: string;
     readinessScore?: number;
+    /** Human-readable basis for the readiness number (never invented). */
+    readinessBasis?: string | null;
     percentileRank?: number;
     growthChange?: number;
   };

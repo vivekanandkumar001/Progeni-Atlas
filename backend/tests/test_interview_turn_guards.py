@@ -1,5 +1,5 @@
 """Guards that keep a noisy / no-VAD turn from stalling or polluting scores."""
-from agent_runtime.transcript_guard import is_low_quality_transcript
+from agent_runtime.transcript_guard import is_low_quality_transcript, is_non_answer_blip
 from agent_runtime.turn import TurnAction, TurnManager, TurnState
 
 
@@ -23,6 +23,14 @@ def test_transcript_guard_rejects_noise_hallucination():
     assert is_low_quality_transcript(stutter) is True
 
 
+def test_non_answer_blips_do_not_advance_the_interview():
+    assert is_non_answer_blip("Okay.") is True
+    assert is_non_answer_blip(" thank you ") is True
+    assert is_non_answer_blip("Hmm") is True
+    assert is_non_answer_blip("I led the migration of our billing service to event sourcing") is False
+    assert is_non_answer_blip("") is False
+
+
 def test_transcript_guard_rejects_non_speech_markers():
     assert is_low_quality_transcript("[Music]") is True
     assert is_low_quality_transcript("♪ ♪ ♪") is True
@@ -32,6 +40,26 @@ def test_transcript_guard_rejects_non_speech_markers():
     assert is_low_quality_transcript(
         "I would cache the tenant config in Redis with a short ttl. [Music]"
     ) is False
+
+
+def test_question_narration_is_not_reported_as_listening():
+    tm = TurnManager(clock=lambda: 0)
+    tm.start_turn(question_id="q1", question="q", now_ms=0)
+    assert tm.state is TurnState.LISTENING
+    tm.on_question_start()
+    assert tm.state is TurnState.QUESTION_SPEAKING
+    tm.on_question_end()
+    assert tm.state is TurnState.LISTENING
+
+
+def test_candidate_speech_during_question_is_captured():
+    tm = TurnManager(clock=lambda: 0)
+    tm.start_turn(question_id="q1", question="q", now_ms=0)
+    tm.on_question_start()
+    tm.on_speech_start(now_ms=100)
+    assert tm.state is TurnState.CANDIDATE_SPEAKING
+    tm.on_question_end()
+    assert tm.state is TurnState.CANDIDATE_SPEAKING
 
 
 def test_max_utterance_forces_finalize_when_vad_never_ends():

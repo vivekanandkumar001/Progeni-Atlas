@@ -165,7 +165,6 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
   };
 
   const safeInr = Math.max(0, walletBadge?.inr ?? 0);
-  const safeCredits = Math.max(0, walletBadge?.credits ?? 0);
 
   return (
     <header className="sticky top-0 z-50 w-full border-b border-line/80 bg-header backdrop-blur-xl">
@@ -235,9 +234,6 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
               <Wallet aria-hidden="true" className="h-4 w-4 shrink-0 text-accent-cyan" />
               <span className="text-[13px] font-bold tabular-nums leading-none text-accent-cyan">
                 ₹{Number.isInteger(safeInr) ? safeInr.toLocaleString('en-IN') : safeInr.toFixed(2)}
-              </span>
-              <span className="hidden border-l border-accent-cyan/20 pl-2 text-[11px] font-semibold tabular-nums leading-none text-ink-muted xl:inline">
-                {safeCredits} cr
               </span>
             </Link>
           )}
@@ -355,7 +351,7 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
                     <div className="mt-3 flex items-center justify-between rounded-xl border border-line/70 bg-surface px-3 py-2">
                       <span className="text-[11px] font-medium text-ink-muted">Wallet Balance</span>
                       <span className="font-mono text-[11px] font-bold tabular-nums text-accent-cyan">
-                        ₹{Number.isInteger(safeInr) ? safeInr.toLocaleString('en-IN') : safeInr.toFixed(2)} · {safeCredits} cr
+                        ₹{Number.isInteger(safeInr) ? safeInr.toLocaleString('en-IN') : safeInr.toFixed(2)}
                       </span>
                     </div>
                   )}
@@ -466,7 +462,7 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
                   <span>Wallet Balance</span>
                 </span>
                 <span className="font-mono font-bold tabular-nums text-accent-cyan">
-                  ₹{Number.isInteger(safeInr) ? safeInr.toLocaleString('en-IN') : safeInr.toFixed(2)} · {safeCredits} cr
+                  ₹{Number.isInteger(safeInr) ? safeInr.toLocaleString('en-IN') : safeInr.toFixed(2)}
                 </span>
               </Link>
             )}

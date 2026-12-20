@@ -22,6 +22,7 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from starlette.websockets import WebSocketDisconnected
 from fastapi.responses import PlainTextResponse
 
 from agent_runtime import protocol as proto
@@ -820,7 +821,9 @@ async def interview_socket(ws: WebSocket, session_id: str) -> None:
                 await ws.send_text(proto.dump_control(proto.ErrorMsg(
                     code="UNSUPPORTED", message="Message is not handled in Phase 2.", retryable=False
                 )))
-    except WebSocketDisconnect:
+    except (WebSocketDisconnect, WebSocketDisconnected):
+        # Normal client teardown (including a close racing an ack send) is not
+        # an application error.
         pass
     finally:
         heartbeat.cancel()

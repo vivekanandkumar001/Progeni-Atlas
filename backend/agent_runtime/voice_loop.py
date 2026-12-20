@@ -26,7 +26,7 @@ from agent_runtime.endpointing import EndpointPolicy
 from agent_runtime.llm import LLMAdapter
 from agent_runtime.partial_json import extract_string_field
 from agent_runtime.stt import STTService, ResilientSTTStream, build_stt_hotwords
-from agent_runtime.transcript_guard import is_low_quality_transcript
+from agent_runtime.transcript_guard import is_low_quality_transcript, is_non_answer_blip
 from agent_runtime.tools import ToolDispatcher, decide_tool_calls
 from agent_runtime.tts import TTSAdapter
 from agent_runtime.turn import TurnAction, TurnEvent, TurnManager, TurnState
@@ -241,12 +241,6 @@ class VoiceLoop:
         if self._stt is None and (self._stt_preopen_task is None or self._stt_preopen_task.done()):
             self._stt_preopen_task = asyncio.create_task(self._preopen_stt())
         await self._handle(self._turn.start_turn(question_id=question_id, question=question, now_ms=now))
-        self._emit({
-            "type": "state",
-            "state": self._turn.state.value,
-            "turn_id": self._turn.turn_id,
-            "question_id": question_id,
-        })
         if self._tts is not None:
             # Speak the SERVER-resolved question text (never the client copy)
             # without blocking the audio receive loop.
@@ -254,16 +248,28 @@ class VoiceLoop:
             self._question_task = asyncio.create_task(
                 self._speak_question_safe(question, self._turn.turn_id)
             )
+            # The greeting/question is the interviewer talking. Without this the
+            # client shows "Listening" from the very first second.
+            self._turn.on_question_start()
+        self._emit({
+            "type": "state",
+            "state": self._turn.state.value,
+            "turn_id": self._turn.turn_id,
+            "question_id": question_id,
+        })
 
     async def on_audio(self, pcm: bytes, ts_ms: int) -> None:
         self._preroll.append(pcm)
         was_speaking = self._turn.state is TurnState.SPEAKING
         vad_event = self._vad.process(pcm, ts_ms)
         if vad_event is not None:
+            # Frame ts_ms comes from the browser clock; turn timing must use
+            # the same server clock as started_ms or the metrics mix epochs.
+            server_now = self._clock()
             if vad_event.type is VadEventType.SPEECH_START:
                 # Barge-in is confirmed after sustained speech (see below): a
                 # single noise blip must not steal the interviewer's question.
-                await self._handle(self._turn.on_speech_start(ts_ms))
+                await self._handle(self._turn.on_speech_start(server_now))
                 if was_speaking and self._stt is not None:
                     # Barge-in lookback: replay the audio leading up to the
                     # interruption so the first words are not lost.
@@ -274,7 +280,7 @@ class VoiceLoop:
                             break
                     self._preroll.clear()
             else:
-                await self._handle(self._turn.on_speech_end(ts_ms))
+                await self._handle(self._turn.on_speech_end(server_now))
                 self._preroll.clear()
 
         # Noise guard: cancel question narration only after sustained speech
@@ -448,7 +454,9 @@ class VoiceLoop:
         provider = str(getattr(self._stt, "provider", "") or "").lower()
         if "deepgram" in provider:
             return None
-        return max(0, int(os.environ.get("AGENT_ENDPOINT_BATCH_MAX_WAIT_MS", "1200")))
+        # 2.2s: candidates pause to think mid-answer. At 1.2s the turn was
+        # finalized on the first pause and the rest of the answer was lost.
+        return max(0, int(os.environ.get("AGENT_ENDPOINT_BATCH_MAX_WAIT_MS", "2200")))
 
     async def _preopen_stt(self) -> None:
         """Open the STT stream ahead of speech; failures surface at speech start."""
@@ -541,6 +549,13 @@ class VoiceLoop:
             rejected = True
             if self._turn.metrics is not None:
                 self._turn.metrics.count("stt_low_quality_rejected")
+            text = ""
+        elif is_non_answer_blip(text):
+            # "Okay." from 800 ms of noise is not an answer: empty text makes
+            # the turn re-open the mic and reprompt instead of moving on.
+            rejected = True
+            if self._turn.metrics is not None:
+                self._turn.metrics.count("stt_non_answer_rejected")
             text = ""
         self._emit({
             "type": "final_transcript",
@@ -1003,6 +1018,14 @@ class VoiceLoop:
             logger.warning("question_tts_unavailable: %s", redact_secrets(str(exc)))
             self._report_capability("voice", "degraded", "question_tts_unavailable")
             self._emit(self._tts_error_event())
+        finally:
+            if turn_id == self._turn.turn_id:
+                self._turn.on_question_end()
+                self._emit({
+                    "type": "state",
+                    "state": self._turn.state.value,
+                    "turn_id": turn_id,
+                })
 
     async def _speak(
         self,

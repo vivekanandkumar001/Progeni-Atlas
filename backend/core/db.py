@@ -129,13 +129,13 @@ def ensure_indexes(db):
     _safe_index(db.aptitude_sessions, [("templateId", pymongo.ASCENDING), ("scorecard.overallScore", pymongo.ASCENDING)])
     _safe_index(db.interview_sessions, [("candidate_id", pymongo.ASCENDING), ("created_at", pymongo.DESCENDING)])
     _safe_index(db.interview_sessions, [("candidate_email", pymongo.ASCENDING), ("created_at", pymongo.DESCENDING)])
-    # demo_allowances.user_id already has a unique index in production — reuse it
-    _safe_index(db.demo_allowances, "org_id")
     _safe_index(db.billing_accounts, "orgId")
     _safe_index(db.billing_accounts, "id")
     _safe_index(db.wallet_transactions, "sessionId")
     _safe_index(db.wallet_transactions, "id", unique=True, sparse=True)
-    _safe_index(db.platform_settings, "key")
+    # One document per settings key: duplicates previously made reset_policy
+    # non-deterministic (monthly vs lifetime).
+    _safe_index(db.platform_settings, "key", unique=True, name="key_unique")
     _safe_index(db.interview_sessions, [("org_id", pymongo.ASCENDING), ("created_at", pymongo.DESCENDING)])
     _safe_index(db.evaluation_rubrics, "id")
     _safe_index(db.evaluation_rubrics, "recruiter_id")

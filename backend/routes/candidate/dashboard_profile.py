@@ -463,6 +463,23 @@ def download_candidate_resume_file(resume_id: str):
         return jsonify({"error": "An unexpected error occurred"}), 500
 
 
+def _scheduled_session_is_stale(session: dict, now: datetime) -> bool:
+    """A scheduled slot that passed hours ago must not stay "upcoming"."""
+    status = str(session.get("status") or "").strip().lower()
+    if status in ("in_progress", "active", "live", "ongoing", "started"):
+        return False
+    raw = session.get("scheduled_at") or session.get("scheduled_time") or session.get("created_at")
+    if not raw:
+        return False
+    try:
+        dt = datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt < now - timedelta(hours=2)
+    except (TypeError, ValueError):
+        return False
+
+
 @candidate_bp.route("/api/candidate/dashboard", methods=["GET"])
 @candidate_bp.route("/api/candidate/dashboard-data", methods=["GET"])
 @require_auth
@@ -497,11 +514,16 @@ def get_candidate_dashboard_data():
         terminal_statuses = {"completed", "evaluated", "expired", "cancelled", "canceled", "terminated", "closed", "finished"}
         upcoming = None
         recent_interviews = []
-        # One pass over the same 40 sessions: first non-terminal for upcoming,
-        # first five publishable completed/evaluated for recents.
+        now = datetime.now(timezone.utc)
+        # One pass over the same 40 sessions: first live/non-stale non-terminal
+        # for upcoming, first five publishable completed/evaluated for recents.
         for session in sessions:
             status = str(session.get("status") or "").strip().lower()
-            if upcoming is None and status not in terminal_statuses:
+            if (
+                upcoming is None
+                and status not in terminal_statuses
+                and not _scheduled_session_is_stale(session, now)
+            ):
                 upcoming = _candidate_session_item(session, skills, completed=False)
             if status in ("completed", "evaluated") and len(recent_interviews) < 5:
                 item = _candidate_session_item(session, skills, completed=True)
@@ -519,10 +541,14 @@ def get_candidate_dashboard_data():
         ]
         if scored_values:
             readiness_score = round(sum(scored_values) / len(scored_values))
+            readiness_basis = f"Average of {len(scored_values)} scored interview{'s' if len(scored_values) != 1 else ''}"
         elif stats.get("totalDrillsCompleted", 0) > 0 and stats.get("readinessPercentage") is not None:
             readiness_score = round(float(stats["readinessPercentage"]))
+            _drills = int(stats.get("totalDrillsCompleted") or 0)
+            readiness_basis = f"Average of {_drills} practice drill{'s' if _drills != 1 else ''}"
         else:
             readiness_score = None
+            readiness_basis = None
 
         competency_scores = []
         latest_scored = next(
@@ -595,6 +621,7 @@ def get_candidate_dashboard_data():
                 "academicTag": academic_tag,
                 "status": "Active Candidate",
                 "readinessScore": readiness_score,
+                "readinessBasis": readiness_basis,
                 "percentileRank": None,
                 "growthChange": None,
             },

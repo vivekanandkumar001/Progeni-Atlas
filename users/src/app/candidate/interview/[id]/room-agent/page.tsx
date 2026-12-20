@@ -57,6 +57,7 @@ function humanizeAgentState(state: string): string {
     case 'CANDIDATE_SPEAKING':
       return 'You are speaking';
     case 'SPEAKING':
+    case 'QUESTION_SPEAKING':
       return 'Sarah is speaking';
     case 'THINKING':
     case 'STT_FINALIZING':
@@ -205,7 +206,12 @@ function AgentInterviewRoomInner({ sessionId }: { sessionId: string }) {
     const started = startTurn(contract.question_id, contract.question, {
       job_title: (contract as { job_title?: string }).job_title,
       candidate_name: (contract as { candidate_name?: string }).candidate_name,
-      is_last_turn: isLastTurn(contract.turn_index, contract.total_turns),
+      // The interview is time-bound: only wrap up when the clock is nearly
+      // over, not when a fixed question count is reached.
+      is_last_turn:
+        contract.remaining_time_seconds != null
+          ? contract.remaining_time_seconds <= 60
+          : isLastTurn(contract.turn_index, contract.total_turns),
       ...memory,
     });
     if (started) startedTurnRef.current = key;
@@ -377,7 +383,7 @@ function AgentInterviewRoomInner({ sessionId }: { sessionId: string }) {
   // CANDIDATE_SPEAKING means the candidate is talking (Sarah listens); only
   // the bare SPEAKING state is Sarah's own voice.
   const aiState =
-    agentStateUpper === 'SPEAKING'
+    agentStateUpper === 'SPEAKING' || agentStateUpper === 'QUESTION_SPEAKING'
       ? ('speaking' as const)
       : agentStateUpper === 'THINKING'
         ? ('thinking' as const)
@@ -551,7 +557,7 @@ function AgentInterviewRoomInner({ sessionId }: { sessionId: string }) {
               <div className="flex items-start justify-between gap-3 border-b border-line px-4 py-3">
                 <div className="min-w-0">
                   <p className="kicker">
-                    Question {contract?.turn_index ?? 1} of {contract?.total_turns ?? '?'}
+                    Question {contract?.turn_index ?? 1}
                     {contract?.phase?.label ? ` · ${contract.phase.label}` : ''}
                   </p>
                   <p className="mt-1 text-sm font-medium leading-relaxed text-ink">
@@ -562,6 +568,17 @@ function AgentInterviewRoomInner({ sessionId }: { sessionId: string }) {
                   {humanizeAgentState(agentState)}
                 </span>
               </div>
+              {(() => {
+                const totalSeconds = Math.max(1, (contract?.duration_minutes ?? 10) * 60);
+                const remaining = contract?.remaining_time_seconds;
+                if (!micActive || remaining == null) return null;
+                const pct = Math.max(0, Math.min(100, ((totalSeconds - remaining) / totalSeconds) * 100));
+                return (
+                  <div className="h-1 w-full bg-surface-3" aria-hidden="true">
+                    <div className="h-full bg-accent-blue transition-[width] duration-1000" style={{ width: `${pct}%` }} />
+                  </div>
+                );
+              })()}
 
               <div
                 className={`relative w-full bg-inverse-canvas ${
@@ -878,7 +895,7 @@ function AgentInterviewRoomInner({ sessionId }: { sessionId: string }) {
 
               <div className="space-y-1 font-mono text-[11px] text-ink-muted">
                 <p className="font-sans text-xs font-semibold text-ink">Session</p>
-                <p>Question {contract?.turn_index ?? 1} / {contract?.total_turns ?? '?'}</p>
+                <p>Question {contract?.turn_index ?? 1}</p>
                 <p>
                   Time left:{' '}
                   {contract?.remaining_time_seconds != null

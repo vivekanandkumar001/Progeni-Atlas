@@ -8,10 +8,76 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 from datetime import datetime
 from html import escape as _esc
+from html import unescape as _unescape
 
 from core.http_utils import safe_log_tag
+
+BRAND_BLUE = "#1d4ed8"
+BRAND_INK = "#0f172a"
+MUTED_INK = "#64748b"
+LINE = "#e2e8f0"
+
+_SUPPORT_EMAIL = (os.environ.get("SUPPORT_EMAIL") or "support@progeni.live").strip()
+_WEBSITE = "https://progeni.live"
+
+
+def _html_to_text(html_body: str) -> str:
+    """Plain-text alternative so every mail is multipart, not HTML-only."""
+    text = re.sub(r"<(script|style)[^>]*>.*?</\1>", " ", str(html_body or ""), flags=re.S | re.I)
+    text = re.sub(r"<br\s*/?>|</p>|</div>|</tr>|</h[1-6]>", "\n", text, flags=re.I)
+    text = re.sub(r"<[^>]+>", " ", text)
+    text = _unescape(text)
+    text = re.sub(r"[ \t]{2,}", " ", text)
+    return re.sub(r"\n{3,}", "\n\n", text).strip()
+
+
+def _email_shell(*, subject: str, preheader: str, body_html: str, footer_note: str = "") -> str:
+    """One branded, light-theme shell shared by transactional emails.
+
+    Tables + inline styles only (email clients strip <style>), no gradients
+    (Outlook ignores them), 600px max width, preheader for the inbox preview.
+    """
+    address = (os.environ.get("EMAIL_COMPANY_ADDRESS") or "").strip()
+    footer = [
+        "Progeni Atlas · AI interview platform",
+        f'Need help? <a href="mailto:{_esc(_SUPPORT_EMAIL)}" style="color:{BRAND_BLUE};text-decoration:none;">{_esc(_SUPPORT_EMAIL)}</a>'
+        f' · <a href="{_WEBSITE}" style="color:{BRAND_BLUE};text-decoration:none;">progeni.live</a>',
+    ]
+    if address:
+        footer.append(_esc(address))
+    if footer_note:
+        footer.append(_esc(footer_note))
+    footer_html = "".join(f"<div>{line}</div>" for line in footer)
+
+    return f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>{_esc(subject)}</title>
+</head>
+<body style="margin:0;padding:0;background:#f8fafc;">
+<div style="display:none;max-height:0;overflow:hidden;opacity:0;color:#f8fafc;">{_esc(preheader)}</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f8fafc;padding:28px 12px;">
+<tr><td align="center">
+<table role="presentation" width="600" cellpadding="0" cellspacing="0" style="width:600px;max-width:100%;background:#ffffff;border:1px solid {LINE};border-radius:12px;overflow:hidden;">
+<tr><td style="padding:20px 28px;border-bottom:1px solid {LINE};">
+  <span style="font-size:18px;font-weight:800;color:{BRAND_INK};letter-spacing:-0.2px;">Progeni <span style="color:{BRAND_BLUE};">Atlas</span></span>
+  <span style="font-size:11px;color:{MUTED_INK};margin-left:8px;">AI interview platform</span>
+</td></tr>
+<tr><td style="height:3px;background:{BRAND_BLUE};line-height:3px;font-size:0;">&nbsp;</td></tr>
+<tr><td style="padding:28px;">{body_html}</td></tr>
+<tr><td style="padding:16px 28px;background:#f8fafc;border-top:1px solid {LINE};font-size:11px;line-height:1.7;color:{MUTED_INK};">
+  {footer_html}
+</td></tr>
+</table>
+</td></tr>
+</table>
+</body>
+</html>"""
 
 logger = logging.getLogger("progeni_atlas.email_templates")
 
@@ -32,6 +98,8 @@ def _dispatch_email(
             to_email=to_email,
             subject=subject,
             html_body=html_body,
+            # Multipart/alternative: HTML-only mail is a spam signal.
+            text_body=_html_to_text(html_body),
             reply_to=reply_to,
             attachments=attachments,
         )
@@ -49,22 +117,29 @@ def send_otp_email_smtp(
     to_email: str, otp_code: str, purpose: str = "REGISTRATION_VERIFY"
 ) -> tuple[bool, str | None]:
     """Dispatch email OTP via SMTP."""
-    from_name = os.environ.get("SMTP_FROM_NAME", "Progeni Atlas").strip()
     subject = "Progeni Atlas — Verify Your Email Address"
     if purpose == "FORGOT_PASSWORD":
         subject = "Progeni Atlas — Password Reset Verification Code"
 
-    html_content = f"""
-    <div style="font-family: Arial, sans-serif; background-color: #020617; color: #f8fafc; padding: 32px; border-radius: 12px; max-width: 500px; margin: 0 auto; border: 1px solid #1e293b;">
-      <h2 style="color: #06b6d4; margin-bottom: 8px;">{_esc(from_name)}</h2>
-      <p style="color: #94a3b8; font-size: 14px;">Verification Security Code</p>
-      <div style="background-color: #0f172a; border: 1px solid #334155; padding: 20px; border-radius: 8px; text-align: center; margin: 24px 0;">
-        <span style="font-family: monospace; font-size: 32px; font-weight: bold; letter-spacing: 6px; color: #38bdf8;">{_esc(otp_code)}</span>
-      </div>
-      <p style="color: #94a3b8; font-size: 12px; margin-bottom: 4px;">This single-use code is valid for <strong>2 minutes (120 seconds)</strong>.</p>
-      <p style="color: #64748b; font-size: 11px;">If you did not request this verification code, please ignore this message.</p>
-    </div>
-    """
+    action = "reset your password" if purpose == "FORGOT_PASSWORD" else "verify your email address"
+    body_html = f"""
+<p style="margin:0 0 12px;font-size:15px;color:{BRAND_INK};">Hi,</p>
+<p style="margin:0 0 18px;font-size:13.5px;line-height:1.65;color:#334155;">
+  Use this single-use code to {action}. It expires in <strong>2 minutes</strong>.
+</p>
+<div style="margin:0 0 18px;padding:18px;border:1px solid {LINE};border-radius:10px;background:#f8fafc;text-align:center;">
+  <span style="font-family:ui-monospace,Menlo,Consolas,monospace;font-size:30px;font-weight:800;letter-spacing:8px;color:{BRAND_BLUE};">{_esc(otp_code)}</span>
+</div>
+<p style="margin:0;font-size:12px;line-height:1.6;color:{MUTED_INK};">
+  If you did not request this code, you can safely ignore this email.
+</p>
+"""
+    html_content = _email_shell(
+        subject=subject,
+        preheader="Your Progeni Atlas verification code (valid for 2 minutes)",
+        body_html=body_html,
+        footer_note="This is a transactional security email.",
+    )
     return _dispatch_email(to_email=to_email, subject=subject, html_body=html_content, label="OTP")
 
 

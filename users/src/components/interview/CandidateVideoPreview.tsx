@@ -27,7 +27,7 @@ export const CandidateVideoPreview: React.FC<CandidateVideoPreviewProps> = ({
   compact = false,
 }) => {
   const videoRef = useRef<HTMLVideoElement>(null);
-  const { stream, source, toggleMic, toggleCamera } = useMediaSource();
+  const { stream, toggleMic, toggleCamera } = useMediaSource();
   const [voiceLevel, setVoiceLevel] = useState<number>(0);
 
   // Attach provider stream to video element

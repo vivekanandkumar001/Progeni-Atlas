@@ -53,11 +53,14 @@ export const CompetencyMap: React.FC = () => {
         {loading ? (
           <Skeleton className="h-3 w-28" />
         ) : (
-          <span className="font-mono text-[11px] text-ink-faint">
+          <span
+            className="font-mono text-[11px] text-ink-faint"
+            title="Scorecards from interviews and assessments that carry competency data"
+          >
             {failed
               ? 'Unavailable'
               : scoredSessions > 0
-                ? `${scoredSessions} scored session${scoredSessions === 1 ? '' : 's'}`
+                ? `${scoredSessions} scorecard${scoredSessions === 1 ? '' : 's'}`
                 : 'No scored sessions'}
           </span>
         )}

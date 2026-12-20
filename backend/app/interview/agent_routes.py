@@ -25,6 +25,15 @@ from pydantic import ValidationError
 
 from core.db import get_mongo_db
 from core.wallet import settle_interview_billing_completion
+from app.interview.adaptive_plan import (
+    choose_focus,
+    extension_question,
+    extra_question_count,
+    looks_like_question,
+    remaining_seconds,
+    should_extend,
+    time_based_plan_enabled,
+)
 from app.interview.services.agent_payloads import AgentTurnPayload
 from app.interview.services.contract import build_interview_contract
 from app.interview.services.scorecard import generate_dynamic_scorecard
@@ -41,6 +50,29 @@ logger = logging.getLogger("progeni_atlas.agent_routes")
 from core.constants import DISCLOSED_PROCTORING_EVENTS
 
 DISCLOSED_COUNTER_EVENTS = DISCLOSED_PROCTORING_EVENTS
+
+
+def _synthesize_adaptive_follow_up(session: dict, history_item: dict, focus_label: str) -> str:
+    """One deeper follow-up when the planned arc ends but time remains."""
+    try:
+        from app.interview.services.questions import synthesize_conversational_next_question
+
+        text = synthesize_conversational_next_question(
+            cand_name=session.get("candidate_name") or "Candidate",
+            previous_answer=str(history_item.get("answer") or ""),
+            acknowledgement=str(history_item.get("interviewer_response") or ""),
+            next_stage=focus_label or "Follow-up",
+            planned_focus=(
+                f"Ask one deeper, concrete follow-up for the {focus_label} competency, "
+                "using the candidate's last answer: a trade-off, a failure mode, or a "
+                "metric they could have measured."
+            ),
+            job_title=session.get("job_title") or session.get("role_title") or "Software Engineer",
+        )
+        return str(text or "").strip()
+    except Exception as exc:  # noqa: BLE001
+        logger.debug("adaptive follow-up synthesis failed: %s", exc)
+        return ""
 
 
 def async_scorecard_enabled() -> bool:
@@ -252,6 +284,40 @@ def agent_commit_turn(session_id):
             bridged = str(data.get("next_question_text") or "").strip()
             if bridged and not finished and next_turn - 1 < len(questions):
                 questions[next_turn - 1]["prompt_text"] = bridged
+            # Time-based plan: the planned arc is a minimum, not a cap. When it
+            # is exhausted but the interview clock still has room, append one
+            # bounded follow-up and keep going. The time limit stays the hard
+            # bound; INTERVIEW_MAX_EXTRA_QUESTIONS stops a broken clock looping.
+            if (
+                finished
+                and time_based_plan_enabled()
+                and should_extend(
+                    remaining=remaining_seconds(session),
+                    extra_count=extra_question_count(questions),
+                    has_question_text=True,
+                )
+            ):
+                focus_phase, focus_label = choose_focus(questions, current_turn)
+                from_agent = looks_like_question(bridged)
+                follow_up = (
+                    bridged
+                    if from_agent
+                    else _synthesize_adaptive_follow_up(session, history_item, focus_label)
+                )
+                if follow_up:
+                    questions.append(
+                        extension_question(
+                            session_id=session_id,
+                            index=extra_question_count(questions) + 1,
+                            text=follow_up,
+                            stage=focus_label,
+                            phase=focus_phase,
+                            target_competency=focus_label,
+                            source="agent" if from_agent else "synthesized",
+                        )
+                    )
+                    next_turn = len(questions)
+                    finished = False
             difficulty_level = int(session.get("difficulty_level") or 2)
             if scores and str(core_q.get("phase") or "") == "technical_core":
                 try:

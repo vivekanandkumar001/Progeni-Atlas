@@ -260,8 +260,10 @@ export function useAgentSocket(sessionId: string | null, options: UseAgentSocket
       const ws = new WebSocket(socketUrl.toString());
       ws.binaryType = 'arraybuffer';
       wsRef.current = ws;
+      let opened = false;
 
       ws.onopen = async () => {
+        opened = true;
         reconnectAttemptsRef.current = 0;
         try {
           captureRef.current = await startPcmCapture(stream, {
@@ -386,10 +388,19 @@ export function useAgentSocket(sessionId: string | null, options: UseAgentSocket
         setError('Audio socket error.');
       };
 
-      ws.onclose = () => {
+      ws.onclose = (event) => {
         wsRef.current = null;
         void captureRef.current?.stop();
         captureRef.current = null;
+        // A rejected resume token fails the handshake before accept, so the
+        // browser only sees code 1006 - not the server's 4002. Any attempt
+        // that never opened therefore retries without the stored resume token;
+        // otherwise every retry fails forever after an agent restart.
+        if (!opened || event.code === 4002) {
+          writeStorage(`${RESUME_PREFIX}${sessionId}`, '');
+          writeStorage(`${PLAYBACK_ACK_PREFIX}${sessionId}`, '');
+          writeStorage(`${INBOUND_ACK_PREFIX}${sessionId}`, '');
+        }
         if (intentionalRef.current) {
           setStatus('idle');
           return;

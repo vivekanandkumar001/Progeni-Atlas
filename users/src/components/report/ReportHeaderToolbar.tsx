@@ -60,7 +60,20 @@ export const ReportHeaderToolbar: React.FC<ReportHeaderToolbarProps> = ({
     // credential but was not one and granted no access.
     const publicUrl = `${window.location.origin}/candidate/interview/${encodeURIComponent(sessionId)}/report`;
     setShareUrl(publicUrl);
-    const copied = await copyTextToClipboard(publicUrl);
+    // A bare URL in an email/WhatsApp draft reads as spam. Copy a short,
+    // human-readable message with the same link instead.
+    const message = [
+      'Progeni Atlas interview report',
+      roleTitle ? `Role: ${roleTitle}` : '',
+      companyName ? `Company: ${companyName}` : '',
+      interviewDate ? `Interview: ${interviewDate}` : '',
+      '',
+      publicUrl,
+    ]
+      .filter((line, index, all) => line || (index > 0 && all[index - 1]))
+      .join('\n')
+      .trim();
+    const copied = await copyTextToClipboard(message);
     setShareStatus(copied ? 'copied' : 'failed');
     window.setTimeout(() => setShareStatus('idle'), copied ? 3000 : 10000);
   };
@@ -84,7 +97,7 @@ export const ReportHeaderToolbar: React.FC<ReportHeaderToolbarProps> = ({
         {shareStatus === 'copied' && (
           <span role="status" className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-cyan-500/10 border border-cyan-500/30 text-accent-cyan text-xs font-mono animate-fadeIn">
             <CheckCircle2 className="w-3.5 h-3.5 text-accent-cyan" />
-            <span>Link Copied to Clipboard</span>
+            <span>Share message copied</span>
           </span>
         )}
         {shareStatus === 'failed' && (

@@ -2,7 +2,7 @@
 
 import React from 'react';
 import { MicroFeedbackReport } from '@/types/practice';
-import { CheckCircle2, AlertTriangle, BookOpen, RotateCcw, Award } from 'lucide-react';
+import { CheckCircle2, AlertTriangle, BookOpen, RotateCcw } from 'lucide-react';
 
 interface MicroFeedbackDossierProps {
   report: MicroFeedbackReport;

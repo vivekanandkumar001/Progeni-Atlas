@@ -28,6 +28,10 @@ class TurnState(str, Enum):
     STT_FINALIZING = "STT_FINALIZING"
     THINKING = "THINKING"
     SPEAKING = "SPEAKING"
+    # Reading the question aloud. Distinct from SPEAKING so existing barge-in
+    # handling stays scoped to reply audio, while the client still sees that the
+    # interviewer is talking rather than listening.
+    QUESTION_SPEAKING = "QUESTION_SPEAKING"
     INTERRUPTED = "INTERRUPTED"
 
 
@@ -114,12 +118,26 @@ class TurnManager:
         self._silence_level = 0
         return []
 
+    def on_question_start(self) -> list[TurnEvent]:
+        """Question narration began: the interviewer is talking, not listening."""
+        if self.state is TurnState.LISTENING:
+            self.state = TurnState.QUESTION_SPEAKING
+        return []
+
+    def on_question_end(self) -> list[TurnEvent]:
+        """Question narration finished (or was cancelled): back to listening."""
+        if self.state is TurnState.QUESTION_SPEAKING:
+            self.state = TurnState.LISTENING
+        return []
+
     def on_speech_start(self, now_ms: int | None = None) -> list[TurnEvent]:
         now = int(now_ms if now_ms is not None else self._clock())
         events: list[TurnEvent] = []
         if self.state is TurnState.SPEAKING:
             events.extend(self.on_barge_in(now))
-        if self.state in (TurnState.LISTENING, TurnState.INTERRUPTED):
+        # QUESTION_SPEAKING bhi include: warna question ke dauraan shuru hua
+        # answer state change na hone se STT tak pahunchta hi nahi.
+        if self.state in (TurnState.LISTENING, TurnState.INTERRUPTED, TurnState.QUESTION_SPEAKING):
             self.state = TurnState.CANDIDATE_SPEAKING
             self._speech_start_ms = now
             self._last_activity_ms = now

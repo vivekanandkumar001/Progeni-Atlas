@@ -248,7 +248,12 @@ export function MediaSourceProvider({ sessionId, children }: MediaSourceProvider
                   // CRITICAL: LiveKit disconnect does NOT stop local MediaStream or call updateStream(null)
                 });
 
-                await room.connect(tokenData.livekitUrl, tokenData.jwt);
+                // Flaky networks drop the first signaling message; retry the
+                // initial join instead of surfacing "connection timed out".
+                await room.connect(tokenData.livekitUrl, tokenData.jwt, {
+                  maxRetries: 5,
+                  websocketTimeout: 20_000,
+                });
               }
             } else {
               const errPayload = await tokenRes.json().catch(() => ({}));
