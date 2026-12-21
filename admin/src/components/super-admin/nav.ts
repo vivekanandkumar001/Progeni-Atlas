@@ -13,6 +13,7 @@ import {
   FileText,
   Flag,
   Inbox,
+  Mail,
   LayoutDashboard,
   LifeBuoy,
   Lock,
@@ -67,6 +68,7 @@ export const SUPER_ADMIN_NAV: SuperAdminNavGroup[] = [
       { label: 'System Health', href: '/super-admin/system-health', icon: Activity, description: 'Dependency availability and integrations' },
       { label: 'Platform Settings', href: '/super-admin/settings', icon: Settings, description: 'Limits, proctoring and security policy' },
       { label: 'Feature Flags', href: '/super-admin/feature-flags', icon: Flag, description: 'Kill switches and rollout toggles applied without a redeploy' },
+      { label: 'Email Templates', href: '/super-admin/email-templates', icon: Mail, description: 'Transactional email subject and body overrides with preview and test send' },
     ],
   },
   {

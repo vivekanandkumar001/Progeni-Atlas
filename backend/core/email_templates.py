@@ -113,33 +113,88 @@ def _dispatch_email(
         return False, f"Failed to deliver email: {str(err)}"
 
 
-def send_otp_email_smtp(
-    to_email: str, otp_code: str, purpose: str = "REGISTRATION_VERIFY"
-) -> tuple[bool, str | None]:
-    """Dispatch email OTP via SMTP."""
-    subject = "Progeni Atlas — Verify Your Email Address"
-    if purpose == "FORGOT_PASSWORD":
-        subject = "Progeni Atlas — Password Reset Verification Code"
+OTP_TEMPLATES: dict[str, dict] = {
+    "otp_verify": {
+        "label": "Email verification code",
+        "subject": "Progeni Atlas — Verify Your Email Address",
+        "action": "verify your email address",
+        "preheader": "Your Progeni Atlas verification code (valid for 2 minutes)",
+    },
+    "otp_reset": {
+        "label": "Password reset code",
+        "subject": "Progeni Atlas — Password Reset Verification Code",
+        "action": "reset your password",
+        "preheader": "Your Progeni Atlas password reset code (valid for 2 minutes)",
+    },
+}
+OTP_PLACEHOLDERS = ("otp_code", "action")
 
-    action = "reset your password" if purpose == "FORGOT_PASSWORD" else "verify your email address"
-    body_html = f"""
+
+def _otp_default_body() -> str:
+    return f"""
 <p style="margin:0 0 12px;font-size:15px;color:{BRAND_INK};">Hi,</p>
 <p style="margin:0 0 18px;font-size:13.5px;line-height:1.65;color:#334155;">
-  Use this single-use code to {action}. It expires in <strong>2 minutes</strong>.
+  Use this single-use code to {{{{action}}}}. It expires in <strong>2 minutes</strong>.
 </p>
 <div style="margin:0 0 18px;padding:18px;border:1px solid {LINE};border-radius:10px;background:#f8fafc;text-align:center;">
-  <span style="font-family:ui-monospace,Menlo,Consolas,monospace;font-size:30px;font-weight:800;letter-spacing:8px;color:{BRAND_BLUE};">{_esc(otp_code)}</span>
+  <span style="font-family:ui-monospace,Menlo,Consolas,monospace;font-size:30px;font-weight:800;letter-spacing:8px;color:{BRAND_BLUE};">{{{{otp_code}}}}</span>
 </div>
 <p style="margin:0;font-size:12px;line-height:1.6;color:{MUTED_INK};">
   If you did not request this code, you can safely ignore this email.
 </p>
 """
-    html_content = _email_shell(
+
+
+def otp_template(key: str) -> dict:
+    """Default merged with the admin override (if any)."""
+    from core import template_registry
+
+    spec = OTP_TEMPLATES.get(key) or OTP_TEMPLATES["otp_verify"]
+    override = template_registry.get_override(key) or {}
+    default_body = _otp_default_body()
+    return {
+        "key": key if key in OTP_TEMPLATES else "otp_verify",
+        "label": spec["label"],
+        "subject": override.get("subject") or spec["subject"],
+        "html_body": override.get("html_body") or default_body,
+        "default_subject": spec["subject"],
+        "default_html_body": default_body,
+        "action": spec["action"],
+        "preheader": spec["preheader"],
+        "placeholders": list(OTP_PLACEHOLDERS),
+        "is_override": bool(override),
+        "updated_at": override.get("updated_at"),
+        "updated_by": override.get("updated_by"),
+    }
+
+
+def list_otp_templates() -> list[dict]:
+    return [otp_template(key) for key in OTP_TEMPLATES]
+
+
+def render_otp_template(key: str, *, otp_code: str, action: str | None = None) -> tuple[str, str]:
+    """Return (subject, full html) with placeholders substituted."""
+    from core import template_registry
+
+    tpl = otp_template(key)
+    context = {"otp_code": otp_code, "action": action or tpl["action"]}
+    subject = template_registry.render(tpl["subject"], context)
+    body = template_registry.render(tpl["html_body"], context)
+    html = _email_shell(
         subject=subject,
-        preheader="Your Progeni Atlas verification code (valid for 2 minutes)",
-        body_html=body_html,
+        preheader=tpl["preheader"],
+        body_html=body,
         footer_note="This is a transactional security email.",
     )
+    return subject, html
+
+
+def send_otp_email_smtp(
+    to_email: str, otp_code: str, purpose: str = "REGISTRATION_VERIFY"
+) -> tuple[bool, str | None]:
+    """Dispatch email OTP using the (overridable) template."""
+    key = "otp_reset" if purpose == "FORGOT_PASSWORD" else "otp_verify"
+    subject, html_content = render_otp_template(key, otp_code=otp_code)
     return _dispatch_email(to_email=to_email, subject=subject, html_body=html_content, label="OTP")
 
 
