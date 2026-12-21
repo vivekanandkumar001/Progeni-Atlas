@@ -18,7 +18,15 @@ def _env_int(name: str, default: int) -> int:
 
 
 def time_based_plan_enabled() -> bool:
-    return (os.environ.get("INTERVIEW_TIME_BASED_PLAN") or "1").strip().lower() in ("1", "true", "yes", "on")
+    if (os.environ.get("INTERVIEW_TIME_BASED_PLAN") or "1").strip().lower() not in ("1", "true", "yes", "on"):
+        return False
+    # A kill switch can disable adaptive extension without a redeploy.
+    try:
+        from core.feature_flags import is_enabled
+
+        return is_enabled("adaptive_questions")
+    except Exception:  # noqa: BLE001
+        return True
 
 
 def remaining_seconds(session: dict | None, *, now: datetime | None = None) -> int | None:

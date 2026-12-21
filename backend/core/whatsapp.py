@@ -46,6 +46,14 @@ def send_whatsapp_message(to_phone: str, body: str) -> tuple[bool, str | None]:
     if not text:
         return False, "WhatsApp message body is empty."
 
+    try:
+        from core.feature_flags import is_enabled
+
+        if not is_enabled("whatsapp_notifications"):
+            return False, "WhatsApp notifications are disabled by a platform feature flag."
+    except Exception:  # noqa: BLE001
+        pass
+
     provider = whatsapp_provider_status()
     if provider["provider"] == "meta_cloud":
         url = f"https://graph.facebook.com/{_META_GRAPH_VERSION}/{_env('WHATSAPP_PHONE_NUMBER_ID')}/messages"

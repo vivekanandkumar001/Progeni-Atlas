@@ -119,6 +119,10 @@ def register():
     try:
         if not _rate_allow(f"register:{_client_ip(request)}", 10, 300):
             return jsonify({"error": "Too many requests. Please try again later."}), 429
+        from core.feature_flags import is_enabled
+
+        if not is_enabled("new_registrations"):
+            return jsonify({"error": "New registrations are temporarily paused. Please try again later."}), 403
         data = request.get_json(silent=True, force=True) or {}
         email = data.get("email", "").strip().lower()
         password = data.get("password", "")

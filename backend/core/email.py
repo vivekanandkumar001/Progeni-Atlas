@@ -86,6 +86,15 @@ def send_transactional_email(
     if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", addr):
         return False, "Invalid recipient email address."
 
+    # Kill switch: a flipped flag stops every transactional send immediately.
+    try:
+        from core.feature_flags import is_enabled
+
+        if not is_enabled("email_notifications"):
+            return False, "Email notifications are disabled by a platform feature flag."
+    except Exception:  # noqa: BLE001
+        pass
+
     attach = []
     for att in attachments or []:
         try:

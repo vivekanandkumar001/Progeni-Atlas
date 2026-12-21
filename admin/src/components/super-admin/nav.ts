@@ -11,6 +11,7 @@ import {
   CreditCard,
   Database,
   FileText,
+  Flag,
   Inbox,
   LayoutDashboard,
   LifeBuoy,
@@ -64,7 +65,8 @@ export const SUPER_ADMIN_NAV: SuperAdminNavGroup[] = [
       { label: 'Cost & Spend', href: '/super-admin/cost-insights', icon: Coins, description: 'Provider spend, LLM unit economics & rate card governance' },
       { label: 'Usage & Analytics', href: '/super-admin/usage', icon: BarChart3, description: 'Interview throughput and platform usage' },
       { label: 'System Health', href: '/super-admin/system-health', icon: Activity, description: 'Dependency availability and integrations' },
-      { label: 'Platform Settings', href: '/super-admin/settings', icon: Settings, description: 'Feature flags, limits and security policy' },
+      { label: 'Platform Settings', href: '/super-admin/settings', icon: Settings, description: 'Limits, proctoring and security policy' },
+      { label: 'Feature Flags', href: '/super-admin/feature-flags', icon: Flag, description: 'Kill switches and rollout toggles applied without a redeploy' },
     ],
   },
   {

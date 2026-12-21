@@ -102,6 +102,7 @@ _ROUTE_RULES: list[tuple[str, str]] = [
     (r"^/api/super-admin/(cost-overview|cost-estimate|cost-assumptions|infra-costs|pricing|llm-eval)", "platform.cost"),
     (r"^/api/super-admin/usage$", "platform.usage"),
     (r"^/api/super-admin/settings", "platform.settings"),
+    (r"^/api/super-admin/feature-flags", "platform.settings"),
     (r"^/api/super-admin/audit-logs", "governance.audit"),
     (r"^/api/super-admin/approvals", "governance.support"),
     (r"^/api/super-admin/(data-governance|data-deletion-requests|transcript-ratings|calibration|nps|dossiers|ll144|problems)", "governance.data"),
