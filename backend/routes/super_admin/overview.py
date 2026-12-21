@@ -303,6 +303,15 @@ def super_admin_system_health():
                 "detail": "Cloudinary credentials configured" if cloudinary_ok else "Cloudinary credentials not configured",
             },
         ]
+        # Provider integrations (Redis, agent runtime, email, WhatsApp, LLM,
+        # STT, TTS, sandbox) - presence only, never secret values.
+        try:
+            from core.provider_health import collect_provider_health
+
+            services.extend(collect_provider_health())
+        except Exception:  # noqa: BLE001
+            traceback.print_exc()
+
         op_count = sum(1 for s in services if s["status"] == "operational")
 
         return jsonify({
