@@ -61,6 +61,7 @@ def super_admin_email_template_save(template_key):
         html_body = str(data.get("html_body") or "").strip()
         if not subject or not html_body:
             return jsonify({"success": False, "error": "subject and html_body are required"}), 400
+        before = _merged(template_key)
         save_override(
             template_key,
             subject=subject,
@@ -70,7 +71,12 @@ def super_admin_email_template_save(template_key):
             db=db,
         )
         if db is not None:
-            audit_admin(db, "email_template.update", "email_template", template_key, {"updated_by": _actor()})
+            audit_admin(db, "email_template.update", "email_template", template_key, {
+                "updated_by": _actor(),
+                "previous_subject": before.get("subject"),
+                "previous_html_body": before.get("html_body"),
+                "previous_is_override": bool(before.get("is_override")),
+            })
         return jsonify({"success": True, "template": _merged(template_key)}), 200
     except ValueError as exc:
         return jsonify({"success": False, "error": str(exc)}), 400
@@ -86,9 +92,15 @@ def super_admin_email_template_reset(template_key):
     try:
         if template_key not in OTP_TEMPLATES:
             return jsonify({"success": False, "error": "Unknown email template"}), 404
+        before = _merged(template_key)
         delete_override(template_key, db=db)
         if db is not None:
-            audit_admin(db, "email_template.reset", "email_template", template_key, {"updated_by": _actor()})
+            audit_admin(db, "email_template.reset", "email_template", template_key, {
+                "updated_by": _actor(),
+                "previous_subject": before.get("subject"),
+                "previous_html_body": before.get("html_body"),
+                "previous_is_override": bool(before.get("is_override")),
+            })
         return jsonify({"success": True, "template": _merged(template_key)}), 200
     except Exception:  # noqa: BLE001
         traceback.print_exc()

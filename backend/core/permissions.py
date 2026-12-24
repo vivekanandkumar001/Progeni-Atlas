@@ -59,6 +59,7 @@ PERMISSION_REGISTRY: dict[str, dict[str, str]] = {
     },
     "governance": {
         "governance.audit.view": "View audit logs",
+        "governance.audit.manage": "Roll back supported audited actions (compensating action, audited)",
         "governance.data.view": "View privacy/quality data (retention, deletion requests, calibration, NPS, bias audit)",
         "governance.data.manage": "Run retention, fulfill deletions, rate transcripts",
         "governance.support.view": "View support surfaces",

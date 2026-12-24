@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { FileText, Lock, Search, ShieldCheck } from 'lucide-react';
+import { FileText, Lock, RotateCcw, Search, ShieldCheck } from 'lucide-react';
 import {
   Card,
   CardHeader,
@@ -15,7 +15,16 @@ import {
   TableSkeleton,
 } from '@/components/super-admin/ui';
 import { formatDateTime, formatNumber, saFetch, type AuditLogItem, type AuditResponse } from '@/lib/super-admin';
+import { useSuperAdmin } from '@/components/super-admin/SuperAdminShell';
 import { AuditAnalyticsPanel } from '@/components/super-admin/charts/AuditAnalyticsPanel';
+
+const ROLLBACK_ACTIONS = new Set([
+  'user.status_changed',
+  'user.role_changed',
+  'feature_flag.update',
+  'email_template.update',
+  'email_template.reset',
+]);
 
 function actionTone(action: string): 'cyan' | 'violet' | 'rose' | 'amber' | 'indigo' | 'neutral' {
   const a = action.toLowerCase();
@@ -28,6 +37,7 @@ function actionTone(action: string): 'cyan' | 'violet' | 'rose' | 'amber' | 'ind
 }
 
 export default function SuperAdminAuditLogsPage() {
+  const { toast } = useSuperAdmin();
   const [logs, setLogs] = useState<AuditLogItem[]>([]);
   const [count, setCount] = useState(0);
   const [query, setQuery] = useState('');
@@ -36,6 +46,7 @@ export default function SuperAdminAuditLogsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<string | null>(null);
+  const [rollingBack, setRollingBack] = useState<string | null>(null);
   const [verifying, setVerifying] = useState(false);
   const [verifyReport, setVerifyReport] = useState<{
     verified: boolean;
@@ -97,6 +108,26 @@ export default function SuperAdminAuditLogsPage() {
   }, [logs]);
 
   const applySearch = () => setAppliedQuery(query);
+
+  const rollback = async (log: AuditLogItem) => {
+    const label = `${log.action}${log.entityId ? ` (${log.entityId.slice(0, 8)})` : ''}`;
+    if (!window.confirm(`Roll back \"${label}\"?\n\nThis will apply a compensating change (a new audited action). The original audit entry stays immutable.`)) {
+      return;
+    }
+    setRollingBack(log.id);
+    try {
+      const res = await saFetch<{ success: boolean; rolled_back_action?: string; result?: Record<string, unknown> }>(
+        `/api/super-admin/audit-logs/${encodeURIComponent(log.id)}/rollback`,
+        { method: 'POST' }
+      );
+      toast(`Rolled back ${res.rolled_back_action || log.action}.`, 'success');
+      await load();
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Rollback failed.', 'error');
+    } finally {
+      setRollingBack(null);
+    }
+  };
 
   return (
     <div className="space-y-6">
@@ -243,12 +274,35 @@ export default function SuperAdminAuditLogsPage() {
                       </td>
                       <td className="py-3 pr-2 text-xs text-ink-faint whitespace-nowrap">{formatDateTime(log.timestamp)}</td>
                     </tr>
-                    {expanded === log.id && log.detail && (
+                    {expanded === log.id && (
                       <tr className="border-t border-line/40 bg-inset">
                         <td colSpan={5} className="px-3 sm:px-4 py-3">
-                          <pre className="overflow-x-auto max-w-[calc(100vw-3rem)] sm:max-w-none rounded-xl bg-surface p-3 font-mono text-[11px] leading-relaxed text-ink-muted scrollbar-thin">
-{JSON.stringify(log.detail, null, 2)}
-                          </pre>
+                          <div className="flex flex-col gap-3">
+                            <pre className="overflow-x-auto max-w-[calc(100vw-3rem)] sm:max-w-none rounded-xl bg-surface p-3 font-mono text-[11px] leading-relaxed text-ink-muted scrollbar-thin">
+{JSON.stringify(log.detail || {}, null, 2)}
+                            </pre>
+                            <div className="flex items-center justify-between gap-3">
+                              <p className="text-[11px] text-ink-faint">
+                                {ROLLBACK_ACTIONS.has(log.action || '')
+                                  ? 'This action supports a compensating rollback (creates a new audited action).'
+                                  : 'Rollback is not available for this action type.'}
+                              </p>
+                              {ROLLBACK_ACTIONS.has(log.action || '') && (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    void rollback(log);
+                                  }}
+                                  disabled={rollingBack === log.id}
+                                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-line bg-surface px-3 py-1.5 text-[11px] font-semibold text-ink transition-colors hover:bg-surface-2 disabled:opacity-50"
+                                >
+                                  <RotateCcw className="h-3 w-3" />
+                                  {rollingBack === log.id ? 'Rolling back…' : 'Rollback'}
+                                </button>
+                              )}
+                            </div>
+                          </div>
                         </td>
                       </tr>
                     )}

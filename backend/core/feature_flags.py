@@ -70,6 +70,21 @@ def list_flags(db=None) -> list[dict]:
     return sorted(rows, key=lambda row: (row["key"] not in DEFAULTS, row["key"]))
 
 
+def get_flag(name: str, *, db=None) -> dict:
+    key = str(name or "").strip()
+    if not key:
+        raise ValueError("Feature flag name is required")
+    db = db if db is not None else get_mongo_db()
+    doc = None
+    if db is not None:
+        try:
+            doc = db[COLLECTION].find_one({"key": key})
+        except Exception:  # noqa: BLE001
+            doc = None
+    default = DEFAULTS.get(key, False)
+    return _row(key, doc, default)
+
+
 def is_enabled(name: str, *, db=None, default: bool | None = None) -> bool:
     """Resolve a flag; a missing DB row falls back to the code default."""
     fallback = DEFAULTS.get(name, bool(default)) if default is None else bool(default)
